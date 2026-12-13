@@ -129,8 +129,10 @@ npm run dev:server  # room server (wrangler dev) at http://localhost:8787, neede
 npm test            # engine, room and client unit tests, full-game simulations
 npm run typecheck
 npm run build -w @dicenasty/client # static build in apps/client/dist
-npm run sim         # balance report: 1000 bot games, 4 players
+npm run sim         # balance report: 1000 bot games, 4 normal bots
 npm run sim -- 2000 2   # 2000 games, 2 players
+npm run sim -- 800 4 hard,easy,easy,easy   # mixed levels rotate seats each game and report wins per level
+npx tsx packages/engine/scripts/tune.ts '[{}, {"reserveScale":0.3}]' 400   # grid-search BOT_TUNING against easy bots
 ```
 
 ### Engine (`packages/engine`)
@@ -155,8 +157,8 @@ legalActions(game);     // every valid choice; step() throws RuleError on anythi
 | `src/data/fortune.ts` | Fortune deck and card texts |
 | `src/rules.ts` | Pure calculators: costs, rent, takeover price, build options, win checks |
 | `src/engine.ts` | `createGame`, `step`, `legalActions`, `defaultAction` (used on timeouts) |
-| `src/bot.ts` | Greedy bot used by simulations (the smarter one comes in M4) |
-| `scripts/sim.ts` | Balance report |
+| `src/bot.ts` | Bots at three levels (see *Bots* below); `BOT_TUNING` holds the knobs `scripts/tune.ts` searches |
+| `scripts/sim.ts` / `tune.ts` | Balance report, and a grid search over the bot's tuning |
 
 ### Client (`apps/client`)
 
@@ -176,9 +178,13 @@ Plain TypeScript and DOM, built with Vite, with no framework. The board is a Thr
 | `src/three/sailing.ts` | Boats that steer: wander between sea spots, low-passed steering and a proportional rudder (no left-right wobble), slow in tight turns, avoid islands/board/each other (plus a hard keep-out so hulls never touch land), ride the waves (pitch + roll + bank) and leave a foam wake |
 | `src/view/board.ts` | 2D fallback: 9×9 board grid, tile rendering, token walk/fly animations |
 | `src/view/popup.ts` | Postcard popups: Buy, Upgrade, Takeover, Stranded, Fortune, Game over, and a tile Detail card (any tile, clicked outside a picking step: landmark, rent/cost table, owner, or what a special tile does) |
+| `src/view/home.ts` | Title screen: three belts of landmark postcards drift behind the logo, the four tokens sail on CSS waves; Play, Play online, How to play |
+| `src/view/menu.ts` / `help.ts` | Edge controls (menu, mute, zoom +/−) mounted on `body` so they survive screen changes, the menu card (music, sound effects, zoom slider, full screen, how to play, leave) and the rules card |
+| `src/audio/sound.ts` | Web Audio music and effects, no audio files (see Sound below) |
 | `src/view/landmarks.ts` | Hand-drawn SVG travel-poster scenes of each country's and Wonder's best-known sight (Eiffel Tower, Monas, Fuji…), used as the postcard picture; drawn rather than photos so they match the cartoon look and need no image files |
-| `src/view/dice.ts` | Dice and the hold-to-aim Roll gauge |
-| `src/view/hud.ts` / `setup.ts` | Player name cards (avatar, cash, net worth, owned countries as group-coloured pips, shield/stranded/jet chips, TURN badge) and the start screen (2–4 seats, human or bot) |
+| `src/view/dice.ts` | Dice and the roll control: the ODD / EVEN aiming track above a gold ROLL button; hold the button and let go while the needle is over a zone (it lights up) |
+| `src/view/wordmark.ts` | The crowned *Dicenasty* wordmark: each letter is an ink outline layer under a gold gradient layer, tilted and bounced off the baseline |
+| `src/view/hud.ts` / `setup.ts` | Player name cards (avatar, cash, net worth, owned countries as group-coloured pips, shield/stranded/jet chips, TURN badge) and the start screen (2–4 seats, human or bot, and the bot level) |
 | `src/format.ts` | Money format, colours (saturated group colours, one colour per Wonder, card tints for special tiles), icons and log text |
 
 URL parameters for testing: `?seed=123` replays the same dice, `?speed=4` speeds up every animation (bot-only games are fun to watch at 10), and `?view=2d` forces the flat board. In dev, the running game is on `window.dicenasty`.
@@ -197,6 +203,13 @@ Notes:
 - Suburban roofs read their colour from the green swatch of the colormap (x 0–63, y 128–255); `paintRoofs` copies another swatch over it per owner. Commercial buildings use a different colormap, so ownership shows as a coloured plinth and rooftop pennant instead.
 - The 3D dice show exactly the engine's roll: each value maps to a cube face and the tumble ends on that face's quaternion.
 
+### Sound, menu and zoom
+
+- **Music** is an original loop composed in code (`src/audio/sound.ts`): F–Dm–B♭–C at 104 BPM, a steel-drum melody over eight bars, then an eight-bar breakdown of marimba arpeggios and a soft pad, with calypso bass, off-beat chord stabs and a shaker throughout. Notes are scheduled 120 ms ahead on the audio clock, so busy frames don't make it stutter. **Effects** (dice rattle, hops, coins, buy, rent, takeover, fortune, festival, stranded, bankrupt, your turn, win, button clicks) are synthesised too.
+- Browsers only allow audio after a gesture, so the audio context starts on the first tap or key press. The mute button silences everything; the menu switches music and effects separately. All three are remembered in `localStorage`, and a hidden tab goes quiet.
+- **Edge controls:** top-right on the home, setup and lobby screens. In a game they stand on the right edge (bottom-right on phones, where the board spans the width). Leaving a game from the menu takes two taps.
+- **Zoom** (3D board, 1×–2.6×): the + / − buttons, the menu slider, the mouse wheel, a two-finger pinch, or the + and − keys. Past 1× the camera aims at the current player's token and follows it as it moves. Dragging the board pans, until the next turn starts following again. While zoomed, the roll control docks at the bottom edge, because the lagoon may be off screen. `placeCamera` in `board3d.ts` moves the camera; tile labels are only re-measured when the board is resized, not on every zoom frame.
+
 ### Online (`packages/room`, `apps/server`)
 
 - **Flow:** Start screen → *Online* → *Create a room* (server hands out a 4-letter code without I/O/L) or *Join* with a friend's code; `?room=CODE` links open the room directly. In the lobby the host picks 2–4 players and starts; open seats become bots.
@@ -207,14 +220,24 @@ Notes:
 - **Persistence:** the room state is written to Durable Object storage after every change and timers are Durable Object alarms, so rooms survive the object being evicted or hibernating sockets.
 - **Deploy:** `npm run deploy -w @dicenasty/server` builds the client and publishes one Worker that serves both the game and the rooms (needs a Cloudflare login via `npx wrangler login`). Wrangler is pinned to 4.76 because newer versions need Node 22.
 
-### Balance snapshot (M0, greedy bots)
+## Bots
 
-2,000 four-bot games: 21.8 rounds on average, 3.1 takeovers and 2.4 bankruptcies per game. Win reasons: Last Standing 49%, Richest 44%, Wonder Collector 5%, Triple Crown 2%, Side Sweep 0.3%.
+`botAction(state, level)` in `packages/engine` picks a move for whoever the pending decision belongs to. It is a pure function of the state (any variety comes from hashing the state, never from the game's RNG), so local games, the room server and simulations all share it.
 
-Known issues for M4:
+| Level | How it plays | Wins vs three Easy bots |
+|---|---|---|
+| **Easy** | The M0 greedy bot plus whims: skips one buy in five, rarely takes over, picks festival and free-upgrade tiles at random | 1.0× (baseline) |
+| **Normal** | Values each tile by what it means: completing or blocking a colour group, collecting Wonders, nearing a Side Sweep, or stopping a rival's ownership win (worth going nearly broke for). Keeps a cash reserve sized to the rival rents within one roll, builds harder on full sets, takes over to break up a rival's set, puts festivals where rivals are about to land, and sits tight on the island late in the game | 1.4× its fair share |
+| **Hard** | Normal, and it aims each roll with the ODD / EVEN gauge when one parity's likely landings are clearly better | 1.6× (1.26× vs Normal bots) |
 
-- **First-mover advantage:** seats win 29% / 27% / 23% / 21% (in 2-player games, 56% / 44%), even with the seat cash bonus.
-- **Set wins are rare:** the greedy bot buys whatever it lands on instead of chasing sets, so the win-reason mix still needs a smarter bot before the numbers mean much.
+Local games pick the level on the start screen (saved per browser); online rooms use Normal for empty seats and for players who are away.
+
+### Balance snapshot (M4, normal bots)
+
+1,000 four-bot games: 21.7 rounds on average, 3.9 takeovers and 2.4 bankruptcies per game. Win reasons: Last Standing 46%, Richest 43%, Wonder Collector 8%, Triple Crown 3%, Side Sweep 0.4%.
+
+- **Seat fairness:** `seatCashBonus` went from 500 to 2,000 per later seat. Seats now win 25% / 25% / 25% / 26% (2 players: 50% / 50%); at 500 it was 30% / 25% / 24% / 21% (55% / 45%).
+- **Still open:** Side Sweep is close to impossible once bots block it, and Triple Crown is rare; M5 content (Fortune cards, world events) is the place to make set wins more reachable.
 
 ## Roadmap
 
@@ -224,6 +247,6 @@ Known issues for M4:
 | **M1 Hotseat 2D** ✅ | Flat 2D board (DOM) + **Buy/Pass popup** and other popups + HUD, 2–4 players on one screen | A full game is playable locally, with every landing flow popup working |
 | **M2 3D board** ✅ | Three.js board ring over water, token hop animation, dice roll, build/takeover effects, popup styled like the concept | Looks and feels like the concept art |
 | **M3 Online** ✅ (local) | Lobby + room code, Durable Object, reconnect, turn/popup timers | 4 players on different devices finish a game (verified with two tabs against `wrangler dev`; different devices need the deploy) |
-| **M4 Bots** | Heuristic bot (buy/build/takeover), bulk sims for balancing | Bots fill empty seats, sims show no runaway strategy |
+| **M4 Bots** ✅ | Heuristic bot at three levels (buy/build/takeover/jet/festival/aim), bulk sims for balancing, seat-fairness fix | Bots fill empty seats, sims show no runaway strategy |
 | **M5 Content** | Explorer skills, world events, Fortune deck, per-country illustrations | Games feel varied |
 | **M6 Polish** | Sound, tutorial, mobile layout, deploy | Shareable link for friends |

@@ -1,3 +1,4 @@
+import { sound } from '../audio/sound';
 import { BOARD, TILE_COUNT, isCountry, rentFor } from '@dicenasty/engine';
 import type { GameState, PlayerId, Tile } from '@dicenasty/engine';
 import { CORNER_ICON, LEVEL_MARK, LEVEL_NAME, TOKEN_COLOR, TOKEN_EMOJI, WONDER_ICON, money, tileColor } from '../format';
@@ -153,6 +154,7 @@ export class BoardView implements BoardRenderer {
         duration: scaled(hop),
         easing: 'ease-out',
       });
+      sound.play('hop');
       await sleep(hop);
     }
   }

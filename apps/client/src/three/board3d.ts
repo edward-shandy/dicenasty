@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { sound } from '../audio/sound';
 import { BOARD, isCountry, tileAt } from '@dicenasty/engine';
 import type { GameState, PlayerId } from '@dicenasty/engine';
 import { TOKEN_COLOR } from '../format';
@@ -112,6 +113,7 @@ export class Board3D implements BoardRenderer {
   onTileInspect: (index: number) => void = () => {};
   /** Half-size of the open water inside the ring of tiles, where the HUD can put the roll control. */
   readonly lagoonHalf = BOARD_SIZE / 2 - CORNER - GAP;
+  readonly boardHalf = BOARD_SIZE / 2;
   /** Where each token is drawn; lags behind the game state while a move animates. */
   readonly shownAt = new Map<PlayerId, number>();
 
@@ -140,6 +142,21 @@ export class Board3D implements BoardRenderer {
   private state: GameState | null = null;
   private firstRender = true;
   private insets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
+  /** Zoom the player asked for and the eased value on screen; 1 frames the whole board. */
+  private zoomWanted = 1;
+  private zoomShown = 1;
+  /** Board point a zoomed camera centres on: the current token, unless the player dragged the view. */
+  private readonly focus = new THREE.Vector3();
+  private readonly focusShown = new THREE.Vector3();
+  private manualFocus = false;
+  private lastCurrent = -1;
+  /** Camera distance and view offset that frame the whole board, from `fitCamera`. */
+  private fit = { dist: 30, dx: 0, dy: 0, w: 1, h: 1 };
+  private readonly pointers = new Map<number, { x: number; y: number }>();
+  private drag: { x: number; y: number; moved: boolean } | null = null;
+  private pinch: { spread: number; zoom: number } | null = null;
+  private suppressClick = false;
+  onZoom: (zoom: number) => void = () => {};
   private readonly t0 = performance.now();
 
   constructor() {
@@ -172,7 +189,22 @@ export class Board3D implements BoardRenderer {
     const canvas = this.renderer.domElement;
     canvas.addEventListener('pointermove', (e) => this.onPointerMove(e));
     canvas.addEventListener('pointerleave', () => (this.hovered = -1));
+    canvas.addEventListener('pointerdown', (e) => this.onPointerDown(e));
+    canvas.addEventListener('pointerup', (e) => this.onPointerUp(e));
+    canvas.addEventListener('pointercancel', (e) => this.onPointerUp(e));
+    canvas.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        this.setZoom(this.zoomWanted * Math.exp(-e.deltaY * 0.0015));
+      },
+      { passive: false },
+    );
     canvas.addEventListener('click', (e) => {
+      if (this.suppressClick) {
+        this.suppressClick = false;
+        return;
+      }
       const index = this.pick(e);
       if (index < 0) return;
       if (this.pickable.size > 0) {
@@ -337,6 +369,9 @@ export class Board3D implements BoardRenderer {
 
   render(state: GameState, pickable: number[] = []): void {
     this.state = state;
+    // A new turn brings a dragged view back to following the player.
+    if (state.current !== this.lastCurrent) this.manualFocus = false;
+    this.lastCurrent = state.current;
     this.pickable = new Set(pickable);
     for (const face of this.faces) face.update(state);
     this.labels.update(state, this.pickable);
@@ -429,6 +464,7 @@ export class Board3D implements BoardRenderer {
     while (pos !== to) {
       pos = (pos + 1) % TILE_RECTS.length;
       this.startHop(playerId, pos, scaled(ms), 0.45);
+      sound.play('hop');
       await sleep(ms);
     }
     this.finishHop(playerId);
@@ -547,7 +583,96 @@ export class Board3D implements BoardRenderer {
     return hit ? (hit.object.userData.index as number) : -1;
   }
 
+  // ---------------------------------------------------------------- zoom & pan
+
+  static readonly MIN_ZOOM = 1;
+  static readonly MAX_ZOOM = 2.6;
+
+  get zoom(): number {
+    return this.zoomWanted;
+  }
+
+  /** True while the camera is closer than the whole-board view. */
+  get zoomed(): boolean {
+    return this.zoomShown > 1.03;
+  }
+
+  setZoom(zoom: number): void {
+    const next = Math.round(THREE.MathUtils.clamp(Number.isFinite(zoom) ? zoom : 1, Board3D.MIN_ZOOM, Board3D.MAX_ZOOM) * 100) / 100;
+    if (next === this.zoomWanted) return;
+    this.zoomWanted = next;
+    if (next === 1) this.manualFocus = false;
+    this.onZoom(next);
+  }
+
+  private onPointerDown(e: PointerEvent): void {
+    this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (this.pointers.size === 2) {
+      this.pinch = { spread: this.spread(), zoom: this.zoomWanted };
+      this.drag = null;
+    } else if (this.pointers.size === 1) this.drag = { x: e.clientX, y: e.clientY, moved: false };
+  }
+
+  private onPointerUp(e: PointerEvent): void {
+    this.pointers.delete(e.pointerId);
+    if (this.pointers.size < 2) this.pinch = null;
+    if (this.drag?.moved) this.suppressClick = true;
+    if (this.pointers.size === 0) this.drag = null;
+  }
+
+  private spread(): number {
+    const [a, b] = [...this.pointers.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  }
+
+  /** Board point (y = 0) under a screen position, or null when the ray misses the plane. */
+  private groundAt(x: number, y: number): THREE.Vector3 | null {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    return this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+  }
+
+  /** Drags the zoomed view or pinches the zoom; returns true when the pointer is busy doing so. */
+  private steer(e: PointerEvent): boolean {
+    if (!this.pointers.has(e.pointerId)) return false;
+    this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (this.pinch && this.pointers.size === 2) {
+      if (this.pinch.spread > 0) this.setZoom(this.pinch.zoom * (this.spread() / this.pinch.spread));
+      return true;
+    }
+    const drag = this.drag;
+    if (!drag || !this.zoomed) return false;
+    if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return false;
+    const from = this.groundAt(drag.x, drag.y);
+    const to = this.groundAt(e.clientX, e.clientY);
+    drag.moved = true;
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+    if (!from || !to) return true;
+    if (!this.manualFocus) this.focus.copy(this.focusShown);
+    this.manualFocus = true;
+    const k = Math.min(1, (this.zoomShown - 1) / 0.5) || 1;
+    this.focus.add(from.sub(to).divideScalar(k));
+    this.focusShown.copy(this.focus);
+    this.clampFocus();
+    this.focusShown.copy(this.focus);
+    return true;
+  }
+
+  private clampFocus(): void {
+    const half = BOARD_SIZE / 2;
+    this.focus.x = THREE.MathUtils.clamp(this.focus.x, -half, half);
+    this.focus.z = THREE.MathUtils.clamp(this.focus.z, -half, half);
+    this.focus.y = 0;
+  }
+
   private onPointerMove(e: PointerEvent): void {
+    if (this.steer(e)) {
+      this.hovered = -1;
+      this.renderer.domElement.style.cursor = 'grabbing';
+      return;
+    }
     const index = this.pick(e);
     // Any tile can be inspected; while picking, only the offered tiles respond.
     this.hovered = this.pickable.size === 0 || this.pickable.has(index) ? index : -1;
@@ -616,10 +741,53 @@ export class Board3D implements BoardRenderer {
     const box = place(hi);
     const dx = (box.minX + box.maxX) / 2 - (left + freeW / 2);
     const dy = (box.minY + box.maxY) / 2 - (top + freeH / 2);
-    this.camera.setViewOffset(w, h, dx, dy, w, h);
+    this.fit = { dist: hi, dx, dy, w, h };
+    this.placeCamera(true);
+  }
+
+  /**
+   * Puts the camera at the fitted distance divided by the zoom. Zooming in also moves the aim from the
+   * board centre to the focus point, and the focus to the middle of the free screen area.
+   */
+  private placeCamera(refit: boolean): void {
+    const { dist, dx, dy, w, h } = this.fit;
+    const { top, right, bottom, left } = this.insets;
+    const k = THREE.MathUtils.clamp((this.zoomShown - 1) / 0.5, 0, 1);
+    const target = this.focusShown.clone().multiplyScalar(k);
+    const d = dist / this.zoomShown;
+    const flat = Math.cos(ELEVATION) * d;
+    this.camera.clearViewOffset();
+    this.camera.position.set(target.x + Math.sin(AZIMUTH) * flat, Math.sin(ELEVATION) * d, target.z + Math.cos(AZIMUTH) * flat);
+    this.camera.lookAt(target);
+    this.camera.updateMatrixWorld();
+    const freeX = left + Math.max(120, w - left - right) / 2 - w / 2;
+    const freeY = top + Math.max(120, h - top - bottom) / 2 - h / 2;
+    this.camera.setViewOffset(w, h, THREE.MathUtils.lerp(dx, -freeX, k), THREE.MathUtils.lerp(dy, -freeY, k), w, h);
     this.camera.updateProjectionMatrix();
-    this.labels.layout((x, y, z) => this.screenPoint(x, y, z));
+    this.labels.layout((x, y, z) => this.screenPoint(x, y, z), refit);
     this.onLayout();
+  }
+
+  /** Eases zoom and focus toward their targets; moves the camera only while something changes. */
+  private easeCamera(): void {
+    if (!this.manualFocus) {
+      const s = this.state;
+      const view = s && !s.winner ? this.tokens.get(s.players[s.current].id) : undefined;
+      if (view) this.focus.copy(view.group.position);
+      this.clampFocus();
+    }
+    const zoomGap = this.zoomWanted - this.zoomShown;
+    const focusGap = this.focus.distanceTo(this.focusShown);
+    if (Math.abs(zoomGap) < 0.002 && (focusGap < 0.005 || this.zoomShown <= 1.0005)) {
+      if (zoomGap !== 0 && Math.abs(zoomGap) < 0.002) {
+        this.zoomShown = this.zoomWanted;
+        this.placeCamera(false);
+      }
+      return;
+    }
+    this.zoomShown += zoomGap * 0.18;
+    this.focusShown.lerp(this.focus, 0.1);
+    this.placeCamera(false);
   }
 
   /** Called after the camera moves, so the HUD can pin controls to board positions. */
@@ -634,6 +802,7 @@ export class Board3D implements BoardRenderer {
   private frame(): void {
     const now = performance.now();
     const t = (now - this.t0) / 1000;
+    this.easeCamera();
     this.water.update(t);
 
     this.fleet.update((now - this.lastFrame) / 1000, t);

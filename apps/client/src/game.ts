@@ -1,5 +1,7 @@
+import { wordmark } from './view/wordmark';
 import { RuleError, botAction, createGame, playerById, step } from '@dicenasty/engine';
 import type { Action, GameEvent, GameState, PlayerId } from '@dicenasty/engine';
+import { sound } from './audio/sound';
 import { describe, money, tileName } from './format';
 import { BoardView } from './view/board';
 import { RollControl } from './view/dice';
@@ -76,13 +78,18 @@ export class Game {
     } else {
       const board = new BoardView();
       this.board = board;
-      board.center.append(el('h2', { class: 'logo center__logo' }, 'Dicenasty'), this.prompt, board.dice.el, this.roll.el, this.actions, this.log);
+      board.center.append(Object.assign(wordmark('sm', 'h2'), { className: 'wordmark wordmark--sm center__logo' }), this.prompt, board.dice.el, this.roll.el, this.actions, this.log);
       host.replaceChildren(el('main', { class: 'table' }, this.players.el, board.el), this.toasts);
     }
     this.board.onTileClick = (tile) => this.act({ type: 'PICK_TILE', playerId: this.decider, tile });
     this.board.onTileInspect = (tile) => {
       if (!this.popups.open) this.popups.detail(this.state, tile);
     };
+  }
+
+  /** The board on screen, for the menu's zoom controls. */
+  get boardView(): BoardRenderer {
+    return this.board;
   }
 
   /** Stops the render loop and observers; call before replacing this game. */
@@ -104,15 +111,26 @@ export class Game {
     this.board.setInsets({ left: 8, right: 8, top: Math.max(top.bottom, wide ? 0 : players.bottom) + 4, bottom: 8 });
   }
 
-  /** Pins the roll controls to the lagoon, between the dice and the START corner. */
   /**
    * Puts the roll control on the open water inside the board, in front of the dice, and shrinks it until it
    * fits inside the lagoon's on-screen diamond, so it never covers a tile.
    */
   private pinControls(): void {
-    const { screenPoint, lagoonHalf } = this.board;
+    const { screenPoint, lagoonHalf, boardHalf } = this.board;
     if (!screenPoint || !lagoonHalf) return;
     const at = (x: number, z: number) => screenPoint.call(this.board, x, 0.2, z);
+    // Zoomed in the lagoon may be off screen, and on a phone it is too small to thumb, so the control docks at the bottom.
+    const dock = () => {
+      // Below the board when there is room, never wider than the gap between the screen edge and the side rail.
+      const half = boardHalf ?? lagoonHalf;
+      const boardBottom = Math.max(...[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, z]) => at(x * half, z * half).y));
+      const room = this.board.zoomed ? Infinity : (innerHeight - boardBottom - 18) / this.bottom.offsetHeight;
+      const scale = Math.max(0.55, Math.min(1, (innerWidth - 150) / 220, room));
+      this.bottom.style.left = '50%';
+      this.bottom.style.top = `${innerHeight - (this.bottom.offsetHeight * scale) / 2 - 18}px`;
+      this.bottom.style.scale = String(scale);
+    };
+    if (this.board.zoomed) return dock();
     const inner = lagoonHalf - 0.15;
     const centre = at(lagoonHalf * 0.5, lagoonHalf * 0.5);
     const lagoon = [at(-inner, -inner), at(inner, -inner), at(inner, inner), at(-inner, inner)];
@@ -127,15 +145,18 @@ export class Game {
       });
     const w = this.bottom.offsetWidth || 1;
     const h = this.bottom.offsetHeight || 1;
-    let scale = 1;
+    // The control is round (a dial over a round button), so test the ellipse inside its box, not the box corners.
+    const outline = Array.from({ length: 16 }, (_, i) => [Math.cos((i * Math.PI) / 8), Math.sin((i * Math.PI) / 8)]);
+    let scale = 1.15;
     for (; scale > 0.45; scale -= 0.05) {
       const hw = (w * scale) / 2;
       const hh = (h * scale) / 2;
-      if ([[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].every(([dx, dy]) => inside(centre.x + dx, centre.y + dy))) break;
+      if (outline.every(([cx, cy]) => inside(centre.x + cx * hw, centre.y + cy * hh))) break;
     }
+    if (scale < 0.6) return dock();
     this.bottom.style.left = `${centre.x}px`;
     this.bottom.style.top = `${centre.y}px`;
-    this.bottom.style.scale = String(Math.max(scale, 0.45));
+    this.bottom.style.scale = String(scale);
   }
 
   start(): void {
@@ -167,6 +188,7 @@ export class Game {
     if (s.winner) {
       this.prompt.replaceChildren(el('span', { class: 'prompt__ribbon' }, `${playerById(s, s.winner.playerId).name} wins!`));
       this.roll.setEnabled(false);
+      sound.play('win');
       this.popups.gameOver(
         s,
         () => (this.online ? this.online.onAgain() : this.onNewGame(this.seats)),
@@ -188,12 +210,13 @@ export class Game {
     } else if (seat.bot) {
       this.roll.setEnabled(false);
       await sleep(BOT_THINK_MS);
-      if (this.state === s) void this.act(botAction(s));
+      if (this.state === s) void this.act(botAction(s, seat.level));
       return;
     }
 
     switch (p.type) {
       case 'ROLL':
+        sound.play('turn');
         this.setPrompt(this.state.turn.doubles > 0 ? `Doubles! ${me.name}, roll again` : `${me.name}, roll the dice`);
         this.roll.setEnabled(true);
         this.roll.focus();
@@ -355,8 +378,10 @@ export class Game {
     switch (e.type) {
       case 'ROLLED':
         this.setPrompt(`${name(e.playerId)} rolls${e.roll.aim ? ` (aiming ${e.roll.aim})` : ''}…`);
+        sound.play('dice');
         return this.board.rollDice(e.roll.dice);
       case 'MOVED':
+        if (e.via !== 'roll') sound.play('fly');
         return e.via === 'roll' ? this.board.walk(e.playerId, e.to) : this.board.fly(e.playerId, e.to);
       case 'TURN_STARTED':
         return;
@@ -364,6 +389,7 @@ export class Game {
     showState();
     switch (e.type) {
       case 'SALARY':
+        sound.play('coin');
         this.players.floatCash(e.playerId, e.amount);
         this.board.coins('bank', e.playerId);
         return sleep(200);
@@ -372,11 +398,13 @@ export class Game {
         return sleep(300);
       case 'BOUGHT':
       case 'BUILT':
+        sound.play('buy');
         this.board.flash(e.tile);
         this.players.floatCash(e.playerId, -e.cost);
         if (e.cost) this.board.coins(e.playerId, 'bank');
         return sleep(450);
       case 'RENT_PAID':
+        sound.play('rent');
         this.board.flash(e.tile);
         this.board.coins(e.playerId, e.ownerId);
         this.players.floatCash(e.playerId, -e.amount);
@@ -384,6 +412,7 @@ export class Game {
         this.toast(`${name(e.playerId)} paid ${money(e.amount)} rent to ${name(e.ownerId)}`);
         return sleep(700);
       case 'TAKEOVER':
+        sound.play('takeover');
         this.board.flash(e.tile);
         this.board.coins(e.playerId, e.fromId);
         this.players.floatCash(e.playerId, -e.cost);
@@ -394,18 +423,22 @@ export class Game {
         this.toast(`🛡️ ${name(e.ownerId)}'s shield blocked the takeover`);
         return sleep(700);
       case 'FESTIVAL':
+        sound.play('festival');
         this.board.confetti(e.tile);
         this.toast(`🎉 Grand Festival! Rent ×${e.multiplier}`);
         return sleep(600);
       case 'FORTUNE':
+        sound.play('fortune');
         // Online games can't wait on one player's click, so the card always closes on its own there.
         return this.popups.fortune(e.card, name(e.playerId), !!this.online || this.seat(e.playerId).bot);
       case 'TAX_PAID':
+        sound.play('rent');
         this.players.floatCash(e.playerId, -e.amount);
         this.board.coins(e.playerId, 'bank');
         this.toast(`💰 ${name(e.playerId)} paid ${money(e.amount)} tax`);
         return sleep(500);
       case 'STRANDED':
+        sound.play('stranded');
         this.toast(`🏝️ ${name(e.playerId)} is stranded!`);
         return sleep(500);
       case 'ESCAPED':
@@ -419,6 +452,7 @@ export class Game {
         this.players.floatCash(e.playerId, e.amount);
         return sleep(350);
       case 'BANKRUPT':
+        sound.play('bankrupt');
         this.toast(`💸 ${name(e.playerId)} went bankrupt`);
         return sleep(900);
       default:

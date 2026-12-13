@@ -100,7 +100,7 @@ describe('full games', { timeout: 120_000 }, () => {
 
   it('every win condition shows up across many bot games', () => {
     const reasons = new Set<string>();
-    for (let seed = 1; seed <= 400 && reasons.size < 5; seed++) reasons.add(simulateGame(seed, 4).winner!.reason);
+    for (let seed = 1; seed <= 2_000 && reasons.size < 5; seed++) reasons.add(simulateGame(seed, 4).winner!.reason);
     expect([...reasons].sort()).toEqual(['LAST_STANDING', 'RICHEST', 'SIDE_SWEEP', 'TRIPLE_CROWN', 'WONDER_COLLECTOR']);
   });
 });

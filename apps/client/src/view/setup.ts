@@ -1,3 +1,5 @@
+import { wordmark } from './wordmark';
+import { BOT_LEVELS, type BotLevel } from '@dicenasty/engine';
 import { TOKEN_COLOR, TOKEN_EMOJI } from '../format';
 import { el } from './dom';
 import type { Seat } from './hud';
@@ -19,13 +21,31 @@ export interface OnlineSetup {
 }
 
 const NAME_KEY = 'dicenasty:name';
+const LEVEL_KEY = 'dicenasty:bot-level';
+
+const LEVEL_HINT: Record<BotLevel, string> = {
+  easy: 'Buys on a whim and rarely takes over. Good for learning.',
+  normal: 'Collects colour sets, keeps cash for rent and blocks your wins.',
+  hard: 'Plays like Normal and aims its rolls with the ODD / EVEN gauge.',
+};
+
+const savedLevel = (): BotLevel => {
+  const v = localStorage.getItem(LEVEL_KEY) as BotLevel | null;
+  return v && BOT_LEVELS.includes(v) ? v : 'normal';
+};
+
+const backButton = (onBack: () => void): HTMLButtonElement => {
+  const b = el('button', { class: 'btn btn--small btn--ghost setup__back', type: 'button' }, '← Back');
+  b.addEventListener('click', onBack);
+  return b;
+};
 export const savedName = (): string => localStorage.getItem(NAME_KEY) ?? '';
 
 /**
  * Start screen. "This device": pick 2–4 seats, name them, and choose human or bot for each.
  * "Online": create a room or join one with a friend's code.
  */
-export function renderSetup(host: HTMLElement, previous: Seat[] | null, onStart: (seats: Seat[]) => void, online?: OnlineSetup): void {
+export function renderSetup(host: HTMLElement, previous: Seat[] | null, onStart: (seats: Seat[]) => void, online?: OnlineSetup, onBack?: () => void): void {
   const seats = DEFAULT_SEATS.map((d) => {
     const prev = previous?.find((p) => p.id === d.id);
     return prev ? { ...prev, on: true } : { ...d, on: previous ? false : d.on };
@@ -68,10 +88,36 @@ export function renderSetup(host: HTMLElement, previous: Seat[] | null, onStart:
     return row;
   });
 
-  const start = el('button', { class: 'btn setup__start', type: 'button' }, 'START GAME');
-  start.addEventListener('click', () => onStart(seats.filter((s) => s.on).map(({ id, name, token, bot }) => ({ id, name, token, bot }))));
+  let level = savedLevel();
+  const hint = el('p', { class: 'setup__hint' });
+  const levelButtons = BOT_LEVELS.map((l) => {
+    const b = el('button', { type: 'button' }, l[0].toUpperCase() + l.slice(1));
+    b.addEventListener('click', () => {
+      level = l;
+      localStorage.setItem(LEVEL_KEY, l);
+      syncLevel();
+    });
+    return b;
+  });
+  const syncLevel = () => {
+    levelButtons.forEach((b, i) => b.setAttribute('aria-pressed', String(BOT_LEVELS[i] === level)));
+    hint.textContent = LEVEL_HINT[level];
+  };
+  syncLevel();
+  const levelRow = el(
+    'div',
+    { class: 'setup__level' },
+    el('span', { class: 'setup__label' }, 'Bot level'),
+    el('div', { class: 'segmented', role: 'group', 'aria-label': 'Bot level' }, ...levelButtons),
+    hint,
+  );
 
-  const local = el('div', { class: 'setup__pane', id: 'pane-local', role: 'tabpanel' }, el('div', { class: 'seats' }, ...rows), start);
+  const start = el('button', { class: 'btn setup__start', type: 'button' }, 'START GAME');
+  start.addEventListener('click', () =>
+    onStart(seats.filter((s) => s.on).map(({ id, name, token, bot }) => (bot ? { id, name, token, bot, level } : { id, name, token, bot }))),
+  );
+
+  const local = el('div', { class: 'setup__pane', id: 'pane-local', role: 'tabpanel' }, el('div', { class: 'seats' }, ...rows), levelRow, start);
   const panes: HTMLElement[] = [local];
   const tabs: HTMLButtonElement[] = [];
   let show: ((i: number) => void) | null = null;
@@ -125,7 +171,8 @@ export function renderSetup(host: HTMLElement, previous: Seat[] | null, onStart:
       el(
         'div',
         { class: 'postcard setup' },
-        el('h1', { class: 'logo' }, 'Dicenasty'),
+        onBack ? backButton(onBack) : null,
+        wordmark('lg'),
         el('p', { class: 'postcard__sub' }, 'Roll the dice. Rule the board. Buy countries, build them up and take over your rivals.'),
         tabs.length ? el('div', { class: 'setup__mode', role: 'tablist', 'aria-label': 'Where to play' }, ...tabs) : null,
         ...panes,

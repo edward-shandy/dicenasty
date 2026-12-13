@@ -1,5 +1,5 @@
 import { netWorth, ownedTiles, tileAt } from '@dicenasty/engine';
-import type { GameState, PlayerId } from '@dicenasty/engine';
+import type { BotLevel, GameState, PlayerId } from '@dicenasty/engine';
 import { TOKEN_COLOR, TOKEN_EMOJI, money, tileColor } from '../format';
 import { el } from './dom';
 
@@ -8,6 +8,8 @@ export interface Seat {
   name: string;
   token: 'corgi' | 'cat' | 'penguin' | 'turtle';
   bot: boolean;
+  /** How well a bot seat plays; local games only. */
+  level?: BotLevel;
   /** Online: the seat this tab plays. */
   you?: boolean;
 }
@@ -45,7 +47,7 @@ export class PlayersView {
         el(
           'div',
           { class: 'player__body' },
-          el('div', { class: 'player__name' }, el('span', { class: 'player__label' }, p.name), seat.bot ? el('span', { class: 'player__tag' }, 'BOT') : null, seat.you ? el('span', { class: 'player__tag player__tag--you' }, 'YOU') : null, status),
+          el('div', { class: 'player__name' }, el('span', { class: 'player__label' }, p.name), seat.bot ? el('span', { class: 'player__tag' }, seat.level && seat.level !== 'normal' ? `BOT · ${seat.level.toUpperCase()}` : 'BOT') : null, seat.you ? el('span', { class: 'player__tag player__tag--you' }, 'YOU') : null, status),
           cash,
           el('div', { class: 'player__meta' }, el('span', {}, '🏠 ', owned), el('span', {}, 'Worth ', worth)),
           pips,

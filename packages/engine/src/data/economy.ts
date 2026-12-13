@@ -2,7 +2,7 @@
 export const ECONOMY = {
   startingCash: 20_000,
   /** Extra starting cash per seat after the first, to offset first-mover advantage. */
-  seatCashBonus: 500,
+  seatCashBonus: 2_000,
   salary: 1_500,
   bail: 1_000,
   maxRounds: 25,

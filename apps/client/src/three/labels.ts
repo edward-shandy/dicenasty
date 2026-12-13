@@ -69,13 +69,14 @@ export class TileLabels {
    * Lays each card label flat on its tile's camera-side half: an affine map from the label box to the
    * projected tile, so text follows the card (top toward the colour strip) yet stays browser-sharp.
    */
-  layout(project: Project): void {
+  /** Places every label; `refit` also re-measures long names, which only matters when the board size changes. */
+  layout(project: Project, refit = true): void {
     const Y = 0.23;
     const at = (p: { x: number; z: number }) => project(p.x, Y, p.z);
     TILE_RECTS.forEach((rect, i) => {
       const label = this.labels[i];
       const style = label.root.style;
-      label.name.style.fontSize = '';
+      if (refit) label.name.style.fontSize = '';
       const row = rect.side === 'top' || rect.side === 'bottom';
       // Label centre: shifted from the tile centre toward the camera (+z on rows, +x on columns).
       const cx = rect.x + (rect.side === 'left' || rect.side === 'right' ? (rect.w * LOT) / 2 : 0);
@@ -103,6 +104,7 @@ export class TileLabels {
       style.height = `${H}px`;
       style.transform = `matrix(${(r.x - o.x) / W}, ${(r.y - o.y) / W}, ${(d.x - o.x) / H}, ${(d.y - o.y) / H}, ${o.x}, ${o.y})`;
     });
+    if (!refit) return;
     // Long single words shrink until they fit their label width (after the browser has laid them out).
     setTimeout(() => {
       for (const label of this.labels) {

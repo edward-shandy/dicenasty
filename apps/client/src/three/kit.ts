@@ -122,7 +122,7 @@ export function paintRoofs(root: THREE.Object3D, swatch: RoofSwatch): void {
       ctx.drawImage(image, SWATCH_X[swatch] * k, 128 * k, 64 * k, 128 * k, 0, 128 * k, 64 * k, 128 * k);
       // clone() shares the image Source, so the copy needs its own or every roof would change together.
       const map = source.clone();
-      map.source = new THREE.Source(canvas);
+      map.source = new THREE.TextureSource(canvas);
       map.needsUpdate = true;
       material = o.material.clone();
       (material as THREE.MeshStandardMaterial).map = map;

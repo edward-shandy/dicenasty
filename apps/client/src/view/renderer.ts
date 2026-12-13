@@ -22,4 +22,11 @@ export interface BoardRenderer {
   screenPoint?(x: number, y: number, z: number): { x: number; y: number };
   onLayout?: () => void;
   lagoonHalf?: number;
+  /** Half the board's width in world units, edge to edge. */
+  boardHalf?: number;
+  /** Camera zoom (1 frames the whole board); only the 3D board has one. */
+  readonly zoom?: number;
+  readonly zoomed?: boolean;
+  setZoom?(zoom: number): void;
+  onZoom?: (zoom: number) => void;
 }

@@ -2,6 +2,7 @@ import './style.css';
 import type { PlayerId } from '@dicenasty/engine';
 import { CODE_PATTERN } from '@dicenasty/room';
 import type { RoomView } from '@dicenasty/room';
+import { sound } from './audio/sound';
 import { Game } from './game';
 import { OnlineRoom, createRoom } from './net/online';
 import type { StateMessage } from './net/online';
@@ -9,7 +10,10 @@ import { webglAvailable } from './three/webgl';
 import type { BoardRenderer } from './view/renderer';
 import { SPEED, el } from './view/dom';
 import type { Seat } from './view/hud';
+import { showHelp } from './view/help';
+import { renderHome } from './view/home';
 import { Lobby } from './view/lobby';
+import { Menu } from './view/menu';
 import { renderSetup, savedName } from './view/setup';
 
 const host = document.getElementById('app')!;
@@ -21,6 +25,7 @@ const seedParam = params.get('seed');
 const view: '2d' | '3d' = params.get('view') === '2d' || !webglAvailable() ? '2d' : '3d';
 let current: Game | null = null;
 let room: OnlineRoom | null = null;
+const menu = new Menu();
 
 const randomSeed = (): number => Math.floor(Math.random() * 2 ** 31);
 
@@ -51,15 +56,32 @@ async function startGame(seats: Seat[], seed = randomSeed()): Promise<void> {
   const game = new Game(host, seats, seed, make3D, (s, sd) => void startGame(s, sd), showSetup);
   current = game;
   expose(game);
+  menu.setContext({ board: game.boardView, leave: { label: 'Leave game', run: () => showHome() } });
   game.start();
 }
 
-function showSetup(previous: Seat[] | null = null, error?: string): void {
+/** Drops whatever game or room is running and clears the room from the address bar. */
+function leaveAll(): void {
   current?.dispose();
   current = null;
   room?.close();
   room = null;
   setRoomParam(null);
+}
+
+function showHome(): void {
+  leaveAll();
+  menu.setContext({});
+  renderHome(host, {
+    play: () => showSetup(),
+    online: () => showSetup(null, undefined, true),
+    help: showHelp,
+  });
+}
+
+function showSetup(previous: Seat[] | null = null, error?: string, online = false): void {
+  leaveAll();
+  menu.setContext({});
   renderSetup(host, previous, (seats) => void startGame(seats, seedParam ? Number(seedParam) : undefined), {
     create: (name) =>
       void createRoom()
@@ -67,8 +89,8 @@ function showSetup(previous: Seat[] | null = null, error?: string): void {
         .catch(() => showSetup(previous, "Couldn't reach the game server. Try again in a moment.")),
     join: (code, name) => joinRoom(code, name),
     error,
-    focus: !!error,
-  });
+    focus: online || !!error,
+  }, showHome);
 }
 
 /** Lobby, then the online game, for one room; the server decides which of the two to show. */
@@ -83,13 +105,15 @@ function joinRoom(code: string, name: string): void {
   let lastRoom: RoomView | null = null;
   let lobby: Lobby | null = null;
   let game: Promise<Game> | null = null;
-  const leave = () => showSetup();
+  const leave = () => showHome();
+  menu.setContext({ leave: { label: 'Leave room', run: leave } });
 
   const showLobby = (view: RoomView) => {
     if (game) {
       void game.then((g) => g.dispose());
       game = null;
       current = null;
+      menu.setContext({ leave: { label: 'Leave room', run: leave } });
     }
     lobby ??= new Lobby(host, code, {
       rename: (n) => {
@@ -119,6 +143,7 @@ function joinRoom(code: string, name: string): void {
     });
     current = g;
     expose(g);
+    menu.setContext({ board: g.boardView, leave: { label: 'Leave room', run: leave } });
     g.start();
     if (lastRoom) for (const s of lastRoom.seats) g.setPresence(s.id, s.kind !== 'human' || s.connected);
     return g;
@@ -152,5 +177,10 @@ function joinRoom(code: string, name: string): void {
 }
 
 const roomParam = params.get('room')?.toUpperCase() ?? '';
+// Any button press makes a soft click.
+document.addEventListener('click', (e) => {
+  if ((e.target as HTMLElement).closest('button')) sound.play('click');
+});
+
 if (CODE_PATTERN.test(roomParam)) joinRoom(roomParam, savedName());
-else showSetup();
+else showHome();

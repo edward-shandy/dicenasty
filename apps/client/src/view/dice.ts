@@ -47,6 +47,31 @@ export class DiceView {
   }
 }
 
+const DICE_ICON =
+  '<svg viewBox="0 0 48 34"><g stroke="#1d2b4f" stroke-width="2.6"><rect x="2" y="7" width="22" height="22" rx="6" fill="#fff" transform="rotate(-14 13 18)"/><rect x="24" y="4" width="22" height="22" rx="6" fill="#fff" transform="rotate(12 35 15)"/></g><g fill="#1d2b4f"><circle cx="9" cy="14" r="2.3"/><circle cx="13" cy="18" r="2.4" fill="#e3001b"/><circle cx="17" cy="22" r="2.3"/><circle cx="31" cy="10" r="2.3"/><circle cx="39" cy="12" r="2.3"/><circle cx="31" cy="18" r="2.3"/><circle cx="39" cy="20" r="2.3"/></g></svg>';
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+/** Dial geometry in SVG units: the arc's centre sits on the button's centre. */
+const DIAL = { w: 220, cx: 110, cy: 114, r: 80 };
+
+const svg = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>): SVGElementTagNameMap[K] => {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+  return node;
+};
+
+/** A point on the dial for gauge position `x` (0 = far left, 1 = far right, over the top). */
+const dialPoint = (x: number, r = DIAL.r): [number, number] => {
+  const a = Math.PI * (1 - x);
+  return [DIAL.cx + r * Math.cos(a), DIAL.cy - r * Math.sin(a)];
+};
+
+const arcPath = (from: number, to: number, r = DIAL.r): string => {
+  const [x1, y1] = dialPoint(from, r);
+  const [x2, y2] = dialPoint(to, r);
+  return `M${x1.toFixed(2)} ${y1.toFixed(2)} A${r} ${r} 0 0 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`;
+};
+
 const SWEEP_MS = 1_100;
 const ODD_ZONE = [0.12, 0.38];
 const EVEN_ZONE = [0.62, 0.88];
@@ -66,29 +91,68 @@ export function aimAt(ms: number): Parity | undefined {
   return undefined;
 }
 
-/** Roll button with the hold-to-aim gauge. Tap to roll, or hold and release over ODD or EVEN. */
+/**
+ * Round arcade ROLL button under a half-moon dial. Tap to roll, or hold: a needle sweeps the dial and
+ * letting go while it points at ODD or EVEN aims the roll.
+ */
 export class RollControl {
   readonly el: HTMLElement;
   readonly button: HTMLButtonElement;
-  private readonly gauge: HTMLElement;
-  private readonly needle: HTMLElement;
+  private readonly dial: SVGSVGElement;
+  private readonly needle: SVGGElement;
+  private readonly odd: SVGGElement;
+  private readonly even: SVGGElement;
   private pressedAt = 0;
   private frame = 0;
   private enabled = false;
   onRoll: (aim?: Parity) => void = () => {};
 
   constructor() {
-    this.button = el('button', { class: 'btn btn--gold roll__button', type: 'button' }, 'ROLL');
-    this.needle = el('div', { class: 'gauge__needle' });
-    this.gauge = el(
-      'div',
-      { class: 'gauge', 'aria-hidden': 'true' },
-      el('div', { class: 'gauge__zone gauge__zone--odd' }, 'ODD'),
-      el('div', { class: 'gauge__zone gauge__zone--even' }, 'EVEN'),
+    this.dial = svg('svg', { class: 'dial', viewBox: `0 0 ${DIAL.w} ${DIAL.cy + 4}`, 'aria-hidden': 'true' });
+    const guide = svg('path', { id: `dial-guide-${Math.random().toString(36).slice(2, 8)}`, d: arcPath(0, 1, DIAL.r - 5), fill: 'none' });
+    const zone = (kind: 'odd' | 'even', [from, to]: number[], label: string) => {
+      const text = svg('text', { class: 'dial__label', dy: 0 });
+      const path = svg('textPath', { href: `#${guide.id}`, startOffset: `${((from + to) / 2) * 100}%`, 'text-anchor': 'middle' });
+      path.textContent = label;
+      text.append(path);
+      const g = svg('g', { class: `dial__zone dial__zone--${kind}` });
+      g.append(svg('path', { class: 'dial__band', d: arcPath(from, to) }), text);
+      return g;
+    };
+    const ticks = svg('g', { class: 'dial__ticks' });
+    for (let i = 0; i <= 16; i++) {
+      const [x1, y1] = dialPoint(i / 16, DIAL.r + 16);
+      const [x2, y2] = dialPoint(i / 16, DIAL.r + (i % 4 === 0 ? 22 : 19));
+      ticks.append(svg('line', { x1, y1, x2, y2 }));
+    }
+    this.odd = zone('odd', ODD_ZONE, 'ODD');
+    this.even = zone('even', EVEN_ZONE, 'EVEN');
+    this.needle = svg('g', { class: 'dial__needle' });
+    // A slim marker that rides the track, wide end on the bezel and tip toward the button.
+    const out = DIAL.cy - DIAL.r - 19;
+    this.needle.append(svg('path', { d: `M${DIAL.cx - 6} ${out} L${DIAL.cx + 6} ${out} L${DIAL.cx + 2} ${DIAL.cy - DIAL.r + 15} L${DIAL.cx - 2} ${DIAL.cy - DIAL.r + 15} Z` }));
+    this.dial.append(
+      guide,
+      svg('path', { class: 'dial__rim', d: arcPath(0, 1, DIAL.r + 8) }),
+      svg('path', { class: 'dial__bezel', d: arcPath(0, 1, DIAL.r + 8) }),
+      svg('path', { class: 'dial__edge', d: arcPath(0, 1) }),
+      svg('path', { class: 'dial__track', d: arcPath(0, 1) }),
+      ticks,
+      this.odd,
+      this.even,
       this.needle,
     );
-    this.el = el('div', { class: 'roll' }, this.button, this.gauge, el('div', { class: 'roll__hint' }, 'Tap to roll · hold and release on ODD or EVEN to aim'));
 
+    const icon = el('span', { class: 'roll__icon', 'aria-hidden': 'true' });
+    icon.innerHTML = DICE_ICON;
+    this.button = el('button', { class: 'roll__button', type: 'button', 'aria-label': 'Roll the dice' }, icon, el('span', { class: 'roll__label' }, 'ROLL'));
+    this.el = el(
+      'div',
+      { class: 'roll' },
+      this.dial,
+      el('div', { class: 'roll__well' }, this.button),
+      el('div', { class: 'roll__hint' }, 'Tap to roll · hold and let go on ODD or EVEN to aim'),
+    );
     this.button.addEventListener('pointerdown', (e) => {
       this.button.setPointerCapture(e.pointerId);
       this.press();
@@ -128,9 +192,13 @@ export class RollControl {
   private press(): void {
     if (!this.enabled || this.pressedAt) return;
     this.pressedAt = performance.now();
-    this.gauge.classList.add('is-active');
+    this.el.classList.add('is-holding');
     const tick = () => {
-      this.needle.style.left = `${gaugeAt(performance.now() - this.pressedAt) * 100}%`;
+      const held = performance.now() - this.pressedAt;
+      const aim = aimAt(held);
+      this.needle.style.rotate = `${gaugeAt(held) * 180 - 90}deg`;
+      this.odd.classList.toggle('is-hot', aim === 'odd');
+      this.even.classList.toggle('is-hot', aim === 'even');
       this.frame = requestAnimationFrame(tick);
     };
     tick();
@@ -146,6 +214,8 @@ export class RollControl {
   private cancel(): void {
     this.pressedAt = 0;
     cancelAnimationFrame(this.frame);
-    this.gauge.classList.remove('is-active');
+    this.el.classList.remove('is-holding');
+    this.odd.classList.remove('is-hot');
+    this.even.classList.remove('is-hot');
   }
 }

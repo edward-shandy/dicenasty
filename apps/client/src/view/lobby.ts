@@ -1,3 +1,4 @@
+import { wordmark } from './wordmark';
 import type { PlayerId } from '@dicenasty/engine';
 import type { RoomView } from '@dicenasty/room';
 import { TOKEN_COLOR, TOKEN_EMOJI } from '../format';
@@ -48,7 +49,7 @@ export class Lobby {
         el(
           'div',
           { class: 'postcard setup lobby' },
-          el('h1', { class: 'logo' }, 'Dicenasty'),
+          wordmark('md'),
           el(
             'div',
             { class: 'lobby__code' },
