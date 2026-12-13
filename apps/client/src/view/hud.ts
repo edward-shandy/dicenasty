@@ -8,6 +8,8 @@ export interface Seat {
   name: string;
   token: 'corgi' | 'cat' | 'penguin' | 'turtle';
   bot: boolean;
+  /** Online: the seat this tab plays. */
+  you?: boolean;
 }
 
 interface Card {
@@ -37,13 +39,13 @@ export class PlayersView {
       const status = el('div', { class: 'player__status' });
       const root = el(
         'section',
-        { class: 'player', style: `--pc:${TOKEN_COLOR[p.token]}`, 'aria-label': p.name },
+        { class: ['player', seat.you && 'is-you'], style: `--pc:${TOKEN_COLOR[p.token]}`, 'aria-label': seat.you ? `${p.name} (you)` : p.name },
         el('span', { class: 'player__turn' }, 'TURN'),
         el('div', { class: 'player__avatar', 'aria-hidden': 'true' }, el('span', {}, TOKEN_EMOJI[p.token]), el('b', { class: 'player__seat num' }, `P${seatIndex + 1}`)),
         el(
           'div',
           { class: 'player__body' },
-          el('div', { class: 'player__name' }, el('span', { class: 'player__label' }, p.name), seat.bot ? el('span', { class: 'player__tag' }, 'BOT') : null, status),
+          el('div', { class: 'player__name' }, el('span', { class: 'player__label' }, p.name), seat.bot ? el('span', { class: 'player__tag' }, 'BOT') : null, seat.you ? el('span', { class: 'player__tag player__tag--you' }, 'YOU') : null, status),
           cash,
           el('div', { class: 'player__meta' }, el('span', {}, '🏠 ', owned), el('span', {}, 'Worth ', worth)),
           pips,
@@ -72,6 +74,10 @@ export class PlayersView {
       ];
       card.status.replaceChildren(...chips.filter(([on]) => on).map(([, icon, label]) => el('span', { class: 'player__chip', title: label }, icon)));
     }
+  }
+
+  setPresence(id: PlayerId, connected: boolean): void {
+    this.cards.get(id)?.root.classList.toggle('is-offline', !connected);
   }
 
   floatCash(playerId: PlayerId, delta: number): void {

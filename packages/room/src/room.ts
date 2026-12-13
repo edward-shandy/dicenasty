@@ -1,0 +1,319 @@
+import { RuleError, botAction, createGame, defaultAction, step } from '@dicenasty/engine';
+import type { Action, GameEvent, GameState, PendingDecision, PlayerId, TokenId } from '@dicenasty/engine';
+import { NAME_MAX, SEAT_IDS, SEAT_TOKENS, TOKEN_NAME } from './protocol.js';
+import type { ClientMessage, RoomView, ServerMessage } from './protocol.js';
+
+/** Pause before a bot (or an absent player) moves, after the clients finish animating. */
+export const BOT_THINK_MS = 700;
+
+/** How long a dropped player's turn waits for them before the autopilot takes over. */
+export const GRACE_MS = 10_000;
+
+/** Time a connected player gets for each kind of decision before the server plays the default. */
+export const TURN_MS: Record<PendingDecision['type'], number> = {
+  ROLL: 15_000,
+  STRANDED: 15_000,
+  BUY: 20_000,
+  UPGRADE: 20_000,
+  TAKEOVER: 20_000,
+  JET: 25_000,
+  FESTIVAL: 25_000,
+  FREE_UPGRADE: 25_000,
+};
+
+/** Rough length of the client animation for one event at normal speed, so timers start when the popup does. */
+function eventMs(e: GameEvent): number {
+  switch (e.type) {
+    case 'ROLLED':
+      return 1_400;
+    case 'MOVED':
+      return e.via === 'roll' ? 200 + ((e.to - e.from + 32) % 32) * 220 : 1_200;
+    case 'FORTUNE':
+      return 1_600;
+    case 'BANKRUPT':
+      return 900;
+    case 'RENT_PAID':
+    case 'TAKEOVER':
+    case 'TAKEOVER_BLOCKED':
+      return 700;
+    case 'FESTIVAL':
+      return 600;
+    case 'TAX_PAID':
+    case 'STRANDED':
+    case 'JET_READY':
+    case 'BOUGHT':
+    case 'BUILT':
+      return 500;
+    case 'TURN_STARTED':
+      return 0;
+    default:
+      return 350;
+  }
+}
+
+export const animationMs = (events: GameEvent[]): number => 300 + events.reduce((sum, e) => sum + eventMs(e), 0);
+
+export interface SeatData {
+  id: PlayerId;
+  token: TokenId;
+  name: string;
+  /** The browser tab holding this seat, or null while it is open. */
+  cid: string | null;
+  connected: boolean;
+  /** When the tab dropped, or null while connected. */
+  goneAt: number | null;
+}
+
+/** Everything a room needs to survive a restart; kept in Durable Object storage as is. */
+export interface RoomData {
+  code: string;
+  phase: 'lobby' | 'playing' | 'over';
+  hostCid: string | null;
+  seatCount: number;
+  seats: SeatData[];
+  game: GameState | null;
+  /** Seats the server plays this game. */
+  bots: PlayerId[];
+  version: number;
+  /** Until when clients are still animating the last state. */
+  busyUntil: number;
+  /** When the pending human decision times out. */
+  deadline: number | null;
+  /** When `tick` has work to do next, or null. */
+  wakeAt: number | null;
+}
+
+/** A message for one client (by cid) or for everyone in the room ('*'). */
+export interface Out {
+  to: string;
+  msg: ServerMessage;
+}
+
+const cleanName = (raw: unknown, fallback: string): string =>
+  (typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim().slice(0, NAME_MAX) : '') || fallback;
+
+/** Hides the RNG state so a client can't predict upcoming dice. */
+const redact = (game: GameState): GameState => ({ ...game, rng: 0 });
+
+/**
+ * One online room, free of any server API: the Durable Object feeds it joins, leaves, messages and clock
+ * ticks, and delivers the messages it returns. The engine stays the only judge of what a move does.
+ */
+export class RoomCore {
+  constructor(readonly data: RoomData) {}
+
+  static create(code: string): RoomCore {
+    return new RoomCore({
+      code,
+      phase: 'lobby',
+      hostCid: null,
+      seatCount: 2,
+      seats: SEAT_IDS.map((id, i) => ({ id, token: SEAT_TOKENS[i], name: TOKEN_NAME[SEAT_TOKENS[i]], cid: null, connected: false, goneAt: null })),
+      game: null,
+      bots: [],
+      version: 0,
+      busyUntil: 0,
+      deadline: null,
+      wakeAt: null,
+    });
+  }
+
+  view(): RoomView {
+    const d = this.data;
+    const host = d.seats.find((s) => s.cid && s.cid === d.hostCid);
+    return {
+      code: d.code,
+      phase: d.phase,
+      seatCount: d.seatCount,
+      host: host?.id ?? null,
+      seats: d.seats.map((s) => ({
+        id: s.id,
+        token: s.token,
+        name: s.name,
+        kind: d.phase !== 'lobby' && d.bots.includes(s.id) ? 'bot' : s.cid ? 'human' : 'open',
+        connected: s.connected,
+      })),
+    };
+  }
+
+  private seatOf(cid: string) {
+    return this.data.seats.find((s) => s.cid === cid);
+  }
+
+  /** A tab connects (or reconnects with the cid it kept). */
+  join(cid: string, name: unknown, now: number): Out[] {
+    const d = this.data;
+    let seat = this.seatOf(cid);
+    if (!seat && d.phase === 'lobby') {
+      seat = d.seats.find((s) => !s.cid);
+      if (seat) {
+        seat.cid = cid;
+        seat.name = cleanName(name, TOKEN_NAME[seat.token]);
+        d.seatCount = Math.max(d.seatCount, d.seats.indexOf(seat) + 1);
+      }
+    }
+    if (seat) {
+      seat.connected = true;
+      seat.goneAt = null;
+    }
+    if (seat && !d.hostCid) d.hostCid = cid;
+
+    if (d.phase === 'playing') {
+      // A returning player takes their turn back, with whatever time it had left.
+      if (seat && d.game?.pending?.playerId === seat.id) {
+        if (d.deadline === null) this.schedule(d.busyUntil, now);
+        else d.wakeAt = d.deadline;
+      } else if (d.wakeAt === null) this.schedule(d.busyUntil, now);
+    }
+    const out: Out[] = [{ to: cid, msg: { t: 'welcome', you: seat?.id ?? null } }, this.roomOut()];
+    if (d.game) out.push({ to: cid, msg: this.stateMsg(now, true) });
+    return out;
+  }
+
+  /** A tab's last socket closed. */
+  leave(cid: string, now: number): Out[] {
+    const d = this.data;
+    const seat = this.seatOf(cid);
+    if (!seat) return [];
+    seat.connected = false;
+    seat.goneAt = now;
+    if (d.phase === 'lobby') {
+      seat.cid = null;
+      seat.name = TOKEN_NAME[seat.token];
+    }
+    if (d.hostCid === cid) d.hostCid = d.seats.find((s) => s.cid && s.connected)?.cid ?? (d.phase === 'lobby' ? null : cid);
+    if (d.phase === 'playing' && d.game?.pending?.playerId === seat.id && d.deadline !== null) d.wakeAt = Math.min(d.deadline, now + GRACE_MS);
+    if (!d.seats.some((s) => s.connected)) d.wakeAt = null;
+    return [this.roomOut()];
+  }
+
+  message(cid: string, msg: ClientMessage, now: number): Out[] {
+    const d = this.data;
+    const seat = this.seatOf(cid);
+    const isHost = !!seat && d.hostCid === cid;
+    const fail = (message: string): Out[] => [{ to: cid, msg: { t: 'error', message } }];
+    switch (msg?.t) {
+      case 'rename':
+        if (!seat || d.phase !== 'lobby') return [];
+        seat.name = cleanName(msg.name, TOKEN_NAME[seat.token]);
+        return [this.roomOut()];
+      case 'seats': {
+        if (!isHost || d.phase !== 'lobby') return fail('Only the host can change seats');
+        const lastTaken = d.seats.reduce((max, s, i) => (s.cid ? i + 1 : max), 0);
+        const count = Number(msg.count);
+        if (!Number.isInteger(count) || count < 2 || count > 4 || count < lastTaken) return fail('Those seats are taken');
+        d.seatCount = count;
+        return [this.roomOut()];
+      }
+      case 'start':
+        if (!isHost || d.phase !== 'lobby') return fail('Only the host can start the game');
+        return this.start(now);
+      case 'rematch':
+        if (!seat || d.phase !== 'over') return [];
+        d.phase = 'lobby';
+        d.game = null;
+        d.bots = [];
+        d.deadline = d.wakeAt = null;
+        for (const s of d.seats) {
+          if (!s.connected) {
+            s.cid = null;
+            s.name = TOKEN_NAME[s.token];
+          }
+        }
+        if (!this.seatOf(d.hostCid ?? '')?.connected) d.hostCid = cid;
+        return [this.roomOut()];
+      case 'action': {
+        const game = d.game;
+        if (d.phase !== 'playing' || !game?.pending || !seat) return [];
+        if (game.pending.playerId !== seat.id || d.bots.includes(seat.id)) return fail("It isn't your turn");
+        const action = msg.action;
+        if (!action || action.playerId !== seat.id) return fail("That move isn't allowed right now");
+        return this.apply(action, now, fail);
+      }
+      default:
+        return [];
+    }
+  }
+
+  /** Runs whatever is due: a bot's move, an absent player's autopilot, or a timed-out decision. */
+  tick(now: number): Out[] {
+    const d = this.data;
+    const game = d.game;
+    if (d.phase !== 'playing' || !game?.pending || d.wakeAt === null || now < d.wakeAt) return [];
+    const id = game.pending.playerId;
+    const away = d.bots.includes(id) || !this.seatById(id).connected;
+    if (!away && (d.deadline === null || now < d.deadline)) {
+      d.wakeAt = d.deadline;
+      return [];
+    }
+    // Absent players get the bot's judgement; a present player who ran out of time gets the safe default.
+    return this.apply(away ? botAction(game) : defaultAction(game), now, () => []);
+  }
+
+  private start(now: number): Out[] {
+    const d = this.data;
+    const seats = d.seats.slice(0, d.seatCount);
+    d.bots = seats.filter((s) => !s.cid).map((s) => s.id);
+    for (const s of seats) if (!s.cid) s.name = `${TOKEN_NAME[s.token]} Bot`;
+    const seed = Math.floor(Math.random() * 2 ** 31);
+    d.game = createGame({ seed, players: seats.map(({ id, name, token }) => ({ id, name, token })) });
+    d.phase = 'playing';
+    d.version++;
+    d.busyUntil = now + 1_500;
+    this.schedule(d.busyUntil, now);
+    return [this.roomOut(), { to: '*', msg: this.stateMsg(now, true) }];
+  }
+
+  private apply(action: Action, now: number, fail: (message: string) => Out[]): Out[] {
+    const d = this.data;
+    let next: GameState;
+    try {
+      next = step(d.game!, action);
+    } catch (err) {
+      if (err instanceof RuleError) return fail("That move isn't allowed right now");
+      throw err;
+    }
+    d.game = next;
+    d.version++;
+    d.busyUntil = now + animationMs(next.events);
+    if (next.winner) {
+      d.phase = 'over';
+      d.deadline = d.wakeAt = null;
+      return [{ to: '*', msg: this.stateMsg(now, false) }, this.roomOut()];
+    }
+    this.schedule(d.busyUntil, now);
+    return [{ to: '*', msg: this.stateMsg(now, false) }];
+  }
+
+  private seatById(id: PlayerId): SeatData {
+    return this.data.seats.find((s) => s.id === id)!;
+  }
+
+  /** Sets the timer for a new decision: bots and long-gone players move quickly, others get the full time. */
+  private schedule(from: number, now: number): void {
+    const d = this.data;
+    const pending = d.game?.pending;
+    if (!pending || !d.seats.some((s) => s.connected)) {
+      d.deadline = d.wakeAt = null;
+      return;
+    }
+    const start = Math.max(from, now);
+    const seat = this.seatById(pending.playerId);
+    if (d.bots.includes(seat.id) || (!seat.connected && now - (seat.goneAt ?? now) >= GRACE_MS)) {
+      d.deadline = null;
+      d.wakeAt = start + BOT_THINK_MS;
+      return;
+    }
+    d.deadline = start + TURN_MS[pending.type];
+    d.wakeAt = seat.connected ? d.deadline : Math.max(start + BOT_THINK_MS, Math.min(d.deadline, seat.goneAt! + GRACE_MS));
+  }
+
+  private roomOut(): Out {
+    return { to: '*', msg: { t: 'room', room: this.view() } };
+  }
+
+  private stateMsg(now: number, sync: boolean): ServerMessage {
+    const d = this.data;
+    return { t: 'state', state: redact(d.game!), version: d.version, msLeft: d.deadline === null ? null : Math.max(0, d.deadline - now), sync };
+  }
+}

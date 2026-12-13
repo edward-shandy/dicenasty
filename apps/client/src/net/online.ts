@@ -1,0 +1,99 @@
+import { CLOSE_NOT_FOUND, CLOSE_REPLACED } from '@dicenasty/room';
+import type { ClientMessage, RoomView, ServerMessage } from '@dicenasty/room';
+import type { PlayerId } from '@dicenasty/engine';
+
+export type StateMessage = Extract<ServerMessage, { t: 'state' }> & { receivedAt: number };
+export type CloseReason = 'not-found' | 'replaced';
+
+const RETRY_MS = [500, 1_000, 2_000, 4_000, 8_000];
+
+/** Asks the server for a fresh room code. */
+export async function createRoom(): Promise<string> {
+  const res = await fetch('/api/rooms', { method: 'POST' });
+  if (!res.ok) throw new Error(`Couldn't create a room (${res.status})`);
+  return ((await res.json()) as { code: string }).code;
+}
+
+/** Each tab keeps its own id per room, so a reload reclaims the same seat but two tabs are two players. */
+function clientId(code: string): string {
+  const key = `dicenasty:cid:${code}`;
+  let cid = sessionStorage.getItem(key);
+  if (!cid) {
+    cid = crypto.randomUUID();
+    sessionStorage.setItem(key, cid);
+  }
+  return cid;
+}
+
+/** One connection to a room, reconnecting on its own until the room is gone or opened elsewhere. */
+export class OnlineRoom {
+  onWelcome: (you: PlayerId | null) => void = () => {};
+  onRoom: (room: RoomView) => void = () => {};
+  onState: (msg: StateMessage) => void = () => {};
+  onError: (message: string) => void = () => {};
+  onClosed: (reason: CloseReason) => void = () => {};
+  /** True while the socket is open; false while it retries. */
+  onLink: (up: boolean) => void = () => {};
+
+  private ws: WebSocket | null = null;
+  private retries = 0;
+  private stopped = false;
+  private readonly cid: string;
+
+  constructor(
+    readonly code: string,
+    private name: string,
+  ) {
+    this.cid = clientId(code);
+    this.open();
+  }
+
+  send(msg: ClientMessage): void {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
+  }
+
+  rename(name: string): void {
+    this.name = name;
+    this.send({ t: 'rename', name });
+  }
+
+  close(): void {
+    this.stopped = true;
+    this.ws?.close(1000, 'Left the room');
+  }
+
+  private open(): void {
+    const url = new URL(`/api/rooms/${this.code}/ws`, location.href);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    url.searchParams.set('cid', this.cid);
+    url.searchParams.set('name', this.name);
+    const ws = new WebSocket(url);
+    this.ws = ws;
+    ws.addEventListener('open', () => {
+      this.retries = 0;
+      this.onLink(true);
+    });
+    ws.addEventListener('message', (e) => {
+      let msg: ServerMessage;
+      try {
+        msg = JSON.parse(String(e.data)) as ServerMessage;
+      } catch {
+        return;
+      }
+      if (msg.t === 'welcome') this.onWelcome(msg.you);
+      else if (msg.t === 'room') this.onRoom(msg.room);
+      else if (msg.t === 'state') this.onState({ ...msg, receivedAt: performance.now() });
+      else if (msg.t === 'error') this.onError(msg.message);
+    });
+    ws.addEventListener('close', (e) => {
+      if (this.ws !== ws || this.stopped) return;
+      if (e.code === CLOSE_NOT_FOUND || e.code === CLOSE_REPLACED) {
+        this.stopped = true;
+        this.onClosed(e.code === CLOSE_NOT_FOUND ? 'not-found' : 'replaced');
+        return;
+      }
+      this.onLink(false);
+      setTimeout(() => this.open(), RETRY_MS[Math.min(this.retries++, RETRY_MS.length - 1)]);
+    });
+  }
+}

@@ -7,6 +7,17 @@ import { el, sleep } from './view/dom';
 import type { BoardRenderer } from './view/renderer';
 import { PlayersView, type Seat } from './view/hud';
 import { Popups } from './view/popup';
+import type { StateMessage } from './net/online';
+
+/** How an online game talks to its room; the server runs the engine, so moves are sent rather than applied. */
+export interface OnlineLink {
+  /** The seat this tab plays, or null when watching. */
+  you: PlayerId | null;
+  initial: GameState;
+  send(action: Action): void;
+  onAgain(): void;
+  onLeave(): void;
+}
 
 const LOG_LINES = 6;
 const BOT_THINK_MS = 650;
@@ -26,6 +37,15 @@ export class Game {
   private readonly actions = el('div', { class: 'center__actions' });
   private readonly log = el('ol', { class: 'log', 'aria-label': 'Game log' });
   private readonly toasts = el('div', { class: 'toasts', 'aria-live': 'polite' });
+  /** Online: a move was sent and the server's answer hasn't arrived yet. */
+  private waiting = false;
+  private readonly inbox: StateMessage[] = [];
+  private draining = false;
+  private version = 0;
+  /** When the pending decision runs out, in performance.now() time, or null. */
+  private deadline: number | null = null;
+  private readonly timer = el('span', { class: 'prompt__timer num', 'aria-hidden': 'true' });
+  private timerLoop = 0;
 
   constructor(
     host: HTMLElement,
@@ -35,8 +55,9 @@ export class Game {
     make3D: (() => BoardRenderer) | null,
     private readonly onNewGame: (seats: Seat[], seed?: number) => void,
     private readonly onSetup: (seats: Seat[]) => void,
+    private readonly online: OnlineLink | null = null,
   ) {
-    this.state = createGame({ seed, players: seats.map(({ id, name, token }) => ({ id, name, token })) });
+    this.state = online ? online.initial : createGame({ seed, players: seats.map(({ id, name, token }) => ({ id, name, token })) });
     this.players = new PlayersView(this.state, seats);
     this.popups = new Popups(host);
     this.roll.onRoll = (aim) => this.act(aim ? { type: 'ROLL', playerId: this.decider, aim } : { type: 'ROLL', playerId: this.decider });
@@ -66,6 +87,9 @@ export class Game {
 
   /** Stops the render loop and observers; call before replacing this game. */
   dispose(): void {
+    clearInterval(this.timerLoop);
+    this.popups.close();
+    this.popups.closeDetail();
     this.resizeObserver.disconnect();
     this.board.dispose?.();
   }
@@ -115,7 +139,8 @@ export class Game {
   }
 
   start(): void {
-    this.addLog(`Game started · seed ${this.seed}`);
+    this.addLog(this.online ? 'Online game started' : `Game started · seed ${this.seed}`);
+    this.timerLoop = window.setInterval(() => this.tickTimer(), 250);
     this.render();
     this.updateInsets();
     this.prompt.replaceChildren();
@@ -144,8 +169,8 @@ export class Game {
       this.roll.setEnabled(false);
       this.popups.gameOver(
         s,
-        () => this.onNewGame(this.seats),
-        () => this.onSetup(this.seats),
+        () => (this.online ? this.online.onAgain() : this.onNewGame(this.seats)),
+        () => (this.online ? this.online.onLeave() : this.onSetup(this.seats)),
       );
       return;
     }
@@ -154,7 +179,13 @@ export class Game {
     const seat = this.seat(p.playerId);
     this.setPrompt(`${me.name}'s turn`);
 
-    if (seat.bot) {
+    if (this.online) {
+      if (p.playerId !== this.online.you) {
+        this.roll.setEnabled(false);
+        this.setPrompt(seat.bot ? `${me.name} is thinking…` : `Waiting for ${me.name}…`);
+        return;
+      }
+    } else if (seat.bot) {
       this.roll.setEnabled(false);
       await sleep(BOT_THINK_MS);
       if (this.state === s) void this.act(botAction(s));
@@ -219,7 +250,15 @@ export class Game {
 
   /** Applies an action, animates what happened, then moves on to the next decision. */
   async act(action: Action): Promise<void> {
-    if (this.busy) return;
+    if (this.busy || this.waiting) return;
+    if (this.online) {
+      this.waiting = true;
+      this.popups.close();
+      this.roll.setEnabled(false);
+      this.actions.replaceChildren();
+      this.online.send(action);
+      return;
+    }
     const prev = this.state;
     let next: GameState;
     try {
@@ -240,6 +279,59 @@ export class Game {
     this.render();
     this.busy = false;
     void this.next();
+  }
+
+  /** Online: queues a state from the server and plays the queue in order. */
+  receive(msg: StateMessage): void {
+    if (!msg.sync && msg.version <= this.version) return;
+    this.inbox.push(msg);
+    if (!this.draining) void this.drain();
+  }
+
+  /** Online: the server refused the last move, so offer the decision again. */
+  rejected(message: string): void {
+    if (!this.waiting) return;
+    this.waiting = false;
+    this.toast(message);
+    void this.next();
+  }
+
+  private async drain(): Promise<void> {
+    this.draining = true;
+    this.busy = true;
+    while (this.inbox.length) {
+      const msg = this.inbox.shift()!;
+      this.popups.close();
+      this.roll.setEnabled(false);
+      this.actions.replaceChildren();
+      this.deadline = msg.msLeft === null ? null : msg.receivedAt + msg.msLeft;
+      const prev = this.state;
+      this.state = msg.state;
+      this.version = msg.version;
+      if (msg.sync) this.render();
+      else {
+        this.board.render(prev);
+        await this.play(msg.state);
+        this.render();
+      }
+    }
+    this.busy = false;
+    this.draining = false;
+    this.waiting = false;
+    void this.next();
+  }
+
+  /** Online: shows a player's connection state on their card. */
+  setPresence(id: PlayerId, connected: boolean): void {
+    this.players.setPresence(id, connected);
+  }
+
+  private tickTimer(): void {
+    const left = this.deadline === null || this.busy ? null : Math.ceil((this.deadline - performance.now()) / 1000);
+    this.timer.hidden = left === null;
+    if (left === null) return;
+    this.timer.textContent = String(Math.max(0, left));
+    this.timer.classList.toggle('is-low', left <= 5);
   }
 
   private async play(next: GameState): Promise<void> {
@@ -306,7 +398,8 @@ export class Game {
         this.toast(`🎉 Grand Festival! Rent ×${e.multiplier}`);
         return sleep(600);
       case 'FORTUNE':
-        return this.popups.fortune(e.card, name(e.playerId), this.seat(e.playerId).bot);
+        // Online games can't wait on one player's click, so the card always closes on its own there.
+        return this.popups.fortune(e.card, name(e.playerId), !!this.online || this.seat(e.playerId).bot);
       case 'TAX_PAID':
         this.players.floatCash(e.playerId, -e.amount);
         this.board.coins(e.playerId, 'bank');
@@ -334,7 +427,8 @@ export class Game {
   }
 
   private setPrompt(text: string): void {
-    this.prompt.replaceChildren(el('span', { class: 'prompt__ribbon' }, text));
+    this.prompt.replaceChildren(el('span', { class: 'prompt__ribbon' }, text, this.online ? this.timer : null));
+    this.tickTimer();
   }
 
   /** Keyboard-friendly alternative to clicking a tile on the board. */

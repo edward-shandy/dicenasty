@@ -1,0 +1,20 @@
+{
+  "name": "@dicenasty/server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Cloudflare Worker + Durable Object that hosts online Dicenasty rooms.",
+  "type": "module",
+  "scripts": {
+    "dev": "node -e \"require('fs').mkdirSync('../client/dist',{recursive:true})\" && wrangler dev --port 8787",
+    "typecheck": "tsc -p tsconfig.json",
+    "deploy": "npm --prefix ../.. run build -w @dicenasty/client && wrangler deploy"
+  },
+  "dependencies": {
+    "@dicenasty/engine": "*",
+    "@dicenasty/room": "*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260702.1",
+    "wrangler": "~4.76.0"
+  }
+}

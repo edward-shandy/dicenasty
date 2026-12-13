@@ -1,0 +1,160 @@
+import { describe, expect, it } from 'vitest';
+import { BOT_THINK_MS, GRACE_MS, RoomCore, TURN_MS } from '../src/room';
+import type { Out, ServerMessage } from '../src';
+
+const A = 'client-aaaa';
+const B = 'client-bbbb';
+const C = 'client-cccc';
+
+const msgs = (outs: Out[], type: ServerMessage['t']) => outs.filter((o) => o.msg.t === type);
+const stateOf = (outs: Out[]) => {
+  const m = outs.find((o) => o.msg.t === 'state')?.msg;
+  return m && m.t === 'state' ? m : null;
+};
+
+/** A started two-human room: A is host on p1, B on p2, plus one bot seat. */
+function started(now = 1_000) {
+  const room = RoomCore.create('ABCD');
+  room.join(A, 'Ana', now);
+  room.join(B, 'Budi', now);
+  room.message(A, { t: 'seats', count: 3 }, now);
+  room.message(A, { t: 'start' }, now);
+  return room;
+}
+
+describe('lobby', () => {
+  it('seats joiners in order and makes the first one host', () => {
+    const room = RoomCore.create('ABCD');
+    const outs = room.join(A, '  Ana  ', 0);
+    expect(outs[0]).toEqual({ to: A, msg: { t: 'welcome', you: 'p1' } });
+    room.join(B, 'Budi the Very Long Name', 0);
+    const view = room.view();
+    expect(view.host).toBe('p1');
+    expect(view.seats.map((s) => [s.name, s.kind])).toEqual([
+      ['Ana', 'human'],
+      ['Budi the Ver', 'human'],
+      ['Penguin', 'open'],
+      ['Turtle', 'open'],
+    ]);
+    expect(view.seatCount).toBe(2);
+  });
+
+  it('frees a seat when its tab leaves the lobby and hands host to the next player', () => {
+    const room = RoomCore.create('ABCD');
+    room.join(A, 'Ana', 0);
+    room.join(B, 'Budi', 0);
+    room.leave(A, 0);
+    const view = room.view();
+    expect(view.seats[0].kind).toBe('open');
+    expect(view.host).toBe('p2');
+  });
+
+  it('only lets the host change seats or start, and never below the taken seats', () => {
+    const room = RoomCore.create('ABCD');
+    room.join(A, 'Ana', 0);
+    room.join(B, 'Budi', 0);
+    expect(msgs(room.message(B, { t: 'start' }, 0), 'error')).toHaveLength(1);
+    expect(msgs(room.message(A, { t: 'seats', count: 1 }, 0), 'error')).toHaveLength(1);
+    room.message(A, { t: 'seats', count: 4 }, 0);
+    expect(room.view().seatCount).toBe(4);
+  });
+
+  it('turns late joiners into spectators once the game runs', () => {
+    const room = started();
+    const outs = room.join(C, 'Citra', 2_000);
+    expect(outs[0].msg).toEqual({ t: 'welcome', you: null });
+    expect(stateOf(outs)?.sync).toBe(true);
+  });
+});
+
+describe('game', () => {
+  it('fills open seats with bots and hides the RNG', () => {
+    const room = started();
+    const view = room.view();
+    expect(view.phase).toBe('playing');
+    expect(view.seats.slice(0, 3).map((s) => s.kind)).toEqual(['human', 'human', 'bot']);
+    expect(room.data.game!.players.map((p) => p.name)).toEqual(['Ana', 'Budi', 'Penguin Bot']);
+    const outs = room.join(A, 'Ana', 1_100);
+    expect(stateOf(outs)!.state.rng).toBe(0);
+  });
+
+  it('accepts a move only from the seat whose turn it is', () => {
+    const room = started();
+    expect(room.data.game!.pending).toMatchObject({ type: 'ROLL', playerId: 'p1' });
+    expect(msgs(room.message(B, { t: 'action', action: { type: 'ROLL', playerId: 'p1' } }, 2_000), 'error')).toHaveLength(1);
+    expect(msgs(room.message(A, { t: 'action', action: { type: 'ROLL', playerId: 'p2' } }, 2_000), 'error')).toHaveLength(1);
+    const outs = room.message(A, { t: 'action', action: { type: 'ROLL', playerId: 'p1' } }, 2_000);
+    const state = stateOf(outs)!;
+    expect(state.sync).toBe(false);
+    expect(state.version).toBe(2);
+    expect(outs.every((o) => o.to === '*')).toBe(true);
+  });
+
+  it('plays the default move when a connected player runs out of time', () => {
+    const room = started();
+    const deadline = room.data.deadline!;
+    expect(deadline).toBe(room.data.busyUntil + TURN_MS.ROLL);
+    expect(room.tick(deadline - 1)).toEqual([]);
+    const outs = room.tick(deadline);
+    expect(stateOf(outs)!.state.events.some((e) => e.type === 'ROLLED' && e.playerId === 'p1')).toBe(true);
+  });
+
+  it('holds a dropped player\'s turn for the grace period, then lets the autopilot play it', () => {
+    const room = started();
+    const deadline = room.data.deadline!;
+    room.leave(A, 1_200);
+    expect(room.data.deadline).toBe(deadline);
+    expect(room.data.wakeAt).toBe(1_200 + GRACE_MS);
+    const outs = room.tick(1_200 + GRACE_MS);
+    expect(stateOf(outs)!.state.events.some((e) => e.type === 'ROLLED' && e.playerId === 'p1')).toBe(true);
+  });
+
+  it('gives the seat and the time left back to a player who returns in time', () => {
+    const room = started();
+    const deadline = room.data.deadline!;
+    room.leave(A, 1_200);
+    const outs = room.join(A, 'someone else', 3_000);
+    expect(outs[0].msg).toEqual({ t: 'welcome', you: 'p1' });
+    const state = stateOf(outs)!;
+    expect(state.sync).toBe(true);
+    expect(state.msLeft).toBe(deadline - 3_000);
+    expect(room.data.wakeAt).toBe(deadline);
+    expect(room.view().seats[0].name).toBe('Ana');
+  });
+
+  it('plays a long-gone player\'s later turns quickly', () => {
+    const room = started();
+    room.leave(B, 1_000);
+    // Ana idles until her turns pass to Budi, long after his grace period ran out.
+    for (let i = 0; i < 50 && room.data.game!.pending!.playerId !== 'p2'; i++) room.tick(room.data.wakeAt!);
+    expect(room.data.game!.pending!.playerId).toBe('p2');
+    expect(room.data.busyUntil - 1_000).toBeGreaterThan(GRACE_MS);
+    expect(room.data.deadline).toBeNull();
+    expect(room.data.wakeAt).toBe(room.data.busyUntil + BOT_THINK_MS);
+  });
+
+  it('pauses while nobody is connected', () => {
+    const room = started();
+    room.leave(A, 1_200);
+    room.leave(B, 1_200);
+    expect(room.data.wakeAt).toBeNull();
+    room.join(B, 'Budi', 5_000);
+    expect(room.data.wakeAt).not.toBeNull();
+  });
+
+  it('runs a whole game on timers alone, then returns to the lobby on rematch', () => {
+    const room = started();
+    let now = 1_000;
+    for (let i = 0; i < 5_000 && room.data.phase === 'playing'; i++) {
+      now = room.data.wakeAt!;
+      room.tick(now);
+    }
+    expect(room.data.phase).toBe('over');
+    expect(room.data.game!.winner).toBeTruthy();
+    room.leave(B, now);
+    room.message(A, { t: 'rematch' }, now);
+    const view = room.view();
+    expect(view.phase).toBe('lobby');
+    expect(view.seats.map((s) => s.kind)).toEqual(['human', 'open', 'open', 'open']);
+  });
+});

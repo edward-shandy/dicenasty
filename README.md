@@ -108,6 +108,7 @@ Each popup has a turn timer (e.g. 15s, after which Pass is picked automatically)
 ```
 dicenasty/
 ├─ packages/engine/   # rules: pure TS reducer(state, action) → state, seeded RNG, board data, Vitest
+├─ packages/room/     # online room logic + wire protocol (lobby, seats, timers, autopilot), free of server APIs
 ├─ apps/client/       # Vite + TS; Three.js board (2D DOM fallback), popups/HUD as HTML/CSS
 ├─ apps/server/       # Cloudflare Worker + one Durable Object per room (server-authoritative, owns the RNG)
 ├─ e2e/               # Playwright: 2–4 browser contexts playing one game
@@ -123,8 +124,9 @@ Needs Node 20+.
 
 ```bash
 npm install
-npm run dev -w @dicenasty/client   # play at http://localhost:5520
-npm test            # engine + client unit tests, full-game simulations
+npm run dev         # client at http://localhost:5520 (hotseat works on its own)
+npm run dev:server  # room server (wrangler dev) at http://localhost:8787, needed for Online
+npm test            # engine, room and client unit tests, full-game simulations
 npm run typecheck
 npm run build -w @dicenasty/client # static build in apps/client/dist
 npm run sim         # balance report: 1000 bot games, 4 players
@@ -195,6 +197,16 @@ Notes:
 - Suburban roofs read their colour from the green swatch of the colormap (x 0–63, y 128–255); `paintRoofs` copies another swatch over it per owner. Commercial buildings use a different colormap, so ownership shows as a coloured plinth and rooftop pennant instead.
 - The 3D dice show exactly the engine's roll: each value maps to a cube face and the tumble ends on that face's quaternion.
 
+### Online (`packages/room`, `apps/server`)
+
+- **Flow:** Start screen → *Online* → *Create a room* (server hands out a 4-letter code without I/O/L) or *Join* with a friend's code; `?room=CODE` links open the room directly. In the lobby the host picks 2–4 players and starts; open seats become bots.
+- **Server-authoritative:** one Durable Object per room code (`apps/server/src/index.ts`) wraps `RoomCore` (`packages/room/src/room.ts`). Clients only send intents (`{ t: 'action', action }`); the room checks it is that seat's turn, runs `step()`, and broadcasts the new state. The RNG state is blanked before sending so dice can't be predicted.
+- **Playback:** each client queues incoming states and animates their `events` exactly like a local game (`Game.receive` in `game.ts`), so every screen shows the same moves. Join and reconnect send `sync: true` to jump straight to the current state.
+- **Timers:** the server estimates each state's animation length (`animationMs`), starts the decision clock after it (`TURN_MS`: 15 s roll, 20 s popups, 25 s tile picks) and plays `defaultAction()` when it runs out. The prompt shows the countdown. Bots move `BOT_THINK_MS` after the animation; the server runs them, not the clients.
+- **Reconnect:** each tab keeps a client id per room in `sessionStorage`, so a reload reclaims the same seat while two tabs stay two players. A dropped player's turn waits `GRACE_MS` (10 s) or until its clock runs out, then the bot plays it; after that their turns are played quickly until they return. Leaving the lobby frees the seat; nobody connected pauses the room.
+- **Persistence:** the room state is written to Durable Object storage after every change and timers are Durable Object alarms, so rooms survive the object being evicted or hibernating sockets.
+- **Deploy:** `npm run deploy -w @dicenasty/server` builds the client and publishes one Worker that serves both the game and the rooms (needs a Cloudflare login via `npx wrangler login`). Wrangler is pinned to 4.76 because newer versions need Node 22.
+
 ### Balance snapshot (M0, greedy bots)
 
 2,000 four-bot games: 21.8 rounds on average, 3.1 takeovers and 2.4 bankruptcies per game. Win reasons: Last Standing 49%, Richest 44%, Wonder Collector 5%, Triple Crown 2%, Side Sweep 0.3%.
@@ -211,7 +223,7 @@ Known issues for M4:
 | **M0 Engine** ✅ | Board data (table above), economy, all rules, 4 win conditions, `pending` decision flow, unit tests, balance sim | A seeded game can be simulated to a winner in tests |
 | **M1 Hotseat 2D** ✅ | Flat 2D board (DOM) + **Buy/Pass popup** and other popups + HUD, 2–4 players on one screen | A full game is playable locally, with every landing flow popup working |
 | **M2 3D board** ✅ | Three.js board ring over water, token hop animation, dice roll, build/takeover effects, popup styled like the concept | Looks and feels like the concept art |
-| **M3 Online** | Lobby + room code, Durable Object, reconnect, turn/popup timers | 4 players on different devices finish a game |
+| **M3 Online** ✅ (local) | Lobby + room code, Durable Object, reconnect, turn/popup timers | 4 players on different devices finish a game (verified with two tabs against `wrangler dev`; different devices need the deploy) |
 | **M4 Bots** | Heuristic bot (buy/build/takeover), bulk sims for balancing | Bots fill empty seats, sims show no runaway strategy |
 | **M5 Content** | Explorer skills, world events, Fortune deck, per-country illustrations | Games feel varied |
 | **M6 Polish** | Sound, tutorial, mobile layout, deploy | Shareable link for friends |

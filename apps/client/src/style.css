@@ -1132,6 +1132,231 @@ button {
   margin-top: 20px;
   width: 100%;
 }
+/* Online: tabs on the start screen, the join form and the lobby. */
+.setup__mode {
+  display: flex;
+  margin: 4px auto 16px;
+  padding: 4px;
+  width: fit-content;
+  border-radius: 999px;
+  background: var(--cream-2);
+}
+.setup__mode button {
+  border: 0;
+  border-radius: 999px;
+  padding: 8px 22px;
+  background: transparent;
+  color: var(--ink);
+  font: 900 15px var(--font-body, inherit);
+  cursor: pointer;
+}
+.setup__mode button[aria-selected='true'] {
+  background: var(--ink);
+  color: var(--cream);
+}
+.setup__pane[hidden] {
+  display: none;
+}
+.setup__online {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.setup__online .setup__start {
+  margin-top: 0;
+}
+.setup__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--ink-soft);
+  text-align: left;
+}
+.setup__field input,
+.setup__join input {
+  font: inherit;
+  font-size: 18px;
+  font-weight: 800;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 0 0 2px var(--cream-2) inset;
+}
+.setup__or {
+  margin: 4px 0 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 800;
+}
+.setup__join {
+  display: flex;
+  gap: 10px;
+}
+.setup__join input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-display);
+  font-size: 26px;
+  letter-spacing: 0.3em;
+  text-align: center;
+}
+.setup__error {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #ffe1e1;
+  color: #a1121a;
+  font-weight: 800;
+}
+.lobby .logo {
+  font-size: 44px;
+}
+.lobby__code {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 18px;
+}
+.lobby__label {
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.lobby__letters {
+  display: flex;
+  gap: 8px;
+}
+.lobby__letters b {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 66px;
+  border-radius: 14px;
+  background: #fff;
+  font-family: var(--font-display);
+  font-size: 40px;
+  color: var(--ink);
+  box-shadow:
+    0 0 0 3px var(--gold) inset,
+    0 4px 0 #b98422;
+}
+.lobby__link {
+  margin: 0 0 10px;
+  color: #a1121a;
+  font-weight: 800;
+}
+.seat--lobby {
+  grid-template-columns: 52px 1fr auto;
+}
+.seat--lobby.is-you {
+  box-shadow:
+    0 0 0 3px var(--pc) inset,
+    0 0 0 3px #ffd84d;
+}
+.seat__name {
+  font-weight: 900;
+  text-align: left;
+}
+.seat__name--open {
+  font-weight: 700;
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+.seat__chips {
+  display: flex;
+  gap: 4px;
+}
+.chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--cream-2);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+.chip--host {
+  background: #ffd84d;
+}
+.chip--you,
+.player__tag--you {
+  background: var(--teal, #12a39a);
+  color: #fff;
+}
+.lobby__controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+}
+.lobby__controls .setup__start {
+  margin-top: 0;
+}
+.lobby__count {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  font-weight: 900;
+}
+.lobby__status {
+  margin: 14px 0 8px;
+  color: var(--ink-soft);
+  font-weight: 700;
+}
+/* Online game: countdown in the prompt, offline players greyed, and a banner while the link is down. */
+.prompt__timer {
+  display: inline-grid;
+  place-items: center;
+  min-width: 30px;
+  height: 30px;
+  margin-left: 10px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 16px;
+  vertical-align: middle;
+}
+.prompt__timer.is-low {
+  background: #e3001b;
+  color: #fff;
+  animation: pulse 0.5s ease-in-out infinite alternate;
+}
+@keyframes pulse {
+  to {
+    scale: 1.15;
+  }
+}
+.player.is-offline .player__avatar {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+.player.is-offline .player__label::after {
+  content: ' · offline';
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+body.is-offline::after {
+  content: 'Reconnecting…';
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  translate: -50% 0;
+  z-index: 100;
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: #a1121a;
+  color: #fff;
+  font-weight: 900;
+}
+
 .winner__token {
   font-size: 90px;
   line-height: 1;

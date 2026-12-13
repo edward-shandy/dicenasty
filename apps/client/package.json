@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@dicenasty/engine": "*",
+    "@dicenasty/room": "*",
     "flag-icons": "^7.8.0",
     "three": "^0.187.0"
   },

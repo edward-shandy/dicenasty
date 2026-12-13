@@ -1,0 +1,12 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "dicenasty",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-01-01",
+  // The built client is served from the same Worker, so one URL hosts both the game and its rooms.
+  "assets": { "directory": "../client/dist", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOM", "class_name": "Room" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
+}

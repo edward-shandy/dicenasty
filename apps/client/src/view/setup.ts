@@ -9,8 +9,23 @@ const DEFAULT_SEATS: (Seat & { on: boolean })[] = [
   { id: 'p4', name: 'Turtle', token: 'turtle', bot: true, on: true },
 ];
 
-/** Start screen: pick 2–4 seats, name them, and choose human or bot for each. */
-export function renderSetup(host: HTMLElement, previous: Seat[] | null, onStart: (seats: Seat[]) => void): void {
+export interface OnlineSetup {
+  create(name: string): void;
+  join(code: string, name: string): void;
+  /** Shown under the online form, e.g. when a room code didn't exist. */
+  error?: string;
+  /** Opens the screen on the Online tab. */
+  focus?: boolean;
+}
+
+const NAME_KEY = 'dicenasty:name';
+export const savedName = (): string => localStorage.getItem(NAME_KEY) ?? '';
+
+/**
+ * Start screen. "This device": pick 2–4 seats, name them, and choose human or bot for each.
+ * "Online": create a room or join one with a friend's code.
+ */
+export function renderSetup(host: HTMLElement, previous: Seat[] | null, onStart: (seats: Seat[]) => void, online?: OnlineSetup): void {
   const seats = DEFAULT_SEATS.map((d) => {
     const prev = previous?.find((p) => p.id === d.id);
     return prev ? { ...prev, on: true } : { ...d, on: previous ? false : d.on };
@@ -56,6 +71,53 @@ export function renderSetup(host: HTMLElement, previous: Seat[] | null, onStart:
   const start = el('button', { class: 'btn setup__start', type: 'button' }, 'START GAME');
   start.addEventListener('click', () => onStart(seats.filter((s) => s.on).map(({ id, name, token, bot }) => ({ id, name, token, bot }))));
 
+  const local = el('div', { class: 'setup__pane', id: 'pane-local', role: 'tabpanel' }, el('div', { class: 'seats' }, ...rows), start);
+  const panes: HTMLElement[] = [local];
+  const tabs: HTMLButtonElement[] = [];
+  let show: ((i: number) => void) | null = null;
+  if (online) {
+    const name = el('input', { type: 'text', maxlength: 12, value: savedName(), placeholder: 'Your name', 'aria-label': 'Your name', autocomplete: 'nickname' });
+    const playerName = () => {
+      const value = name.value.trim();
+      localStorage.setItem(NAME_KEY, value);
+      return value;
+    };
+    const create = el('button', { class: 'btn setup__start', type: 'button' }, 'CREATE A ROOM');
+    create.addEventListener('click', () => {
+      create.disabled = true;
+      online.create(playerName());
+    });
+    const code = el('input', { type: 'text', maxlength: 4, placeholder: 'CODE', 'aria-label': 'Room code', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false' });
+    code.addEventListener('input', () => (code.value = code.value.toUpperCase().replace(/[^A-Z]/g, '')));
+    const join = el('form', { class: 'setup__join' }, code, el('button', { class: 'btn btn--gold', type: 'submit' }, 'JOIN'));
+    join.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (code.value.length === 4) online.join(code.value, playerName());
+      else code.focus();
+    });
+    panes.push(
+      el(
+        'div',
+        { class: 'setup__pane setup__online', id: 'pane-online', role: 'tabpanel' },
+        el('label', { class: 'setup__field' }, el('span', {}, 'Your name'), name),
+        create,
+        el('p', { class: 'setup__or' }, "or join a friend's room"),
+        join,
+        online.error ? el('p', { class: 'setup__error', role: 'alert' }, online.error) : null,
+      ),
+    );
+    show = (i: number) => {
+      panes.forEach((p, j) => (p.hidden = i !== j));
+      tabs.forEach((t, j) => t.setAttribute('aria-selected', String(i === j)));
+      (i === 0 ? start : name.value ? create : name).focus();
+    };
+    ['This device', 'Online'].forEach((label, i) => {
+      const tab = el('button', { type: 'button', role: 'tab', 'aria-controls': panes[i].id }, label);
+      tab.addEventListener('click', () => show?.(i));
+      tabs.push(tab);
+    });
+  }
+
   host.replaceChildren(
     el(
       'main',
@@ -65,10 +127,11 @@ export function renderSetup(host: HTMLElement, previous: Seat[] | null, onStart:
         { class: 'postcard setup' },
         el('h1', { class: 'logo' }, 'Dicenasty'),
         el('p', { class: 'postcard__sub' }, 'Roll the dice. Rule the board. Buy countries, build them up and take over your rivals.'),
-        el('div', { class: 'seats' }, ...rows),
-        start,
+        tabs.length ? el('div', { class: 'setup__mode', role: 'tablist', 'aria-label': 'Where to play' }, ...tabs) : null,
+        ...panes,
       ),
     ),
   );
-  start.focus();
+  if (show) show(online?.focus ? 1 : 0);
+  else start.focus();
 }
