@@ -1,0 +1,141 @@
+import type { FortuneCardId } from './data/fortune.js';
+
+export type PlayerId = string;
+export type TokenId = 'corgi' | 'cat' | 'penguin' | 'turtle';
+export type GroupId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+/** 0 Land, 1 House, 2 Villa, 3 Hotel, 4 Landmark. */
+export type Level = 0 | 1 | 2 | 3 | 4;
+export type Parity = 'even' | 'odd';
+
+export interface SpecialTile {
+  index: number;
+  kind: 'start' | 'island' | 'festival' | 'jet' | 'fortune' | 'tax';
+  name: string;
+}
+
+export interface CountryTile {
+  index: number;
+  kind: 'country';
+  id: string;
+  name: string;
+  group: GroupId;
+  price: number;
+  /** ISO 3166-1 alpha-2 code, used for SVG flags. */
+  flag: string;
+}
+
+export interface WonderTile {
+  index: number;
+  kind: 'wonder';
+  id: string;
+  name: string;
+  price: number;
+}
+
+export type PropertyTile = CountryTile | WonderTile;
+export type Tile = SpecialTile | PropertyTile;
+
+export interface Property {
+  owner: PlayerId;
+  level: Level;
+  /** Grand Festival stacks; rent is multiplied by 2^festival. */
+  festival: number;
+}
+
+export interface Player {
+  id: PlayerId;
+  name: string;
+  token: TokenId;
+  cash: number;
+  position: number;
+  strandedTurns: number;
+  jetPending: boolean;
+  shields: number;
+  /** Times this player has passed START; unlocks higher building levels. */
+  laps: number;
+  bankrupt: boolean;
+}
+
+export interface Roll {
+  dice: [number, number];
+  total: number;
+  doubles: boolean;
+  aim?: Parity;
+}
+
+export interface BuildOption {
+  level: Level;
+  cost: number;
+}
+
+export type PendingDecision =
+  | { type: 'ROLL'; playerId: PlayerId }
+  | { type: 'STRANDED'; playerId: PlayerId; turnsLeft: number; bail: number; canPayBail: boolean }
+  | { type: 'JET'; playerId: PlayerId; tiles: number[] }
+  | { type: 'BUY'; playerId: PlayerId; tile: number; options: BuildOption[] }
+  | { type: 'UPGRADE'; playerId: PlayerId; tile: number; options: BuildOption[] }
+  | { type: 'TAKEOVER'; playerId: PlayerId; tile: number; cost: number; ownerId: PlayerId }
+  | { type: 'FESTIVAL'; playerId: PlayerId; tiles: number[] }
+  | { type: 'FREE_UPGRADE'; playerId: PlayerId; tiles: number[] };
+
+export type DecisionType = PendingDecision['type'];
+
+export type Action =
+  | { type: 'ROLL'; playerId: PlayerId; aim?: Parity }
+  | { type: 'PAY_BAIL'; playerId: PlayerId }
+  | { type: 'BUY'; playerId: PlayerId; level: Level }
+  | { type: 'BUILD'; playerId: PlayerId; level: Level }
+  | { type: 'TAKEOVER'; playerId: PlayerId }
+  | { type: 'PICK_TILE'; playerId: PlayerId; tile: number }
+  | { type: 'PASS'; playerId: PlayerId };
+
+export type WinReason = 'LAST_STANDING' | 'TRIPLE_CROWN' | 'SIDE_SWEEP' | 'WONDER_COLLECTOR' | 'RICHEST';
+
+export type MoveVia = 'roll' | 'jet' | 'card' | 'triple-doubles';
+
+export type GameEvent =
+  | { type: 'TURN_STARTED'; playerId: PlayerId; round: number }
+  | { type: 'ROLLED'; playerId: PlayerId; roll: Roll }
+  | { type: 'MOVED'; playerId: PlayerId; from: number; to: number; via: MoveVia; passedStart: boolean }
+  | { type: 'SALARY'; playerId: PlayerId; amount: number }
+  | { type: 'BOUGHT'; playerId: PlayerId; tile: number; level: Level; cost: number }
+  | { type: 'BUILT'; playerId: PlayerId; tile: number; from: Level; to: Level; cost: number }
+  | { type: 'RENT_PAID'; playerId: PlayerId; ownerId: PlayerId; tile: number; amount: number }
+  | { type: 'TAKEOVER'; playerId: PlayerId; fromId: PlayerId; tile: number; cost: number }
+  | { type: 'TAKEOVER_BLOCKED'; playerId: PlayerId; ownerId: PlayerId; tile: number }
+  | { type: 'FESTIVAL'; playerId: PlayerId; tile: number; multiplier: number }
+  | { type: 'FORTUNE'; playerId: PlayerId; card: FortuneCardId }
+  | { type: 'CASH'; playerId: PlayerId; amount: number; reason: 'TAX_REFUND' | 'DONATION' }
+  | { type: 'SHIELD_GAINED'; playerId: PlayerId; shields: number }
+  | { type: 'TAX_PAID'; playerId: PlayerId; amount: number }
+  | { type: 'STRANDED'; playerId: PlayerId; turns: number }
+  | { type: 'STILL_STRANDED'; playerId: PlayerId; turnsLeft: number }
+  | { type: 'ESCAPED'; playerId: PlayerId; how: 'doubles' | 'bail' }
+  | { type: 'JET_READY'; playerId: PlayerId }
+  | { type: 'SOLD'; playerId: PlayerId; tile: number; amount: number }
+  | { type: 'BANKRUPT'; playerId: PlayerId; creditorId: PlayerId | null }
+  | { type: 'GAME_OVER'; winnerId: PlayerId; reason: WinReason };
+
+export interface GameConfig {
+  maxRounds: number;
+  startingCash: number;
+}
+
+export interface GameState {
+  seed: number;
+  /** Current mulberry32 state; the only source of randomness. */
+  rng: number;
+  config: GameConfig;
+  players: Player[];
+  current: number;
+  round: number;
+  /** Keyed by tile index. */
+  properties: Record<number, Property>;
+  fortune: { deck: FortuneCardId[]; next: number };
+  turn: { doubles: number; extraRoll: boolean };
+  /** What the current player must decide next; null only when the game is over. */
+  pending: PendingDecision | null;
+  winner: { playerId: PlayerId; reason: WinReason } | null;
+  /** Events produced by the last action, for animations and logs. */
+  events: GameEvent[];
+}

@@ -1,0 +1,23 @@
+{
+  "name": "dicenasty",
+  "private": true,
+  "description": "Online 2-4 player property-trading board game. Roll the dice. Rule the board.",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "sim": "npm run sim -w @dicenasty/engine --"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "tsx": "^4.23.15",
+    "typescript": "~5.9.3",
+    "vitest": "~3.2.7"
+  }
+}
