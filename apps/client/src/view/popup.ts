@@ -1,8 +1,9 @@
-import { FORTUNE_TEXT, isCountry, netWorth, playerById, propertyTile, rentFor } from '@dicenasty/engine';
+import { ECONOMY, FORTUNE_TEXT, GROUPS, isCountry, isProperty, levelCost, netWorth, playerById, propertyTile, rentFor, round10, tileAt } from '@dicenasty/engine';
 import type { BuildOption, FortuneCardId, GameState, Level, PendingDecision, PlayerId } from '@dicenasty/engine';
-import { LEVEL_ICON, LEVEL_NAME, TOKEN_EMOJI, WIN_TEXT, WONDER_ICON, money, tileColor } from '../format';
+import { CARD_TINT, LEVEL_ICON, LEVEL_NAME, TOKEN_EMOJI, WIN_TEXT, money, tileColor } from '../format';
 import { el, sleep } from './dom';
 import { FLAG_URL } from './flags';
+import { LANDMARKS, landmarkUrl } from './landmarks';
 
 type Pending<T extends PendingDecision['type']> = Extract<PendingDecision, { type: T }>;
 
@@ -34,13 +35,32 @@ function rentIfOwned(state: GameState, tile: number, owner: PlayerId, level: Lev
   return rentFor({ ...state, properties: { ...state.properties, [tile]: { owner, level, festival: state.properties[tile]?.festival ?? 0 } } }, tile);
 }
 
-function stampArt(tile: number): HTMLElement {
+/** Postcard scene for a property: its landmark illustration, the flag as a stamp, and a caption. */
+function sceneArt(tile: number): HTMLElement {
   const t = propertyTile(tile);
-  const art = isCountry(t)
-    ? el('div', { class: 'stamp__art', style: `background-image:url("${FLAG_URL[t.flag]}")`, role: 'img', 'aria-label': `Flag of ${t.name}` })
-    : el('div', { class: 'stamp__art', role: 'img', 'aria-label': t.name }, WONDER_ICON[t.id]);
-  return el('div', { class: 'stamp-wrap' }, el('div', { class: 'stamp' }, art));
+  const landmark = LANDMARKS[t.id];
+  const url = landmarkUrl(t.id);
+  return el(
+    'div',
+    { class: 'scene-art' },
+    url ? el('img', { class: 'scene-art__img', src: url, alt: `${landmark.name}, ${landmark.place}` }) : null,
+    isCountry(t) ? el('div', { class: 'scene-art__stamp' }, el('img', { src: FLAG_URL[t.flag], alt: `Flag of ${t.name}` })) : null,
+    landmark ? el('span', { class: 'scene-art__caption' }, `${landmark.name} · ${landmark.place}`) : null,
+  );
 }
+
+const SPECIAL_ICON: Record<string, string> = { start: '🏁', island: '🏝️', festival: '🎉', jet: '✈️', fortune: '🎴', tax: '💰' };
+
+const SPECIAL_TITLE: Record<string, string> = { start: 'Payday', island: 'Castaway', festival: 'Party time', jet: 'Fly anywhere', fortune: 'Try your luck', tax: 'Taxman calls' };
+
+const SPECIAL_TEXT: Record<string, string> = {
+  start: `Pass or land here to collect ${money(ECONOMY.salary)} salary.`,
+  island: `Stranded! Roll doubles to sail away, or pay ${money(ECONOMY.bail)} bail.`,
+  festival: 'Host a festival on one of your countries: its rent doubles, up to three times.',
+  jet: 'Next turn, fly to any tile you like instead of rolling.',
+  fortune: 'Draw a Fortune Card: windfalls, storms, shields and more.',
+  tax: `Pay ${Math.round(ECONOMY.taxRate * 100)}% of the value of everything you own.`,
+};
 
 const button = (label: string, variant: '' | 'coral' | 'gold' | 'ghost', onClick: () => void, disabled = false): HTMLButtonElement => {
   const b = el('button', { class: ['btn', variant && `btn--${variant}`], type: 'button' }, label);
@@ -51,6 +71,7 @@ const button = (label: string, variant: '' | 'coral' | 'gold' | 'ghost', onClick
 
 export class Popups {
   private modal: HTMLElement | null = null;
+  private detailModal: HTMLElement | null = null;
 
   constructor(private readonly host: HTMLElement) {}
 
@@ -65,7 +86,84 @@ export class Popups {
 
   private show(spec: CardSpec, onEscape?: () => void): HTMLElement {
     this.close();
-    const card = el(
+    this.closeDetail();
+    const card = this.build(spec);
+    const modal = el('div', { class: 'modal' }, card);
+    modal.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && onEscape) onEscape();
+    });
+    this.host.append(modal);
+    this.modal = modal;
+    (spec.actions.find((a) => !(a as HTMLButtonElement).disabled) as HTMLElement | undefined)?.focus();
+    return card;
+  }
+
+  closeDetail(): void {
+    this.detailModal?.remove();
+    this.detailModal = null;
+  }
+
+  /** Details of any tile: its landmark, price table and owner, or what a special tile does. */
+  detail(state: GameState, index: number): void {
+    this.closeDetail();
+    const tile = tileAt(index);
+    const close = button('CLOSE', '', () => this.closeDetail());
+    let spec: CardSpec;
+    if (isProperty(tile)) {
+      const prop = state.properties[index];
+      const owner = prop ? playerById(state, prop.owner) : null;
+      const rows = isCountry(tile)
+        ? ([0, 1, 2, 3, 4] as Level[]).map((l) => [LEVEL_NAME[l], money(levelCost(tile, l)), money(round10(tile.price * ECONOMY.rentRate[l])), prop?.level === l] as const)
+        : [1, 2, 3, 4].map((n) => [`${n} Wonder${n > 1 ? 's' : ''}`, '', money(ECONOMY.wonderRent[n]), false] as const);
+      const country = isCountry(tile);
+      const table = el(
+        'table',
+        { class: 'rent-table num' },
+        el('thead', {}, el('tr', {}, el('th', {}, country ? 'Build' : 'Owner holds'), country ? el('th', {}, 'Total cost') : null, el('th', {}, 'Rent'))),
+        el('tbody', {}, ...rows.map(([a, b, c, now]) => el('tr', { class: now ? 'is-current' : '' }, el('td', {}, a), country ? el('td', {}, b) : null, el('td', {}, c)))),
+      );
+      const mates = isCountry(tile) ? GROUPS[tile.group].filter((i) => i !== index).map((i) => tileAt(i).name) : [];
+      const note = isCountry(tile)
+        ? `Own ${mates.join(' and ')} as well and rent doubles.`
+        : 'Wonders can\'t be built on or taken over; rent grows with every Wonder the owner holds.';
+      spec = {
+        label: `${tile.name} details`,
+        sceneColor: tileColor(index),
+        art: sceneArt(index),
+        postmark: owner ? ['Rent now', money(rentFor(state, index))] : ['Land price', money(tile.price)],
+        ribbon: tile.name,
+        title: owner ? `Owned by ${owner.name}` : 'For sale',
+        sub: owner && isCountry(tile) ? `${LEVEL_NAME[prop!.level]}${prop!.festival ? ` · festival ×${2 ** prop!.festival}` : ''}` : undefined,
+        body: [table, el('p', { class: 'postcard__note' }, note)],
+        actions: [close],
+        className: 'postcard--detail',
+      };
+    } else {
+      spec = {
+        label: `${tile.name} details`,
+        sceneColor: CARD_TINT[tile.kind] ?? '#ffb22e',
+        art: el('div', { class: 'stamp-wrap' }, el('div', { class: 'stamp' }, el('div', { class: 'stamp__art' }, SPECIAL_ICON[tile.kind]))),
+        ribbon: tile.name,
+        title: SPECIAL_TITLE[tile.kind],
+        sub: SPECIAL_TEXT[tile.kind],
+        actions: [close],
+        className: 'postcard--detail',
+      };
+    }
+    const modal = el('div', { class: 'modal modal--detail' }, this.build(spec));
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) this.closeDetail();
+    });
+    modal.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') this.closeDetail();
+    });
+    this.host.append(modal);
+    this.detailModal = modal;
+    close.focus();
+  }
+
+  private build(spec: CardSpec): HTMLElement {
+    return el(
       'div',
       { class: ['postcard', spec.className], role: 'dialog', 'aria-modal': 'true', 'aria-label': spec.label },
       el(
@@ -80,14 +178,6 @@ export class Popups {
       ...(spec.body ?? []),
       el('div', { class: 'postcard__actions' }, ...spec.actions),
     );
-    const modal = el('div', { class: 'modal' }, card);
-    modal.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && onEscape) onEscape();
-    });
-    this.host.append(modal);
-    this.modal = modal;
-    (spec.actions.find((a) => !(a as HTMLButtonElement).disabled) as HTMLElement | undefined)?.focus();
-    return card;
   }
 
   /** Level picker shared by the buy and upgrade cards; returns the picker and a getter for the choice. */
@@ -128,7 +218,7 @@ export class Popups {
       {
         label: `Buy ${tile.name}`,
         sceneColor: tileColor(p.tile),
-        art: stampArt(p.tile),
+        art: sceneArt(p.tile),
         postmark: ['Land price', money(tile.price)],
         ribbon: tile.name,
         title: '',
@@ -160,7 +250,7 @@ export class Popups {
       {
         label: `Build on ${tile.name}`,
         sceneColor: tileColor(p.tile),
-        art: stampArt(p.tile),
+        art: sceneArt(p.tile),
         postmark: ['Now', LEVEL_NAME[current]],
         ribbon: tile.name,
         title: '',
@@ -183,7 +273,7 @@ export class Popups {
       {
         label: `Take over ${tile.name}`,
         sceneColor: tileColor(p.tile),
-        art: stampArt(p.tile),
+        art: sceneArt(p.tile),
         postmark: ['Owned by', owner.name],
         ribbon: tile.name,
         title: `Take over for ${money(p.cost)}?`,

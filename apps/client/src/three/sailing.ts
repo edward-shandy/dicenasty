@@ -77,6 +77,7 @@ export class Fleet {
     const heading = angle + Math.PI / 2;
     const steer = new THREE.Vector2(Math.cos(heading), Math.sin(heading));
     const sailor: Sailor = { group, pos, heading, speed: CRUISE, target: pos.clone(), retarget: 0, wakeTimer: 0, size, steer, yawRate: 0 };
+    this.keepOut(sailor);
     this.pickTarget(sailor);
     this.sailors.push(sailor);
   }
@@ -120,7 +121,7 @@ export class Fleet {
           away = squareAway(p, o.half);
           gap = away.length();
         }
-        if (gap < 2.2) push.add(away.normalize().multiplyScalar((2.2 - Math.max(gap, 0)) * 1.6));
+        if (gap < 2.4) push.add(away.normalize().multiplyScalar((2.4 - Math.max(gap, 0)) * 1.8));
       }
     }
     for (const other of this.sailors) {
@@ -133,6 +134,24 @@ export class Fleet {
     const r = s.pos.length();
     if (r > SEA_MAX) push.add(s.pos.clone().normalize().multiplyScalar(-(r - SEA_MAX)));
     return push;
+  }
+
+  /** Hard limit behind the steering: a hull never overlaps an island, a pier or the board. */
+  private keepOut(s: Sailor): void {
+    const hull = s.size * 0.4;
+    for (const o of this.obstacles) {
+      if (o.kind === 'circle') {
+        const dx = s.pos.x - o.x;
+        const dz = s.pos.y - o.z;
+        const dist = Math.hypot(dx, dz) || 1e-3;
+        const min = o.r + hull;
+        if (dist < min) s.pos.set(o.x + (dx / dist) * min, o.z + (dz / dist) * min);
+      } else {
+        const away = squareAway(s.pos, o.half);
+        const gap = away.length();
+        if (gap < hull) s.pos.add(away.normalize().multiplyScalar(hull - gap));
+      }
+    }
   }
 
   update(dt: number, time: number): void {
@@ -154,6 +173,7 @@ export class Fleet {
       const targetSpeed = CRUISE * (1 - Math.min(Math.abs(turn) / Math.PI, 0.7));
       s.speed += (targetSpeed - s.speed) * Math.min(1, dt * 0.8);
       s.pos.add(new THREE.Vector2(Math.cos(s.heading), Math.sin(s.heading)).multiplyScalar(s.speed * dt));
+      this.keepOut(s);
 
       // Buoyancy: sit on the wave surface and tilt with its slope, plus a bank into the turn.
       const g = s.group;

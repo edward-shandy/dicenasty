@@ -1,10 +1,13 @@
 import { rentFor, tileAt } from '@dicenasty/engine';
 import type { GameState } from '@dicenasty/engine';
-import { CORNER_ICON, TOKEN_COLOR, money } from '../format';
+import { CORNER_ICON, TOKEN_COLOR, WONDER_ICON, money } from '../format';
 import { el } from '../view/dom';
 import { FLAG_URL } from '../view/flags';
 import { TILE_RECTS } from './layout';
 import { LOT } from './textures';
+
+/** Label boxes are laid out at this many CSS pixels per board unit, then mapped onto the tile. */
+const PX_PER_UNIT = 100;
 
 type Project = (x: number, y: number, z: number) => { x: number; y: number };
 
@@ -31,13 +34,16 @@ export class TileLabels {
       const name = el('b', { class: 'tile-label__name' }, tile.kind === 'start' ? 'GO' : tile.name);
       let price: HTMLElement | null = null;
       const children: (HTMLElement | null)[] = [];
-      if (tile.kind !== 'country' && tile.kind !== 'wonder' && tile.kind !== 'start') children.push(el('span', { class: 'tile-label__icon' }, CORNER_ICON[tile.kind]));
+      // Card order from its top (the colour strip) down: flag or icon, name, price.
+      if (tile.kind === 'country') children.push(el('img', { class: 'tile-label__flag', src: FLAG_URL[tile.flag], alt: '' }));
+      else if (tile.kind === 'wonder') children.push(el('span', { class: 'tile-label__icon' }, WONDER_ICON[tile.id]));
+      else if (tile.kind !== 'start') children.push(el('span', { class: 'tile-label__icon' }, CORNER_ICON[tile.kind]));
       children.push(name);
       if (tile.kind === 'country' || tile.kind === 'wonder') {
         price = el('span', { class: 'tile-label__price' });
-        children.push(el('span', { class: 'tile-label__row' }, tile.kind === 'country' ? el('img', { class: 'tile-label__flag', src: FLAG_URL[tile.flag], alt: '' }) : null, price));
+        children.push(price);
       }
-      const root = el('div', { class: `tile-label${corner ? ' tile-label--corner' : ''}${tile.kind === 'start' ? ' tile-label--start' : ''}` }, ...children);
+      const root = el('div', { class: `tile-label${corner ? ' tile-label--corner' : ' tile-label--flat'}${tile.kind === 'start' ? ' tile-label--start' : ''}` }, ...children);
       this.el.append(root);
       this.labels.push({ root, name, price, key: '' });
     }
@@ -59,32 +65,51 @@ export class TileLabels {
     });
   }
 
-  /** Pins each label to its tile and sizes it to how big that tile appears on screen. */
+  /**
+   * Lays each card label flat on its tile's camera-side half: an affine map from the label box to the
+   * projected tile, so text follows the card (top toward the colour strip) yet stays browser-sharp.
+   */
   layout(project: Project): void {
+    const Y = 0.23;
+    const at = (p: { x: number; z: number }) => project(p.x, Y, p.z);
     TILE_RECTS.forEach((rect, i) => {
       const label = this.labels[i];
-      // Centre of the label half: shifted from the tile centre toward the camera (+z on rows, +x on columns).
-      let x = rect.x;
-      let z = rect.z;
-      if (rect.side === 'top' || rect.side === 'bottom') z += (rect.d * LOT) / 2;
-      if (rect.side === 'left' || rect.side === 'right') x += (rect.w * LOT) / 2;
-      const p = project(x, 0.23, z);
-      // Pixels per world unit along the screen-right direction at this spot (perspective shrinks far tiles).
-      const q = project(x + Math.SQRT1_2, 0.23, z - Math.SQRT1_2);
-      const unit = Math.hypot(q.x - p.x, q.y - p.y);
       const style = label.root.style;
-      style.left = `${p.x}px`;
-      style.top = `${p.y}px`;
-      style.setProperty('--u', `${unit}px`);
       label.name.style.fontSize = '';
+      const row = rect.side === 'top' || rect.side === 'bottom';
+      // Label centre: shifted from the tile centre toward the camera (+z on rows, +x on columns).
+      const cx = rect.x + (rect.side === 'left' || rect.side === 'right' ? (rect.w * LOT) / 2 : 0);
+      const cz = rect.z + (row ? (rect.d * LOT) / 2 : 0);
+      if (rect.side === 'corner') {
+        const p = project(cx, Y, cz);
+        const q = project(cx + Math.SQRT1_2, Y, cz - Math.SQRT1_2);
+        style.left = `${p.x}px`;
+        style.top = `${p.y}px`;
+        style.setProperty('--u', `${Math.hypot(q.x - p.x, q.y - p.y)}px`);
+        return;
+      }
+      // Card axes on the board: right runs along the edge, up points away from the camera.
+      const right = row ? { x: 1, z: 0 } : { x: 0, z: -1 };
+      const up = row ? { x: 0, z: -1 } : { x: -1, z: 0 };
+      const along = row ? rect.w : rect.d;
+      const depth = (row ? rect.d : rect.w) * (1 - LOT);
+      const W = along * PX_PER_UNIT;
+      const H = depth * PX_PER_UNIT;
+      const topLeft = { x: cx - (right.x * along) / 2 + (up.x * depth) / 2, z: cz - (right.z * along) / 2 + (up.z * depth) / 2 };
+      const o = at(topLeft);
+      const r = at({ x: topLeft.x + right.x * along, z: topLeft.z + right.z * along });
+      const d = at({ x: topLeft.x - up.x * depth, z: topLeft.z - up.z * depth });
+      style.width = `${W}px`;
+      style.height = `${H}px`;
+      style.transform = `matrix(${(r.x - o.x) / W}, ${(r.y - o.y) / W}, ${(d.x - o.x) / H}, ${(d.y - o.y) / H}, ${o.x}, ${o.y})`;
     });
     // Long single words shrink until they fit their label width (after the browser has laid them out).
     setTimeout(() => {
       for (const label of this.labels) {
         const name = label.name;
         let size = parseFloat(getComputedStyle(name).fontSize);
-        const limit = label.root.clientWidth;
-        while (name.scrollWidth > limit && size > 7) {
+        const root = label.root;
+        while ((name.scrollWidth > root.clientWidth || root.scrollHeight > root.clientHeight + 1) && size > 7) {
           size -= 0.5;
           name.style.fontSize = `${size}px`;
         }

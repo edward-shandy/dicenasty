@@ -38,6 +38,7 @@ export class BoardView implements BoardRenderer {
   /** Where each token is drawn; lags behind the game state while a move animates. */
   readonly shownAt = new Map<PlayerId, number>();
   onTileClick: (index: number) => void = () => {};
+  onTileInspect: (index: number) => void = () => {};
 
   constructor() {
     this.el = el('div', { class: 'board', role: 'grid', 'aria-label': 'Game board' });
@@ -56,13 +57,15 @@ export class BoardView implements BoardRenderer {
       style: `grid-row:${row};grid-column:${col};--group:${tileColor(tile.index)}`,
       'data-tile': String(tile.index),
     });
-    node.addEventListener('click', () => {
+    const activate = () => {
       if (node.classList.contains('is-pickable')) this.onTileClick(tile.index);
-    });
+      else if (!node.classList.contains('is-dim')) this.onTileInspect(tile.index);
+    };
+    node.addEventListener('click', activate);
     node.addEventListener('keydown', (e) => {
-      if ((e.key === 'Enter' || e.key === ' ') && node.classList.contains('is-pickable')) {
+      if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        this.onTileClick(tile.index);
+        activate();
       }
     });
 
@@ -91,7 +94,7 @@ export class BoardView implements BoardRenderer {
       node.style.setProperty('--owner', owner ? TOKEN_COLOR[owner.token] : 'transparent');
       node.classList.toggle('is-pickable', pickable.includes(tile.index));
       node.classList.toggle('is-dim', pickable.length > 0 && !pickable.includes(tile.index));
-      node.tabIndex = pickable.includes(tile.index) ? 0 : -1;
+      node.tabIndex = pickable.length === 0 || pickable.includes(tile.index) ? 0 : -1;
 
       const price = node.querySelector('.tile__price');
       if (price && (tile.kind === 'country' || tile.kind === 'wonder')) price.textContent = money(prop ? rentFor(state, tile.index) : tile.price);

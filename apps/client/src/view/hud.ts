@@ -1,6 +1,6 @@
-import { netWorth, ownedTiles } from '@dicenasty/engine';
+import { netWorth, ownedTiles, tileAt } from '@dicenasty/engine';
 import type { GameState, PlayerId } from '@dicenasty/engine';
-import { TOKEN_COLOR, TOKEN_EMOJI, money } from '../format';
+import { TOKEN_COLOR, TOKEN_EMOJI, money, tileColor } from '../format';
 import { el } from './dom';
 
 export interface Seat {
@@ -10,28 +10,48 @@ export interface Seat {
   bot: boolean;
 }
 
-/** Left-hand panel: logo, round counter and one card per player. */
+interface Card {
+  root: HTMLElement;
+  cash: HTMLElement;
+  owned: HTMLElement;
+  worth: HTMLElement;
+  pips: HTMLElement;
+  status: HTMLElement;
+}
+
+/** One name card per player: avatar, name, cash, holdings as group-coloured pips, and status chips. */
 export class PlayersView {
   readonly el: HTMLElement;
   private readonly round: HTMLElement;
-  private readonly cards = new Map<PlayerId, { root: HTMLElement; cash: HTMLElement; meta: HTMLElement }>();
+  private readonly cards = new Map<PlayerId, Card>();
 
   constructor(state: GameState, seats: Seat[]) {
     this.round = el('div', { class: 'round num' });
     this.el = el('aside', { class: 'players', 'aria-label': 'Players' }, this.round);
-    for (const p of state.players) {
+    state.players.forEach((p, seatIndex) => {
       const seat = seats.find((s) => s.id === p.id)!;
       const cash = el('div', { class: 'player__cash num' });
-      const meta = el('div', { class: 'player__meta num' });
+      const owned = el('span', { class: 'num' });
+      const worth = el('span', { class: 'num' });
+      const pips = el('div', { class: 'player__pips', 'aria-hidden': 'true' });
+      const status = el('div', { class: 'player__status' });
       const root = el(
         'section',
         { class: 'player', style: `--pc:${TOKEN_COLOR[p.token]}`, 'aria-label': p.name },
-        el('div', { class: 'player__avatar', 'aria-hidden': 'true' }, TOKEN_EMOJI[p.token]),
-        el('div', {}, el('div', { class: 'player__name' }, p.name, seat.bot ? el('span', { class: 'player__tag' }, 'BOT') : null), cash, meta),
+        el('span', { class: 'player__turn' }, 'TURN'),
+        el('div', { class: 'player__avatar', 'aria-hidden': 'true' }, el('span', {}, TOKEN_EMOJI[p.token]), el('b', { class: 'player__seat num' }, `P${seatIndex + 1}`)),
+        el(
+          'div',
+          { class: 'player__body' },
+          el('div', { class: 'player__name' }, el('span', { class: 'player__label' }, p.name), seat.bot ? el('span', { class: 'player__tag' }, 'BOT') : null, status),
+          cash,
+          el('div', { class: 'player__meta' }, el('span', {}, '🏠 ', owned), el('span', {}, 'Worth ', worth)),
+          pips,
+        ),
       );
-      this.cards.set(p.id, { root, cash, meta });
+      this.cards.set(p.id, { root, cash, owned, worth, pips, status });
       this.el.append(root);
-    }
+    });
   }
 
   render(state: GameState): void {
@@ -41,14 +61,16 @@ export class PlayersView {
       card.root.classList.toggle('is-turn', !state.winner && state.players[state.current].id === p.id);
       card.root.classList.toggle('is-out', p.bankrupt);
       card.cash.textContent = p.bankrupt ? 'Bankrupt' : money(p.cash);
-      const extras = [
-        `${ownedTiles(state, p.id).length} owned`,
-        `worth ${money(netWorth(state, p))}`,
-        p.shields ? `🛡️${p.shields}` : '',
-        p.strandedTurns ? '🏝️ stranded' : '',
-        p.jetPending ? '✈️ ready' : '',
+      const tiles = ownedTiles(state, p.id).sort((a, b) => a - b);
+      card.owned.textContent = String(tiles.length);
+      card.worth.textContent = money(netWorth(state, p));
+      card.pips.replaceChildren(...tiles.map((i) => el('i', { style: `--c:${tileColor(i)}`, title: tileAt(i).name })));
+      const chips: [boolean | number, string, string][] = [
+        [p.shields, `🛡️${p.shields > 1 ? p.shields : ''}`, 'Shield'],
+        [p.strandedTurns, '🏝️', 'Stranded'],
+        [p.jetPending, '✈️', 'Jet ready'],
       ];
-      card.meta.textContent = p.bankrupt ? 'Out of the game' : extras.filter(Boolean).join(' · ');
+      card.status.replaceChildren(...chips.filter(([on]) => on).map(([, icon, label]) => el('span', { class: 'player__chip', title: label }, icon)));
     }
   }
 

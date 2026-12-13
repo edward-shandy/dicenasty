@@ -4,9 +4,9 @@ import type { GameState, PlayerId } from '@dicenasty/engine';
 import { TOKEN_COLOR } from '../format';
 import { el, reducedMotion, scaled, sleep } from '../view/dom';
 import type { BoardRenderer, Purse } from '../view/renderer';
-import { BOARD_SIZE, GAP, TILE_HEIGHT, TILE_RECTS } from './layout';
+import { BOARD_SIZE, CORNER, GAP, TILE_HEIGHT, TILE_RECTS } from './layout';
 import type { TileRect } from './layout';
-import { realisticIsland } from './island';
+import { buildIsland, type Island, type IslandSpec } from './island';
 import { TileLabels } from './labels';
 import { GOLD, boat, building, mat, token, wonder } from './models';
 import { LOT, TileFace, dieFaceTexture, loadFlag } from './textures';
@@ -109,6 +109,9 @@ const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
 export class Board3D implements BoardRenderer {
   readonly el: HTMLElement;
   onTileClick: (index: number) => void = () => {};
+  onTileInspect: (index: number) => void = () => {};
+  /** Half-size of the open water inside the ring of tiles, where the HUD can put the roll control. */
+  readonly lagoonHalf = BOARD_SIZE / 2 - CORNER - GAP;
   /** Where each token is drawn; lags behind the game state while a move animates. */
   readonly shownAt = new Map<PlayerId, number>();
 
@@ -117,6 +120,8 @@ export class Board3D implements BoardRenderer {
   private readonly camera = new THREE.PerspectiveCamera(24, 1, 0.1, 200);
   private readonly faces: TileFace[] = [];
   private readonly faceMeshes: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>[] = [];
+  /** Glowing gold frame that follows the tile under the pointer. */
+  private readonly hoverFrame = hoverFrame();
   private readonly buildings = new Map<number, { key: string; group: THREE.Group; appear: number }>();
   private readonly tokens = new Map<PlayerId, TokenView>();
   private readonly dice: THREE.Mesh[] = [];
@@ -127,6 +132,7 @@ export class Board3D implements BoardRenderer {
   private readonly turnRing: THREE.Mesh;
   private readonly water = createWater();
   private fleet!: Fleet;
+  private islands: Island[] = [];
   private lastFrame = performance.now();
   private pickable = new Set<number>();
   private readonly labels = new TileLabels();
@@ -161,12 +167,17 @@ export class Board3D implements BoardRenderer {
     this.turnRing = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.035, 8, 32), mat(GOLD, { emissive: '#ffb627' }));
     this.turnRing.rotation.x = -Math.PI / 2;
     this.scene.add(this.turnRing);
+    this.scene.add(this.hoverFrame);
 
     const canvas = this.renderer.domElement;
     canvas.addEventListener('pointermove', (e) => this.onPointerMove(e));
+    canvas.addEventListener('pointerleave', () => (this.hovered = -1));
     canvas.addEventListener('click', (e) => {
       const index = this.pick(e);
-      if (index >= 0 && this.pickable.has(index)) this.onTileClick(index);
+      if (index < 0) return;
+      if (this.pickable.size > 0) {
+        if (this.pickable.has(index)) this.onTileClick(index);
+      } else this.onTileInspect(index);
     });
     new ResizeObserver(() => this.resize()).observe(this.el);
 
@@ -264,24 +275,35 @@ export class Board3D implements BoardRenderer {
   }
 
   private buildScenery(): void {
-    // Islands sit behind and beside the board, where the diagonal view shows open sea.
-    const spots: [number, number, number][] = [
-      [-9.6, -1.4, 2.2],
-      [-1.4, -9.6, 2.0],
-      [-10.5, -10, 2.7],
-      [-9, 6.2, 1.5],
-      [6.2, -9, 1.6],
-      [3.5, -14, 1.9],
-      [-14, 3.5, 1.9],
+    // An archipelago around the board: harbour towns framing the lower corners, villages, a resort, atolls and a
+    // mountain behind; extra islands far ahead and behind fill the taller view on phones.
+    const Q = Math.PI / 4;
+    const specs: IslandSpec[] = [
+      { x: -1.6, z: 10.6, r: 2.5, kind: 'harbour', seed: 11, facing: -Q + 0.3 },
+      { x: 10.6, z: -1.6, r: 2.5, kind: 'harbour', seed: 23, facing: 3 * Q - 0.3 },
+      { x: -10, z: -1.4, r: 2.3, kind: 'village', seed: 37, facing: 0.35 },
+      { x: -1.4, z: -10, r: 2.1, kind: 'resort', seed: 41, facing: Math.PI / 2 - 0.35 },
+      { x: -11, z: -11, r: 3.1, kind: 'mountain', seed: 53, facing: Q },
+      { x: -9.4, z: 6.4, r: 1.5, kind: 'atoll', seed: 67, facing: Q },
+      { x: 6.4, z: -9.4, r: 1.6, kind: 'jungle', seed: 71, facing: Q },
+      { x: 3.6, z: -15, r: 2.1, kind: 'village', seed: 83, facing: Math.PI / 2 },
+      { x: -15, z: 3.6, r: 2.1, kind: 'jungle', seed: 97, facing: 0 },
+      { x: 10.8, z: 10.8, r: 2.4, kind: 'resort', seed: 101, facing: -3 * Q },
+      { x: -20, z: -17, r: 4, kind: 'mountain', seed: 113, facing: Q },
+      { x: -11, z: -25, r: 3, kind: 'jungle', seed: 127, facing: Q },
+      { x: -26, z: -7, r: 3, kind: 'village', seed: 131, facing: Q },
     ];
+    this.islands = specs.map((spec) => buildIsland(spec));
     const obstacles: Obstacle[] = [{ kind: 'square', half: BOARD_SIZE / 2 + 0.6 }];
-    spots.forEach(([x, z, r], i) => {
-      const { group } = realisticIsland(r, 7 + i * 13, i % 2 === 0);
-      group.position.set(x, -0.45, z);
-      this.scene.add(group);
-      obstacles.push({ kind: 'circle', x, z, r: r * 1.35 });
+    for (const island of this.islands) {
+      this.scene.add(island.group);
+      obstacles.push({ kind: 'circle', x: island.group.position.x, z: island.group.position.z, r: island.reach + 0.3 });
+    }
+    this.water.setLand((x, z) => {
+      let h = -Infinity;
+      for (const island of this.islands) h = Math.max(h, island.heightAt(x, z));
+      return h;
     });
-    this.water.setIslands(spots.map(([x, z, r]) => [x, z, r * 0.98]));
     this.fleet = new Fleet(this.scene, obstacles);
     [1.1, 1.4, 0.5].forEach((size, i) => {
       const b = boat('#ffffff', i);
@@ -526,12 +548,9 @@ export class Board3D implements BoardRenderer {
   }
 
   private onPointerMove(e: PointerEvent): void {
-    if (this.pickable.size === 0) {
-      this.hovered = -1;
-      return;
-    }
     const index = this.pick(e);
-    this.hovered = this.pickable.has(index) ? index : -1;
+    // Any tile can be inspected; while picking, only the offered tiles respond.
+    this.hovered = this.pickable.size === 0 || this.pickable.has(index) ? index : -1;
     this.renderer.domElement.style.cursor = this.hovered >= 0 ? 'pointer' : '';
   }
 
@@ -618,6 +637,7 @@ export class Board3D implements BoardRenderer {
     this.water.update(t);
 
     this.fleet.update((now - this.lastFrame) / 1000, t);
+    for (const island of this.islands) island.update(t);
     this.lastFrame = now;
 
     for (const view of this.tokens.values()) {
@@ -674,9 +694,17 @@ export class Board3D implements BoardRenderer {
         else glow = Math.sin(Math.PI * k) * 0.6;
       }
       if (this.pickable.has(index)) glow = Math.max(glow, (index === this.hovered ? 0.55 : 0.22) + Math.sin(t * 5) * 0.1);
+      else if (!dim && index === this.hovered) glow = Math.max(glow, 0.3);
       m.material.emissive.setScalar(0.3).add(FLASH_GOLD.clone().multiplyScalar(glow));
       m.material.emissiveIntensity = 1;
       m.material.color.setScalar(dim && !this.pickable.has(index) ? 0.55 : 1);
+    }
+    const hovered = this.hovered >= 0 ? TILE_RECTS[this.hovered] : null;
+    this.hoverFrame.visible = !!hovered;
+    if (hovered) {
+      this.hoverFrame.position.set(hovered.x, TILE_HEIGHT + 0.015, hovered.z);
+      this.hoverFrame.scale.set(hovered.w + 0.14, hovered.d + 0.14, 1);
+      (this.hoverFrame.material as THREE.MeshBasicMaterial).opacity = 0.85 + Math.sin(t * 6) * 0.15;
     }
 
     for (let i = this.particles.length - 1; i >= 0; i--) {
@@ -739,4 +767,35 @@ function centerTexture(): THREE.CanvasTexture {
   return texture;
 }
 
-
+/** A flat gold frame with a soft outer glow, laid over a tile and scaled to its size. */
+function hoverFrame(): THREE.Mesh {
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d')!;
+  const inset = 24;
+  ctx.fillStyle = 'rgba(255, 220, 90, 0.16)';
+  ctx.beginPath();
+  ctx.roundRect(inset, inset, size - inset * 2, size - inset * 2, 26);
+  ctx.fill();
+  ctx.shadowColor = '#ffb800';
+  ctx.shadowBlur = 24;
+  ctx.strokeStyle = '#ffc61a';
+  ctx.lineWidth = 22;
+  ctx.beginPath();
+  ctx.roundRect(inset, inset, size - inset * 2, size - inset * 2, 26);
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = '#fff6c9';
+  ctx.lineWidth = 6;
+  ctx.stroke();
+  const texture = new THREE.CanvasTexture(c);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false }));
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.renderOrder = 2;
+  mesh.visible = false;
+  return mesh;
+}

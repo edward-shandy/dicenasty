@@ -17,18 +17,34 @@ export const TOKEN_COLOR: Record<TokenId, string> = {
   turtle: '#2fae66',
 };
 
+/** Saturated, clearly different colours so each group reads at a glance on the cream cards. */
 export const GROUP_COLOR: Record<GroupId, string> = {
-  1: '#c98b5b',
-  2: '#ff8f6b',
-  3: '#f4b400',
-  4: '#8cc152',
-  5: '#2bb3a3',
-  6: '#4a90e2',
-  7: '#a66bd3',
-  8: '#e5484d',
+  1: '#9c4a1a',
+  2: '#00a8f0',
+  3: '#e6007e',
+  4: '#ff7a00',
+  5: '#e3001b',
+  6: '#f5c000',
+  7: '#12a33a',
+  8: '#1d3fd8',
 };
 
-export const WONDER_COLOR = '#e0a93b';
+/** Each Wonder has its own colour, distinct from the groups and from the other Wonders. */
+export const WONDER_COLOR: Record<string, string> = {
+  pyramids: '#d4a017',
+  'machu-picchu': '#8e44ad',
+  'great-wall': '#00a389',
+  moai: '#4b5a73',
+};
+
+/** Background tint of special tiles' cards; countries stay cream. */
+export const CARD_TINT: Record<string, string> = {
+  island: '#ffe3a6',
+  festival: '#ffd3e6',
+  jet: '#cfe7ff',
+  fortune: '#eadfff',
+  tax: '#dfe7ee',
+};
 
 export const WONDER_ICON: Record<string, string> = {
   pyramids: '🏜️',
@@ -64,7 +80,7 @@ export const tileName = (index: number): string => tileAt(index).name;
 export function tileColor(index: number): string {
   const tile = tileAt(index);
   if (isCountry(tile)) return GROUP_COLOR[tile.group];
-  return tile.kind === 'wonder' ? WONDER_COLOR : 'transparent';
+  return tile.kind === 'wonder' ? WONDER_COLOR[tile.id] : 'transparent';
 }
 
 /** One readable log line per event, or null for events not worth a line. */

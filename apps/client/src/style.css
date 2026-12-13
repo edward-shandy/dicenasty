@@ -170,64 +170,154 @@ button {
   margin-bottom: 4px;
 }
 
+/* Name card: a cream ticket edged in the player's colour, avatar medallion on the left. */
 .player {
   --pc: #999;
   position: relative;
   display: grid;
-  grid-template-columns: 52px 1fr;
+  grid-template-columns: auto 1fr;
   align-items: center;
-  gap: 10px;
-  padding: 8px 14px 8px 8px;
-  border-radius: 999px;
-  background: var(--cream);
+  gap: 12px;
+  padding: 10px 14px 10px 10px;
+  border-radius: 20px;
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--pc) 26%, transparent), transparent 46%),
+    var(--cream);
   box-shadow:
     0 0 0 3px var(--pc) inset,
-    0 3px 0 rgb(0 0 0 / 0.18);
-  transition: transform 220ms var(--ease-out), opacity 220ms;
+    0 4px 0 color-mix(in srgb, var(--pc) 55%, #000),
+    0 10px 22px rgb(0 0 0 / 0.22);
+  transition: transform 220ms var(--ease-out), box-shadow 220ms, opacity 220ms;
 }
 .player.is-turn {
-  transform: translateX(10px);
+  transform: translateY(-3px);
   box-shadow:
     0 0 0 3px var(--pc) inset,
-    0 0 0 6px var(--gold),
-    0 6px 16px rgb(0 0 0 / 0.25);
+    0 0 0 5px #ffd84d,
+    0 0 26px 6px rgb(255 216 77 / 0.55),
+    0 4px 0 color-mix(in srgb, var(--pc) 55%, #000);
 }
 .player.is-out {
   opacity: 0.45;
   filter: grayscale(1);
 }
+.player__turn {
+  position: absolute;
+  top: -11px;
+  left: 50%;
+  translate: -50% 0;
+  padding: 2px 12px;
+  border-radius: 999px;
+  background: #ffd84d;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  box-shadow: 0 2px 0 #c99a12;
+  opacity: 0;
+  scale: 0.6;
+  transition: opacity 180ms, scale 220ms var(--ease-out);
+}
+.player.is-turn .player__turn {
+  opacity: 1;
+  scale: 1;
+}
 .player__avatar {
-  width: 52px;
-  height: 52px;
+  position: relative;
+  width: 58px;
+  height: 58px;
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font-size: 30px;
-  background: color-mix(in srgb, var(--pc) 30%, #fff);
-  box-shadow: 0 0 0 3px var(--pc);
+  font-size: 32px;
+  background: radial-gradient(circle at 35% 30%, #fff, color-mix(in srgb, var(--pc) 45%, #fff));
+  box-shadow:
+    0 0 0 3px #fff,
+    0 0 0 6px var(--pc),
+    0 4px 8px rgb(0 0 0 / 0.2);
+}
+.player__seat {
+  position: absolute;
+  right: -6px;
+  bottom: -4px;
+  min-width: 22px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--pc);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 900;
+  text-align: center;
+  box-shadow: 0 0 0 2px #fff;
+}
+.player__body {
+  min-width: 0;
 }
 .player__name {
-  font-size: 15px;
-  font-weight: 900;
   display: flex;
   gap: 6px;
   align-items: center;
+  font-size: 15px;
+  font-weight: 900;
+}
+.player__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .player__tag {
-  font-size: 11px;
+  font-size: 10px;
   padding: 1px 7px;
   border-radius: 999px;
   background: var(--ink);
   color: var(--cream);
+  letter-spacing: 0.06em;
+}
+.player__status {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+.player__chip {
+  font-size: 13px;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--cream-2);
 }
 .player__cash {
   font-family: var(--font-display);
-  font-size: 22px;
+  font-size: 25px;
+  line-height: 1.1;
   letter-spacing: 0.02em;
 }
 .player__meta {
+  display: flex;
+  gap: 10px;
   font-size: 12px;
+  font-weight: 700;
   color: var(--ink-soft);
+}
+.player__pips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: 5px;
+  min-height: 9px;
+}
+.player__pips:empty::before {
+  content: 'No properties yet';
+  font-size: 11px;
+  color: var(--ink-soft);
+  opacity: 0.7;
+}
+.player__pips i {
+  width: 14px;
+  height: 9px;
+  border-radius: 3px;
+  background: var(--c);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.15) inset;
 }
 .float {
   position: absolute;
@@ -325,6 +415,9 @@ button {
 .tile.is-owned {
   box-shadow: 0 0 0 3px var(--owner) inset;
   background: color-mix(in srgb, var(--owner) 14%, var(--cream));
+}
+.tile:not(.is-dim) {
+  cursor: pointer;
 }
 .tile.is-pickable {
   cursor: pointer;
@@ -721,6 +814,85 @@ button {
     linear-gradient(180deg, #9fe3f5 0%, #d8f4fb 55%, color-mix(in srgb, var(--group) 55%, #fff) 56%, var(--group) 100%);
   box-shadow: 0 0 0 2px var(--gold-dark) inset;
 }
+/* Landmark postcard: the illustration fills the scene, the flag sits on it as a stamp, a caption names the sight. */
+.scene-art {
+  position: absolute;
+  inset: 0;
+}
+.scene-art__img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.scene-art__stamp {
+  position: absolute;
+  left: 14px;
+  top: 12px;
+  padding: 5px;
+  border-radius: 3px;
+  background: #fff;
+  rotate: -6deg;
+  box-shadow: 0 3px 8px rgb(0 0 0 / 0.25);
+}
+.scene-art__stamp img {
+  display: block;
+  width: 54px;
+  height: 40px;
+  object-fit: cover;
+}
+.scene-art__caption {
+  position: absolute;
+  left: 88px;
+  top: 16px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.88);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.scene-art__caption:first-child,
+.scene-art__img + .scene-art__caption {
+  left: 14px;
+}
+.rent-table {
+  margin: 4px auto 0;
+  min-width: min(360px, 100%);
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.rent-table th {
+  padding: 4px 12px;
+  color: var(--ink-soft);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-align: left;
+  text-transform: uppercase;
+}
+.rent-table td {
+  padding: 5px 12px;
+  border-top: 1px solid var(--cream-2);
+  text-align: left;
+}
+.rent-table td:not(:first-child),
+.rent-table th:not(:first-child) {
+  text-align: right;
+}
+.rent-table tr.is-current td {
+  background: rgb(255 210 80 / 0.35);
+  font-weight: 900;
+}
+.postcard__note {
+  margin: 8px 0 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+.postcard--detail .postcard__title {
+  font-size: 28px;
+}
+
 /* Postage stamp: holes centred on the edge (sizes are multiples of 14px), solid content box on top. */
 .stamp-wrap {
   position: absolute;
@@ -1004,16 +1176,30 @@ button {
 }
 .tile-label {
   position: absolute;
-  width: calc(var(--u) * 1.18);
-  translate: -50% -50%;
+  left: 0;
+  top: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: calc(var(--u) * 0.02);
+  justify-content: center;
   color: var(--ink);
   text-align: center;
   line-height: 0.95;
   transition: opacity 200ms;
+}
+/* Card labels: laid out at 100px per board unit (--u), then mapped flat onto the tile by labels.ts. */
+.tile-label--flat {
+  --u: 100px;
+  box-sizing: border-box;
+  padding: calc(var(--u) * 0.05);
+  gap: calc(var(--u) * 0.04);
+  transform-origin: 0 0;
+  overflow: hidden;
+}
+.tile-label--corner {
+  width: calc(var(--u) * 1.7);
+  translate: -50% -50%;
+  gap: calc(var(--u) * 0.02);
 }
 .tile-label.is-dim {
   opacity: 0.35;
@@ -1021,42 +1207,34 @@ button {
 .tile-label__name {
   font-family: 'Lilita One', sans-serif;
   font-weight: 400;
-  font-size: calc(var(--u) * 0.2);
+  font-size: calc(var(--u) * 0.19);
   letter-spacing: 0.02em;
   text-transform: uppercase;
   white-space: nowrap;
 }
-/* Two-word names may break onto a second line; single words shrink to fit instead (labels.ts). */
-.tile-label__name:has(+ .tile-label__row) {
+/* Names may break onto a second line; a single long word shrinks to fit instead (labels.ts). */
+.tile-label--flat .tile-label__name,
+.tile-label--corner .tile-label__name {
   white-space: normal;
   text-wrap: balance;
 }
-.tile-label__row {
-  display: inline-flex;
-  align-items: center;
-  gap: calc(var(--u) * 0.04);
-}
 .tile-label__flag {
-  height: calc(var(--u) * 0.11);
+  height: calc(var(--u) * 0.2);
   aspect-ratio: 4 / 3;
   object-fit: cover;
-  border-radius: 2px;
+  border-radius: calc(var(--u) * 0.025);
   box-shadow: 0 0 0 1px rgb(0 0 0 / 0.2);
 }
 .tile-label__price {
   font-weight: 900;
-  font-size: calc(var(--u) * 0.13);
+  font-size: calc(var(--u) * 0.14);
   color: #2f3a5c;
 }
 .tile-label__icon {
-  font-size: calc(var(--u) * 0.26);
+  font-size: calc(var(--u) * 0.24);
   line-height: 1;
 }
-.tile-label--corner {
-  width: calc(var(--u) * 1.7);
-}
 .tile-label--corner .tile-label__name {
-  white-space: normal;
   font-size: calc(var(--u) * 0.22);
 }
 /* Tokens gather on START, so its label stays out of their way. */
@@ -1087,7 +1265,7 @@ button {
 }
 .hud .player {
   position: absolute;
-  width: 250px;
+  width: 270px;
   pointer-events: auto;
 }
 .hud .player:nth-of-type(1) {
@@ -1121,19 +1299,53 @@ button {
   translate: -50% 0;
   pointer-events: none;
 }
-/* Pinned by script to the lagoon in front of the dice. */
+/* Pinned by script to the lagoon in front of the dice and scaled down until it fits inside the ring of tiles. */
 .hud__bottom {
   position: absolute;
   left: 50%;
   top: 60%;
-  translate: -50% 0;
+  translate: -50% -50%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  transform-origin: 50% 50%;
 }
-.hud__bottom .roll__hint {
-  text-shadow: 0 1px 2px rgb(0 0 0 / 0.45);
+.hud .roll {
+  position: relative;
+  gap: 6px;
+  padding: 8px 10px 9px;
+  border-radius: 22px;
+  background: rgb(8 58 84 / 0.35);
+  box-shadow: 0 0 0 2px rgb(255 255 255 / 0.25) inset;
+  backdrop-filter: blur(3px);
+}
+.hud .roll__button {
+  font-size: 26px;
+  padding: 8px 38px 10px;
+}
+.hud .gauge {
+  width: 100%;
+  min-width: 170px;
+  height: 14px;
+}
+/* The how-to line only shows while the pointer is over the control, so it rarely sits on the tiles. */
+.hud .roll__hint {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  translate: -50% 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgb(12 32 54 / 0.85);
+  color: #fff;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms;
+}
+.hud .roll:hover .roll__hint {
+  opacity: 1;
 }
 /* The 3D table has no free corner for the log, so it stays for screen readers only; toasts carry the news. */
 .hud__log {
@@ -1246,6 +1458,11 @@ button {
   }
   .player.is-turn {
     transform: none;
+  }
+  .player__seat,
+  .player__pips,
+  .player__turn {
+    display: none;
   }
   .board {
     padding: 5px;

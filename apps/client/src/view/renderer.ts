@@ -7,6 +7,8 @@ export type Purse = PlayerId | 'bank';
 export interface BoardRenderer {
   readonly el: HTMLElement;
   onTileClick: (index: number) => void;
+  /** Any tile clicked outside a tile-picking step, to show its details. */
+  onTileInspect: (index: number) => void;
   render(state: GameState, pickable?: number[]): void;
   walk(playerId: PlayerId, to: number): Promise<void>;
   fly(playerId: PlayerId, to: number): Promise<void>;
@@ -19,4 +21,5 @@ export interface BoardRenderer {
   setInsets?(insets: { top: number; right: number; bottom: number; left: number }): void;
   screenPoint?(x: number, y: number, z: number): { x: number; y: number };
   onLayout?: () => void;
+  lagoonHalf?: number;
 }

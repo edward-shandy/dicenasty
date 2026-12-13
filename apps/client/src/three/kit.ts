@@ -36,6 +36,7 @@ export const KIT_MODELS = [
   'suburban/tree-small',
   'commercial/building-l',
   'commercial/building-skyscraper-a',
+  'commercial/detail-parasol-a',
   'wonders/pyramids',
   'wonders/machu-picchu',
   'wonders/great-wall',

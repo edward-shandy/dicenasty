@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GameState } from '@dicenasty/engine';
-import { TOKEN_COLOR, tileColor } from '../format';
+import { tileAt } from '@dicenasty/engine';
+import { CARD_TINT, TOKEN_COLOR, tileColor } from '../format';
 import { FLAG_URL } from '../view/flags';
 import type { TileRect } from './layout';
 
@@ -68,24 +69,31 @@ export class TileFace {
     const unit = Math.min(W, H);
     ctx.clearRect(0, 0, W, H);
 
-    // Base card, tinted when owned.
-    ctx.fillStyle = CREAM;
+    const tile = tileAt(rect.index);
+    if (tile.kind === 'start') {
+      drawStart(ctx, W, H);
+      return;
+    }
+    // Base card: cream for countries, a light wash of its own colour for Wonders and special tiles.
+    ctx.fillStyle = CARD_TINT[tile.kind] ?? CREAM;
     roundRect(ctx, 0, 0, W, H, unit * 0.08);
     ctx.fill();
+    if (tile.kind === 'wonder') {
+      ctx.fillStyle = tileColor(rect.index) + '40';
+      ctx.fill();
+    }
     if (ownerColor) {
       ctx.fillStyle = ownerColor + '2a';
       ctx.fill();
     }
 
-    // The coloured group strip runs along the inner edge.
+    // The group strip tops every card: it runs along the edge farthest from the camera, past the building lot.
     const strip = tileColor(rect.index);
-    const stripSize = unit * 0.13;
+    const stripSize = unit * (tile.kind === 'wonder' ? 0.22 : 0.18);
     if (rect.side !== 'corner' && strip !== 'transparent') {
       ctx.fillStyle = strip;
-      if (rect.side === 'bottom') ctx.fillRect(0, 0, W, stripSize);
-      if (rect.side === 'top') ctx.fillRect(0, H - stripSize, W, stripSize);
-      if (rect.side === 'left') ctx.fillRect(W - stripSize, 0, stripSize, H);
-      if (rect.side === 'right') ctx.fillRect(0, 0, stripSize, H);
+      if (rect.side === 'bottom' || rect.side === 'top') ctx.fillRect(0, 0, W, stripSize);
+      else ctx.fillRect(0, 0, stripSize, H);
     }
     // Names, prices and icons are HTML labels (see labels.ts), so the texture only carries the card itself.
 
@@ -96,6 +104,69 @@ export class TileFace {
       ctx.stroke();
     }
   }
+}
+
+/**
+ * The START corner: a sunburst card with the word read straight on from the camera and an arrow
+ * toward the first country (-x). Text sits on the camera-side half, clear of the tokens gathered in the middle.
+ */
+function drawStart(ctx: CanvasRenderingContext2D, W: number, H: number): void {
+  const unit = Math.min(W, H);
+  ctx.save();
+  roundRect(ctx, 0, 0, W, H, unit * 0.08);
+  ctx.clip();
+  const glow = ctx.createRadialGradient(W * 0.5, H * 0.5, unit * 0.05, W * 0.5, H * 0.5, unit * 0.75);
+  glow.addColorStop(0, '#ffe066');
+  glow.addColorStop(0.55, '#ffb22e');
+  glow.addColorStop(1, '#ff6a3d');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  for (let k = 0; k < 16; k += 2) {
+    const a0 = (k / 16) * Math.PI * 2;
+    const a1 = ((k + 1) / 16) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(W / 2, H / 2);
+    ctx.arc(W / 2, H / 2, unit, a0, a1);
+    ctx.fill();
+  }
+  ctx.restore();
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = unit * 0.035;
+  roundRect(ctx, unit * 0.05, unit * 0.05, W - unit * 0.1, H - unit * 0.1, unit * 0.06);
+  ctx.stroke();
+
+  // Arrow along the outer edge toward tile 1.
+  ctx.fillStyle = '#e3001b';
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = unit * 0.025;
+  const ay = H * 0.86;
+  ctx.beginPath();
+  ctx.moveTo(W * 0.1, ay);
+  ctx.lineTo(W * 0.3, ay - unit * 0.1);
+  ctx.lineTo(W * 0.3, ay - unit * 0.045);
+  ctx.lineTo(W * 0.62, ay - unit * 0.045);
+  ctx.lineTo(W * 0.62, ay + unit * 0.045);
+  ctx.lineTo(W * 0.3, ay + unit * 0.045);
+  ctx.lineTo(W * 0.3, ay + unit * 0.1);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // The word, turned -45° so it runs level across the screen, in the corner nearest the camera.
+  ctx.save();
+  ctx.translate(W * 0.71, H * 0.71);
+  ctx.rotate(-Math.PI / 4);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = `${unit * 0.2}px "Lilita One", sans-serif`;
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = unit * 0.04;
+  ctx.strokeStyle = '#1d2b4f';
+  ctx.strokeText('START', 0, 0);
+  ctx.fillStyle = '#fff';
+  ctx.fillText('START', 0, 0);
+  ctx.restore();
 }
 
 /** A square canvas texture with one emoji, for token sprites and effects. */

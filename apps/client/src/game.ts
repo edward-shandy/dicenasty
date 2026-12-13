@@ -51,6 +51,7 @@ export class Game {
       this.resizeObserver.observe(document.documentElement);
       this.resizeObserver.observe(this.players.el);
       board.onLayout = () => this.pinControls();
+      new ResizeObserver(() => this.pinControls()).observe(this.bottom);
     } else {
       const board = new BoardView();
       this.board = board;
@@ -58,6 +59,9 @@ export class Game {
       host.replaceChildren(el('main', { class: 'table' }, this.players.el, board.el), this.toasts);
     }
     this.board.onTileClick = (tile) => this.act({ type: 'PICK_TILE', playerId: this.decider, tile });
+    this.board.onTileInspect = (tile) => {
+      if (!this.popups.open) this.popups.detail(this.state, tile);
+    };
   }
 
   /** Stops the render loop and observers; call before replacing this game. */
@@ -77,11 +81,37 @@ export class Game {
   }
 
   /** Pins the roll controls to the lagoon, between the dice and the START corner. */
+  /**
+   * Puts the roll control on the open water inside the board, in front of the dice, and shrinks it until it
+   * fits inside the lagoon's on-screen diamond, so it never covers a tile.
+   */
   private pinControls(): void {
-    if (!this.board.screenPoint) return;
-    const p = this.board.screenPoint(1.45, 0, 1.45);
-    this.bottom.style.left = `${p.x}px`;
-    this.bottom.style.top = `${p.y}px`;
+    const { screenPoint, lagoonHalf } = this.board;
+    if (!screenPoint || !lagoonHalf) return;
+    const at = (x: number, z: number) => screenPoint.call(this.board, x, 0.2, z);
+    const inner = lagoonHalf - 0.15;
+    const centre = at(lagoonHalf * 0.5, lagoonHalf * 0.5);
+    const lagoon = [at(-inner, -inner), at(inner, -inner), at(inner, inner), at(-inner, inner)];
+    const inside = (x: number, y: number) =>
+      lagoon.every((a, i) => {
+        const b = lagoon[(i + 1) % 4];
+        return (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x) >= 0;
+      }) ||
+      lagoon.every((a, i) => {
+        const b = lagoon[(i + 1) % 4];
+        return (b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x) <= 0;
+      });
+    const w = this.bottom.offsetWidth || 1;
+    const h = this.bottom.offsetHeight || 1;
+    let scale = 1;
+    for (; scale > 0.45; scale -= 0.05) {
+      const hw = (w * scale) / 2;
+      const hh = (h * scale) / 2;
+      if ([[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].every(([dx, dy]) => inside(centre.x + dx, centre.y + dy))) break;
+    }
+    this.bottom.style.left = `${centre.x}px`;
+    this.bottom.style.top = `${centre.y}px`;
+    this.bottom.style.scale = String(Math.max(scale, 0.45));
   }
 
   start(): void {
