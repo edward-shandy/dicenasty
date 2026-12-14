@@ -1,5 +1,6 @@
 import { wordmark } from './wordmark';
-import { BOT_LEVELS, type BotLevel } from '@dicenasty/engine';
+import { BOT_LEVELS, SKILL_OF, SKILL_TEXT, type BotLevel, type GameConfig } from '@dicenasty/engine';
+import { SKILL_ICON } from '../format';
 import { TOKEN_COLOR, TOKEN_EMOJI } from '../format';
 import { el } from './dom';
 import type { Seat } from './hud';
@@ -22,6 +23,16 @@ export interface OnlineSetup {
 
 const NAME_KEY = 'dicenasty:name';
 const LEVEL_KEY = 'dicenasty:bot-level';
+const RULES_KEY = 'dicenasty:rules';
+
+/** Optional rules for local games, remembered per browser; both are on unless turned off. */
+export function savedRules(): Pick<GameConfig, 'skills' | 'events'> {
+  try {
+    return { skills: true, events: true, ...JSON.parse(localStorage.getItem(RULES_KEY) ?? '{}') };
+  } catch {
+    return { skills: true, events: true };
+  }
+}
 
 const LEVEL_HINT: Record<BotLevel, string> = {
   easy: 'Buys on a whim and rarely takes over. Good for learning.',
@@ -63,7 +74,7 @@ export function renderSetup(host: HTMLElement, previous: Seat[] | null, onStart:
       { class: 'seat', style: `--pc:${TOKEN_COLOR[seat.token]}` },
       toggle,
       el('div', { class: 'player__avatar', 'aria-hidden': 'true' }, TOKEN_EMOJI[seat.token]),
-      name,
+      el('div', { class: 'seat__who' }, name, el('span', { class: 'seat__skill', title: SKILL_TEXT[SKILL_OF[seat.token]].text }, `${SKILL_ICON[SKILL_OF[seat.token]]} ${SKILL_TEXT[SKILL_OF[seat.token]].title}`)),
       el('div', { class: 'segmented', role: 'group', 'aria-label': `Seat ${i + 1} controller` }, human, bot),
     );
     const sync = () => {
@@ -112,12 +123,30 @@ export function renderSetup(host: HTMLElement, previous: Seat[] | null, onStart:
     hint,
   );
 
+  const rules = savedRules();
+  const ruleToggle = (key: 'skills' | 'events', label: string, hint: string) => {
+    const box = el('input', { type: 'checkbox' });
+    box.checked = rules[key];
+    box.addEventListener('change', () => {
+      rules[key] = box.checked;
+      localStorage.setItem(RULES_KEY, JSON.stringify(rules));
+      host.querySelector('.seats')?.classList.toggle('no-skills', !rules.skills);
+    });
+    return el('label', { class: 'setup__rule' }, box, el('span', {}, el('b', {}, label), el('small', {}, hint)));
+  };
+  const rulesRow = el(
+    'div',
+    { class: 'setup__rules' },
+    ruleToggle('skills', 'Explorer skills', 'Each token has a small perk'),
+    ruleToggle('events', 'World events', 'A global twist every few rounds'),
+  );
+
   const start = el('button', { class: 'btn setup__start', type: 'button' }, 'START GAME');
   start.addEventListener('click', () =>
     onStart(seats.filter((s) => s.on).map(({ id, name, token, bot }) => (bot ? { id, name, token, bot, level } : { id, name, token, bot }))),
   );
 
-  const local = el('div', { class: 'setup__pane', id: 'pane-local', role: 'tabpanel' }, el('div', { class: 'seats' }, ...rows), levelRow, start);
+  const local = el('div', { class: 'setup__pane', id: 'pane-local', role: 'tabpanel' }, el('div', { class: ['seats', !rules.skills && 'no-skills'] }, ...rows), levelRow, rulesRow, start);
   const panes: HTMLElement[] = [local];
   const tabs: HTMLButtonElement[] = [];
   let show: ((i: number) => void) | null = null;

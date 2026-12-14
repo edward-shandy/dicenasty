@@ -1,6 +1,6 @@
-import { netWorth, ownedTiles, tileAt } from '@dicenasty/engine';
+import { SKILL_OF, SKILL_TEXT, WORLD_TEXT, netWorth, ownedTiles, tileAt } from '@dicenasty/engine';
 import type { BotLevel, GameState, PlayerId } from '@dicenasty/engine';
-import { TOKEN_COLOR, TOKEN_EMOJI, money, tileColor } from '../format';
+import { SKILL_ICON, TOKEN_COLOR, TOKEN_EMOJI, WORLD_ICON, money, tileColor, worldLine } from '../format';
 import { el } from './dom';
 
 export interface Seat {
@@ -28,10 +28,12 @@ export class PlayersView {
   readonly el: HTMLElement;
   private readonly round: HTMLElement;
   private readonly cards = new Map<PlayerId, Card>();
+  private readonly world: HTMLElement;
 
   constructor(state: GameState, seats: Seat[]) {
     this.round = el('div', { class: 'round num' });
-    this.el = el('aside', { class: 'players', 'aria-label': 'Players' }, this.round);
+    this.world = el('div', { class: 'world-banner', role: 'status' });
+    this.el = el('aside', { class: 'players', 'aria-label': 'Players' }, this.round, this.world);
     state.players.forEach((p, seatIndex) => {
       const seat = seats.find((s) => s.id === p.id)!;
       const cash = el('div', { class: 'player__cash num' });
@@ -39,11 +41,15 @@ export class PlayersView {
       const worth = el('span', { class: 'num' });
       const pips = el('div', { class: 'player__pips', 'aria-hidden': 'true' });
       const status = el('div', { class: 'player__status' });
+      const skill = SKILL_OF[p.token];
+      const perk = state.config.skills
+        ? el('span', { class: 'player__skill', title: `${SKILL_TEXT[skill].title}: ${SKILL_TEXT[skill].text}`, 'aria-label': `Skill: ${SKILL_TEXT[skill].title}` }, SKILL_ICON[skill])
+        : null;
       const root = el(
         'section',
         { class: ['player', seat.you && 'is-you'], style: `--pc:${TOKEN_COLOR[p.token]}`, 'aria-label': seat.you ? `${p.name} (you)` : p.name },
         el('span', { class: 'player__turn' }, 'TURN'),
-        el('div', { class: 'player__avatar', 'aria-hidden': 'true' }, el('span', {}, TOKEN_EMOJI[p.token]), el('b', { class: 'player__seat num' }, `P${seatIndex + 1}`)),
+        el('div', { class: 'player__avatar' }, el('span', { 'aria-hidden': 'true' }, TOKEN_EMOJI[p.token]), el('b', { class: 'player__seat num', 'aria-hidden': 'true' }, `P${seatIndex + 1}`), perk),
         el(
           'div',
           { class: 'player__body' },
@@ -60,6 +66,12 @@ export class PlayersView {
 
   render(state: GameState): void {
     this.round.textContent = `Round ${state.round} of ${state.config.maxRounds}`;
+    const active = state.world?.active;
+    this.world.hidden = !active;
+    if (active) {
+      this.world.replaceChildren(el('span', { 'aria-hidden': 'true' }, WORLD_ICON[active.id]), ' ', worldLine(active, state.round));
+      this.world.title = WORLD_TEXT[active.id].text;
+    }
     for (const p of state.players) {
       const card = this.cards.get(p.id)!;
       card.root.classList.toggle('is-turn', !state.winner && state.players[state.current].id === p.id);
@@ -71,6 +83,7 @@ export class PlayersView {
       card.pips.replaceChildren(...tiles.map((i) => el('i', { style: `--c:${tileColor(i)}`, title: tileAt(i).name })));
       const chips: [boolean | number, string, string][] = [
         [p.shields, `🛡️${p.shields > 1 ? p.shields : ''}`, 'Shield'],
+        [p.insurance, `🧳${p.insurance > 1 ? p.insurance : ''}`, 'Travel Insurance'],
         [p.strandedTurns, '🏝️', 'Stranded'],
         [p.jetPending, '✈️', 'Jet ready'],
       ];

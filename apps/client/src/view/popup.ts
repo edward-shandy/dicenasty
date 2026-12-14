@@ -1,6 +1,6 @@
-import { ECONOMY, FORTUNE_TEXT, GROUPS, isCountry, isProperty, levelCost, netWorth, playerById, propertyTile, rentFor, round10, tileAt } from '@dicenasty/engine';
-import type { BuildOption, FortuneCardId, GameState, Level, PendingDecision, PlayerId } from '@dicenasty/engine';
-import { CARD_TINT, LEVEL_ICON, LEVEL_NAME, TOKEN_EMOJI, WIN_TEXT, money, tileColor } from '../format';
+import { ECONOMY, FORTUNE_TEXT, WORLD_TEXT, GROUPS, isCountry, isProperty, levelCost, netWorth, playerById, propertyTile, rentFor, round10, tileAt } from '@dicenasty/engine';
+import type { ActiveWorldEvent, BuildOption, FortuneCardId, GameState, Level, PendingDecision, PlayerId } from '@dicenasty/engine';
+import { CARD_TINT, LEVEL_ICON, LEVEL_NAME, TOKEN_EMOJI, WIN_TEXT, WORLD_ICON, money, tileColor, worldTitle } from '../format';
 import { el, sleep } from './dom';
 import { FLAG_URL } from './flags';
 import { LANDMARKS, landmarkUrl } from './landmarks';
@@ -15,6 +15,13 @@ const FORTUNE_ICON: Record<FortuneCardId, string> = {
   SHIELD: '🛡️',
   FREE_UPGRADE: '🏗️',
   DONATION: '🎁',
+  TRADE_DEAL: '🤝',
+  TYPHOON: '🌀',
+  BIRTHDAY: '🎂',
+  TAILWIND: '⛵',
+  HOMEWARD: '🏁',
+  INSURANCE: '🧳',
+  STREET_FESTIVAL: '🎊',
 };
 
 interface CardSpec {
@@ -319,6 +326,22 @@ export class Popups {
       });
       if (auto) void sleep(1_400).then(done);
     });
+  }
+
+  /** Announces a new world event; always closes on its own so nobody has to wait. */
+  async worldEvent(e: ActiveWorldEvent, round: number): Promise<void> {
+    this.show({
+      label: `World event: ${worldTitle(e)}`,
+      className: 'fortune world',
+      sceneColor: '#2f9fd8',
+      art: el('span', { 'aria-hidden': 'true' }, WORLD_ICON[e.id]),
+      ribbon: 'World Event',
+      title: worldTitle(e),
+      sub: `${WORLD_TEXT[e.id].text} Lasts ${e.until - round + 1} rounds.`,
+      actions: [],
+    });
+    await sleep(2_000);
+    this.close();
   }
 
   gameOver(state: GameState, onAgain: () => void, onSetup: () => void): void {

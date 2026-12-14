@@ -1,4 +1,5 @@
-import { FORTUNE_TEXT, isCountry, tileAt } from '@dicenasty/engine';
+import { FORTUNE_TEXT, GROUPS, SKILL_TEXT, WORLD_TEXT, isCountry, tileAt } from '@dicenasty/engine';
+import type { ActiveWorldEvent, SkillId, WorldEventId } from '@dicenasty/engine';
 import type { GameEvent, GameState, GroupId, Level, PlayerId, TokenId, WinReason } from '@dicenasty/engine';
 
 export const money = (n: number): string => `$${Math.round(n).toLocaleString('en-US')}`;
@@ -127,7 +128,63 @@ export function describe(event: GameEvent, state: GameState): string | null {
       return `${name(event.playerId)} went bankrupt`;
     case 'GAME_OVER':
       return `${name(event.winnerId)} wins!`;
+    case 'DEAL':
+      return `${name(event.playerId)} bought ${tileName(event.tile)} from ${name(event.fromId)} in a Trade Deal for ${money(event.cost)}`;
+    case 'DEMOLISHED':
+      return `A typhoon knocked ${tileName(event.tile)} down to a ${LEVEL_NAME[event.to]}`;
+    case 'GIFT':
+      return `${name(event.fromId)} gave ${name(event.playerId)} ${money(event.amount)}`;
+    case 'INSURANCE_GAINED':
+      return `${name(event.playerId)} is insured for the next rent`;
+    case 'RENT_WAIVED':
+      return `Insurance covered ${name(event.playerId)}'s ${money(event.amount)} rent`;
+    case 'SKILL':
+      return `${name(event.playerId)}'s ${SKILL_TEXT[event.skill].title} saved ${money(event.amount)}`;
+    case 'WORLD_EVENT':
+      return `World event: ${worldTitle(event.event)}`;
+    case 'WORLD_EVENT_ENDED':
+      return `${WORLD_TEXT[event.event].title} is over`;
     default:
       return null;
   }
+}
+
+/** The countries in a colour group, e.g. "Brazil & Argentina". */
+export const groupNames = (group: GroupId): string => GROUPS[group].map((i) => tileAt(i).name).join(' & ');
+
+export const WORLD_ICON: Record<WorldEventId, string> = {
+  TOURIST_SEASON: '🏖️',
+  GOLD_RUSH: '💰',
+  CONSTRUCTION_BOOM: '🏗️',
+  MARKET_CRASH: '📉',
+  WONDER_WEEK: '🗿',
+};
+
+export const SKILL_ICON: Record<SkillId, string> = {
+  HOMECOMING: '🏡',
+  SHARP_EYE: '🎯',
+  ICEBREAKER: '🧊',
+  THICK_SHELL: '🛡️',
+};
+
+export const worldTitle = (e: ActiveWorldEvent): string => `${WORLD_TEXT[e.id].title}${e.group ? ` in ${groupNames(e.group)}` : ''}`;
+
+const WORLD_SHORT: Record<WorldEventId, string> = {
+  TOURIST_SEASON: 'Rent ×2',
+  GOLD_RUSH: 'Salary ×2',
+  CONSTRUCTION_BOOM: 'Buildings −40%',
+  MARKET_CRASH: 'Takeovers at cost',
+  WONDER_WEEK: 'Wonder rent ×2',
+};
+
+/** Rounds an event still has, counting the current one. */
+export const roundsLeft = (e: ActiveWorldEvent, round: number): string => {
+  const left = e.until - round + 1;
+  return `${left} round${left === 1 ? '' : 's'} left`;
+};
+
+/** Short line for the HUD banner, e.g. "Tourist Season · Rent ×2 in Brazil & Argentina · 2 rounds left". */
+export function worldLine(e: ActiveWorldEvent, round: number): string {
+  const what = e.id === 'TOURIST_SEASON' && e.group ? `${WORLD_SHORT[e.id]} in ${groupNames(e.group)}` : WORLD_SHORT[e.id];
+  return `${WORLD_TEXT[e.id].title} · ${what} · ${roundsLeft(e, round)}`;
 }

@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Lives at the repo root so a plain `npx wrangler deploy` (what Cloudflare Workers Builds runs) finds it.
+  "name": "dicenasty",
+  "main": "apps/server/src/index.ts",
+  "compatibility_date": "2026-01-01",
+  // Builds the client before bundling, so the deploy needs no separate build step.
+  "build": {
+    "command": "npm run build -w @dicenasty/client",
+    "watch_dir": ["apps/server/src", "packages/room/src", "packages/engine/src"]
+  },
+  // The built client is served from the same Worker, so one URL hosts both the game and its rooms.
+  "assets": { "directory": "apps/client/dist", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOM", "class_name": "Room" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
+}

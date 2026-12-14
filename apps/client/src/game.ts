@@ -1,8 +1,9 @@
 import { wordmark } from './view/wordmark';
-import { RuleError, botAction, createGame, playerById, step } from '@dicenasty/engine';
+import { RuleError, SKILL_TEXT, WORLD_TEXT, botAction, createGame, investedValue, playerById, step } from '@dicenasty/engine';
+import { savedRules } from './view/setup';
 import type { Action, GameEvent, GameState, PlayerId } from '@dicenasty/engine';
 import { sound } from './audio/sound';
-import { describe, money, tileName } from './format';
+import { SKILL_ICON, describe, money, tileName } from './format';
 import { BoardView } from './view/board';
 import { RollControl } from './view/dice';
 import { el, sleep } from './view/dom';
@@ -59,7 +60,7 @@ export class Game {
     private readonly onSetup: (seats: Seat[]) => void,
     private readonly online: OnlineLink | null = null,
   ) {
-    this.state = online ? online.initial : createGame({ seed, players: seats.map(({ id, name, token }) => ({ id, name, token })) });
+    this.state = online ? online.initial : createGame({ seed, players: seats.map(({ id, name, token }) => ({ id, name, token })), config: savedRules() });
     this.players = new PlayersView(this.state, seats);
     this.popups = new Popups(host);
     this.roll.onRoll = (aim) => this.act(aim ? { type: 'ROLL', playerId: this.decider, aim } : { type: 'ROLL', playerId: this.decider });
@@ -268,6 +269,16 @@ export class Game {
         this.render(p.tiles);
         this.actions.append(...this.tilePicker(p.tiles, 'Upgrade'), this.smallButton('Skip', () => this.act({ type: 'PASS', playerId: p.playerId })));
         return;
+      case 'DEAL':
+        this.setPrompt('Trade Deal: pick a country to buy at cost');
+        this.render(p.tiles);
+        this.actions.append(...this.tilePicker(p.tiles, 'Buy', (t) => `${tileName(t)} · ${money(investedValue(s, t))}`), this.smallButton('Skip', () => this.act({ type: 'PASS', playerId: p.playerId })));
+        return;
+      case 'TYPHOON':
+        this.setPrompt("Typhoon: pick a rival's country to hit");
+        this.render(p.tiles);
+        this.actions.append(...this.tilePicker(p.tiles, 'Strike'), this.smallButton('Skip', () => this.act({ type: 'PASS', playerId: p.playerId })));
+        return;
     }
   }
 
@@ -422,6 +433,45 @@ export class Game {
       case 'TAKEOVER_BLOCKED':
         this.toast(`🛡️ ${name(e.ownerId)}'s shield blocked the takeover`);
         return sleep(700);
+      case 'DEAL':
+        sound.play('buy');
+        this.board.flash(e.tile);
+        this.board.coins(e.playerId, e.fromId);
+        this.players.floatCash(e.playerId, -e.cost);
+        this.players.floatCash(e.fromId, e.cost);
+        this.toast(`🤝 ${name(e.playerId)} bought ${tileName(e.tile)} in a Trade Deal`);
+        return sleep(700);
+      case 'DEMOLISHED':
+        sound.play('takeover');
+        this.board.flash(e.tile);
+        this.toast(`🌀 Typhoon hit ${tileName(e.tile)}`);
+        return sleep(700);
+      case 'GIFT':
+        sound.play('coin');
+        this.board.coins(e.fromId, e.playerId);
+        this.players.floatCash(e.fromId, -e.amount);
+        this.players.floatCash(e.playerId, e.amount);
+        return sleep(400);
+      case 'INSURANCE_GAINED':
+        this.toast(`🧳 ${name(e.playerId)} is insured for the next rent`);
+        return sleep(400);
+      case 'RENT_WAIVED':
+        this.board.flash(e.tile);
+        this.toast(`🧳 Insurance paid ${name(e.playerId)}'s ${money(e.amount)} rent`);
+        return sleep(700);
+      case 'SKILL':
+        if (e.skill === 'HOMECOMING') {
+          sound.play('coin');
+          this.players.floatCash(e.playerId, e.amount);
+        }
+        this.toast(`${SKILL_ICON[e.skill]} ${SKILL_TEXT[e.skill].title} ${e.skill === 'HOMECOMING' ? 'paid' : 'saved'} ${name(e.playerId)} ${money(e.amount)}`);
+        return sleep(400);
+      case 'WORLD_EVENT':
+        sound.play('turn');
+        return this.popups.worldEvent(e.event, next.round);
+      case 'WORLD_EVENT_ENDED':
+        this.toast(`${WORLD_TEXT[e.event].title} is over`);
+        return sleep(400);
       case 'FESTIVAL':
         sound.play('festival');
         this.board.confetti(e.tile);
@@ -466,8 +516,8 @@ export class Game {
   }
 
   /** Keyboard-friendly alternative to clicking a tile on the board. */
-  private tilePicker(tiles: number[], verb: string): HTMLElement[] {
-    const select = el('select', { class: 'picker', 'aria-label': 'Choose a tile' }, ...tiles.map((t) => el('option', { value: String(t) }, tileName(t))));
+  private tilePicker(tiles: number[], verb: string, label: (tile: number) => string = tileName): HTMLElement[] {
+    const select = el('select', { class: 'picker', 'aria-label': 'Choose a tile' }, ...tiles.map((t) => el('option', { value: String(t) }, label(t))));
     const go = this.smallButton(verb, () => this.act({ type: 'PICK_TILE', playerId: this.decider, tile: Number(select.value) }));
     return [select, go];
   }

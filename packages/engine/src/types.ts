@@ -1,4 +1,5 @@
 import type { FortuneCardId } from './data/fortune.js';
+import type { ActiveWorldEvent, SkillId, WorldEventId } from './data/world.js';
 
 export type PlayerId = string;
 export type TokenId = 'corgi' | 'cat' | 'penguin' | 'turtle';
@@ -51,6 +52,8 @@ export interface Player {
   strandedTurns: number;
   jetPending: boolean;
   shields: number;
+  /** Travel Insurance cards held; each waives one rent. */
+  insurance: number;
   /** Times this player has passed START; unlocks higher building levels. */
   laps: number;
   bankrupt: boolean;
@@ -76,7 +79,9 @@ export type PendingDecision =
   | { type: 'UPGRADE'; playerId: PlayerId; tile: number; options: BuildOption[] }
   | { type: 'TAKEOVER'; playerId: PlayerId; tile: number; cost: number; ownerId: PlayerId }
   | { type: 'FESTIVAL'; playerId: PlayerId; tiles: number[] }
-  | { type: 'FREE_UPGRADE'; playerId: PlayerId; tiles: number[] };
+  | { type: 'FREE_UPGRADE'; playerId: PlayerId; tiles: number[] }
+  | { type: 'DEAL'; playerId: PlayerId; tiles: number[] }
+  | { type: 'TYPHOON'; playerId: PlayerId; tiles: number[] };
 
 export type DecisionType = PendingDecision['type'];
 
@@ -106,6 +111,14 @@ export type GameEvent =
   | { type: 'FESTIVAL'; playerId: PlayerId; tile: number; multiplier: number }
   | { type: 'FORTUNE'; playerId: PlayerId; card: FortuneCardId }
   | { type: 'CASH'; playerId: PlayerId; amount: number; reason: 'TAX_REFUND' | 'DONATION' }
+  | { type: 'DEAL'; playerId: PlayerId; fromId: PlayerId; tile: number; cost: number }
+  | { type: 'DEMOLISHED'; playerId: PlayerId; ownerId: PlayerId; tile: number; from: Level; to: Level }
+  | { type: 'GIFT'; playerId: PlayerId; fromId: PlayerId; amount: number }
+  | { type: 'INSURANCE_GAINED'; playerId: PlayerId; insurance: number }
+  | { type: 'RENT_WAIVED'; playerId: PlayerId; ownerId: PlayerId; tile: number; amount: number }
+  | { type: 'SKILL'; playerId: PlayerId; skill: SkillId; amount: number }
+  | { type: 'WORLD_EVENT'; event: ActiveWorldEvent }
+  | { type: 'WORLD_EVENT_ENDED'; event: WorldEventId }
   | { type: 'SHIELD_GAINED'; playerId: PlayerId; shields: number }
   | { type: 'TAX_PAID'; playerId: PlayerId; amount: number }
   | { type: 'STRANDED'; playerId: PlayerId; turns: number }
@@ -119,6 +132,10 @@ export type GameEvent =
 export interface GameConfig {
   maxRounds: number;
   startingCash: number;
+  /** Explorer skills: each token's passive perk. */
+  skills: boolean;
+  /** World events drawn every few rounds. */
+  events: boolean;
 }
 
 export interface GameState {
@@ -132,6 +149,8 @@ export interface GameState {
   /** Keyed by tile index. */
   properties: Record<number, Property>;
   fortune: { deck: FortuneCardId[]; next: number };
+  /** World events: the deck is shuffled on the first draw. */
+  world: { deck: WorldEventId[]; next: number; active: ActiveWorldEvent | null };
   turn: { doubles: number; extraRoll: boolean };
   /** What the current player must decide next; null only when the game is over. */
   pending: PendingDecision | null;

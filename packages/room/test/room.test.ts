@@ -68,7 +68,7 @@ describe('lobby', () => {
 });
 
 describe('game', () => {
-  it('fills open seats with bots and hides the RNG', () => {
+  it('fills open seats with bots and hides the RNG and deck order', () => {
     const room = started();
     const view = room.view();
     expect(view.phase).toBe('playing');
@@ -76,6 +76,8 @@ describe('game', () => {
     expect(room.data.game!.players.map((p) => p.name)).toEqual(['Ana', 'Budi', 'Penguin Bot']);
     const outs = room.join(A, 'Ana', 1_100);
     expect(stateOf(outs)!.state.rng).toBe(0);
+    expect(stateOf(outs)!.state.fortune.deck).toEqual([]);
+    expect(stateOf(outs)!.state.world.deck).toEqual([]);
   });
 
   it('accepts a move only from the seat whose turn it is', () => {

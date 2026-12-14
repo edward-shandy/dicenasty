@@ -19,6 +19,8 @@ export const TURN_MS: Record<PendingDecision['type'], number> = {
   JET: 25_000,
   FESTIVAL: 25_000,
   FREE_UPGRADE: 25_000,
+  DEAL: 25_000,
+  TYPHOON: 25_000,
 };
 
 /** Rough length of the client animation for one event at normal speed, so timers start when the popup does. */
@@ -32,9 +34,14 @@ function eventMs(e: GameEvent): number {
       return 1_600;
     case 'BANKRUPT':
       return 900;
+    case 'WORLD_EVENT':
+      return 2_200;
     case 'RENT_PAID':
     case 'TAKEOVER':
     case 'TAKEOVER_BLOCKED':
+    case 'DEAL':
+    case 'DEMOLISHED':
+    case 'RENT_WAIVED':
       return 700;
     case 'FESTIVAL':
       return 600;
@@ -93,7 +100,13 @@ const cleanName = (raw: unknown, fallback: string): string =>
   (typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim().slice(0, NAME_MAX) : '') || fallback;
 
 /** Hides the RNG state so a client can't predict upcoming dice. */
-const redact = (game: GameState): GameState => ({ ...game, rng: 0 });
+/** Hides what clients must not know: the dice stream and the order of undrawn Fortune cards and world events. */
+const redact = (game: GameState): GameState => ({
+  ...game,
+  rng: 0,
+  fortune: { deck: [], next: 0 },
+  world: { ...game.world, deck: [], next: 0 },
+});
 
 /**
  * One online room, free of any server API: the Durable Object feeds it joins, leaves, messages and clock

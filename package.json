@@ -12,6 +12,8 @@
   "scripts": {
     "dev": "npm run dev -w @dicenasty/client",
     "dev:server": "npm run dev -w @dicenasty/server",
+    "build": "npm run build -w @dicenasty/client",
+    "deploy": "wrangler deploy",
     "test": "npm run test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "sim": "npm run sim -w @dicenasty/engine --"

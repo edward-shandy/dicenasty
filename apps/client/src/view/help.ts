@@ -7,6 +7,8 @@ const STEPS: [string, string, string][] = [
   ['🏠', 'Buy and build', 'Land on a free country to buy it, then build House → Villa → Hotel. Each lap past START unlocks one more level, and a Landmark tops a Hotel you visit again.'],
   ['💸', 'Rent and takeovers', 'Rivals who land on your country pay rent, doubled if you own its whole colour group. After paying rent you may take over a rival\'s country for 1.5× its cost. Landmarks are safe.'],
   ['🗿', 'Wonders', 'The four Wonders can\'t be built on or taken over. Their rent grows with every Wonder their owner holds.'],
+  ['🎴', 'Fortune and world events', 'Fortune tiles draw a card: cash, shields, a Trade Deal to buy a rival\'s country at cost, a Typhoon to knock down a rival\'s building and more. From round 3, a world event such as Tourist Season or Market Crash changes the rules for 3 rounds.'],
+  ['🎒', 'Explorer skills', 'Corgi earns a bonus at START, Cat aims dice better, Penguin never pays Tax and escapes the island fast, Turtle pays 10% less rent. Turn them off on the start screen.'],
   ['🏆', 'How to win', 'Bankrupt every rival, own three colour groups, a whole side of the board or all four Wonders. Otherwise the richest player after 25 rounds wins.'],
 ];
 

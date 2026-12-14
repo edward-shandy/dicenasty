@@ -2,6 +2,7 @@ export * from './types.js';
 export * from './data/board.js';
 export * from './data/economy.js';
 export * from './data/fortune.js';
+export * from './data/world.js';
 export * from './rules.js';
 export { RuleError, createGame, step, legalActions, isLegal, defaultAction, currentPlayer, playerById } from './engine.js';
 export type { NewGameOptions, NewPlayer } from './engine.js';

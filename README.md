@@ -58,7 +58,7 @@ Land prices run from $1,000 (Vietnam) to $4,400 (Indonesia), and Wonders cost $3
 - **Rent:** land price × level rate (0.5× land … 6× landmark) × 2 if you own the whole colour group × 2 per Festival stack.
 - **Takeover:** after paying rent on a rival's country (not a Landmark), you may force-buy it for 1.5× what they invested. If your laps allow it, you can build on it right away.
 - **Wonders:** buy only, no building, and they can't be taken over. Rent grows with how many Wonders the owner holds ($1,000 → $10,000).
-- **Fortune Cards:** Tax Refund, Bonus Salary, Travel Ticket (go to Jet Travel), Storm (go to Stranded Island), Shield (blocks one takeover), Free Upgrade, Donation.
+- **Fortune Cards:** a 20-card deck of 14 kinds (see *Twists*). It reshuffles when it runs out.
 - **Bankruptcy:** if you can't pay, your cheapest properties are sold automatically at 50% of what you invested. If that still isn't enough, the creditor gets everything you have left and you're out.
 
 ### Win conditions
@@ -71,12 +71,43 @@ Land prices run from $1,000 (Vietnam) to $4,400 (Indonesia), and Wonders cost $3
 
 ### Twists
 
-- **World events** every few rounds: *Tourism Boom* (Asian countries pay double rent), *Storm Season* (Jet Travel closed), *Global Sale* (building costs −30%).
-- **Explorer tokens** (chibi animals, see the concept art), each with one skill:
-  - **Corgi Pilot:** once per game, move 1–2 extra tiles after rolling.
-  - **Cat Merchant:** buildings cost 15% less.
-  - **Penguin Banker:** +50% START salary.
-  - **Turtle Lawyer:** blocks one takeover per game.
+Both world events and explorer skills are on by default. Local games can turn either off on the start screen (remembered per browser); online rooms always use both. In the engine they are `config.events` and `config.skills`, and the classic-rules tests turn them off.
+
+**Fortune Cards** (`packages/engine/src/data/fortune.ts`, ×2 means two copies in the deck):
+
+| Card | Effect |
+|---|---|
+| Tax Refund ×2 / Donation | +$1,500 / −$1,000 |
+| Bonus Salary | Collect the START salary (no lap counted) |
+| Travel Ticket / Storm | Go to Jet Travel / Stranded Island |
+| Shield ×2 | Blocks the next takeover or Trade Deal on one of your countries |
+| Free Upgrade ×2 | One of your countries goes up a level, up to Hotel |
+| **Trade Deal ×2** | Buy a rival's country in a colour group you already have a country in, for what they invested (no 1.5× markup, Landmarks excluded). The fastest way to finish a set |
+| **Typhoon** | A rival's country loses one building level (Landmarks are safe) |
+| **Birthday Party** | Every other player gives you $500 |
+| **Tailwind** | Sail 3 tiles ahead and land there |
+| **Homeward Bound** | Go to START, collect salary and count a lap |
+| **Travel Insurance** | Your next rent is waived (stackable; shown as 🧳 on your card) |
+| **Street Festival** | Host a Grand Festival in one of your countries |
+
+**World events** (`data/world.ts`): one is drawn at the start of rounds 3, 8, 13, 18 and 23 and lasts 3 rounds (the last one runs to the end). A popup announces it, and a banner under the prompt shows it until it ends. Online clients never see the upcoming order: the room strips both decks from the state it sends.
+
+| Event | Effect |
+|---|---|
+| Tourist Season | Rent ×2 in one random colour group |
+| Gold Rush | START salary ×2 |
+| Construction Boom | Buildings cost 40% less (land price unchanged) |
+| Market Crash | Takeovers cost what the owner invested, without the 1.5× markup |
+| Wonder Week | Wonder rent ×2 |
+
+**Explorer skills** (`SKILL_OF` in `data/world.ts`): a badge on each player's avatar, with the full text on hover.
+
+| Token | Skill | Effect |
+|---|---|---|
+| Corgi | Homecoming | +$600 every lap past START |
+| Cat | Sharp Eye | A missed ODD / EVEN aim re-rolls 75% of the time instead of 50% |
+| Penguin | Icebreaker | Never pays Tax; stranded 1 turn instead of 3, with free bail |
+| Turtle | Thick Shell | Pays 10% less rent |
 
 ## Popups (landing flow)
 
@@ -101,7 +132,7 @@ Each popup has a turn timer (e.g. 15s, after which Pass is picked automatically)
 - Chibi animal explorer tokens (corgi, cat, penguin, turtle) on gold bases.
 - HUD: player avatars with cash pills on the left, a **YOUR TURN** ribbon, and logo + stats/settings/help icons at the top.
 - Flags come from SVG ([`flag-icons`](https://github.com/lipis/flag-icons), MIT), **not emoji**, because Windows doesn't render flag emoji.
-- Country art starts as placeholders (flag + landmark icon), then gets an illustration per country in M5.
+- Each country and Wonder has its own travel-poster landmark scene (`apps/client/src/view/landmarks.ts`), shown in the Buy and Detail popups.
 
 ## Tech stack
 
@@ -155,10 +186,12 @@ legalActions(game);     // every valid choice; step() throws RuleError on anythi
 | `src/data/board.ts` | The 32 tiles, colour groups and board sides |
 | `src/data/economy.ts` | Every tunable number (prices, rent, salary, limits) |
 | `src/data/fortune.ts` | Fortune deck and card texts |
+| `src/data/world.ts` | World events and explorer skills: decks, numbers and texts |
 | `src/rules.ts` | Pure calculators: costs, rent, takeover price, build options, win checks |
 | `src/engine.ts` | `createGame`, `step`, `legalActions`, `defaultAction` (used on timeouts) |
 | `src/bot.ts` | Bots at three levels (see *Bots* below); `BOT_TUNING` holds the knobs `scripts/tune.ts` searches |
 | `scripts/sim.ts` / `tune.ts` | Balance report, and a grid search over the bot's tuning |
+| `scripts/tokens.ts` / `seats.ts` | Skill balance (tokens rotated through the seats, skills off vs on) and seat fairness per rule set (skills / events on and off) |
 
 ### Client (`apps/client`)
 
@@ -182,7 +215,7 @@ Plain TypeScript and DOM, built with Vite, with no framework. The board is a Thr
 | `src/view/menu.ts` / `help.ts` | Edge controls (menu, mute, zoom +/−) mounted on `body` so they survive screen changes, the menu card (music, sound effects, zoom slider, full screen, how to play, leave) and the rules card |
 | `src/audio/sound.ts` | Web Audio music and effects, no audio files (see Sound below) |
 | `src/view/landmarks.ts` | Hand-drawn SVG travel-poster scenes of each country's and Wonder's best-known sight (Eiffel Tower, Monas, Fuji…), used as the postcard picture; drawn rather than photos so they match the cartoon look and need no image files |
-| `src/view/dice.ts` | Dice and the roll control: the ODD / EVEN aiming track above a gold ROLL button; hold the button and let go while the needle is over a zone (it lights up) |
+| `src/view/dice.ts` | Dice and the roll control: a round gold arcade button in a half-moon SVG dial (ODD zone left, EVEN right). Tap to roll; hold and a marker sweeps the dial, letting go while it is on a zone (which lights up) aims the roll. `--u` scales the whole control |
 | `src/view/wordmark.ts` | The crowned *Dicenasty* wordmark: each letter is an ink outline layer under a gold gradient layer, tilted and bounced off the baseline |
 | `src/view/hud.ts` / `setup.ts` | Player name cards (avatar, cash, net worth, owned countries as group-coloured pips, shield/stranded/jet chips, TURN badge) and the start screen (2–4 seats, human or bot, and the bot level) |
 | `src/format.ts` | Money format, colours (saturated group colours, one colour per Wonder, card tints for special tiles), icons and log text |
@@ -195,7 +228,7 @@ Notes:
 - Three.js is code-split: it only downloads when a 3D game starts (≈170 kB gzipped JS plus ≈3 MB of models); the setup screen and 2D board stay ≈20 kB.
 - 3D animations are driven by `setTimeout` timing (the game flow never waits on `requestAnimationFrame`), so a paused or background tab can't stall a turn.
 - The camera looks along the board diagonal from the START corner (azimuth 45°, elevation 38°, narrow 24° FOV), like a tabletop seen from one seat. Player cards sit in the four screen corners the diamond leaves free; the Roll button is pinned to the lagoon by `Board3D.screenPoint`. The game log stays in the DOM for screen readers only in 3D.
-- Each tile keeps its building lot on the half farther from the camera (canvas top on rows, canvas left on columns, `awayFromCamera` in `board3d.ts`), so buildings never stand in front of a country name; tokens stand where the lot meets the label. Tile names, flags and prices are HTML over the canvas (`src/three/labels.ts`), laid out as a card (flag or icon, name, price) and mapped flat onto each tile's camera-side half with an affine `matrix()` built from projected tile corners, so text runs along the tile like printed card text; text baked into a texture gets mip-blurred on the tilted board, browser text stays sharp at any DPI. In 3D the roll control sits on the open water inside the ring of tiles: `pinControls` in `game.ts` projects the lagoon's corners to the screen and scales the control down until it fits inside that diamond, so it never covers a tile, and its how-to hint shows only on hover. Hovering a tile lays a pulsing gold frame over it (`hoverFrame` in `board3d.ts`). Tile textures now carry only the card, owner tint and the group strip, which sits on every card's edge farthest from the camera so each card reads strip → flag → name → price from the player's view.
+- Each tile keeps its building lot on the half farther from the camera (canvas top on rows, canvas left on columns, `awayFromCamera` in `board3d.ts`), so buildings never stand in front of a country name; tokens stand where the lot meets the label. Tile names, flags and prices are HTML over the canvas (`src/three/labels.ts`), laid out as a card (flag or icon, name, price) and mapped flat onto each tile's camera-side half with an affine `matrix()` built from projected tile corners, so text runs along the tile like printed card text; text baked into a texture gets mip-blurred on the tilted board, browser text stays sharp at any DPI. In 3D the roll control sits on the open water inside the ring of tiles: `pinControls` in `game.ts` projects the lagoon's corners to the screen and scales the control down until its outline (an ellipse, since the control is round) fits inside that diamond, so it never covers a tile. When that would make it smaller than 0.6×, as on phones, it docks under the board at the bottom edge instead, sized to the space left, and its how-to hint shows only on hover. Hovering a tile lays a pulsing gold frame over it (`hoverFrame` in `board3d.ts`). Tile textures now carry only the card, owner tint and the group strip, which sits on every card's edge farthest from the camera so each card reads strip → flag → name → price from the player's view.
 - The archipelago is laid out from measured screen coverage: harbour towns fill the lower corners on desktop, and extra islands far ahead/behind fill the taller portrait view on phones. `water.setLand` bakes every island's height into a 512² depth map, so shallows and surf follow the real coastlines. Haze is measured from the board (not the camera), so the farther phone camera doesn't fog the sea.
 - Lighting follows Chef Intern: a `RoomEnvironment` PMREM for soft reflections, a warm key light with soft shadows, a cool fill light and ACES tone mapping.
 - The four Wonders are made in Blender by `tools/blender/wonders.py` (run headless: `blender -b --factory-startup --python tools/blender/wonders.py -- apps/client/public/models/wonders [preview_dir]`). Edit the script and re-run it to change them; don't edit the GLBs by hand.
@@ -218,7 +251,8 @@ Notes:
 - **Timers:** the server estimates each state's animation length (`animationMs`), starts the decision clock after it (`TURN_MS`: 15 s roll, 20 s popups, 25 s tile picks) and plays `defaultAction()` when it runs out. The prompt shows the countdown. Bots move `BOT_THINK_MS` after the animation; the server runs them, not the clients.
 - **Reconnect:** each tab keeps a client id per room in `sessionStorage`, so a reload reclaims the same seat while two tabs stay two players. A dropped player's turn waits `GRACE_MS` (10 s) or until its clock runs out, then the bot plays it; after that their turns are played quickly until they return. Leaving the lobby frees the seat; nobody connected pauses the room.
 - **Persistence:** the room state is written to Durable Object storage after every change and timers are Durable Object alarms, so rooms survive the object being evicted or hibernating sockets.
-- **Deploy:** `npm run deploy -w @dicenasty/server` builds the client and publishes one Worker that serves both the game and the rooms (needs a Cloudflare login via `npx wrangler login`). Wrangler is pinned to 4.76 because newer versions need Node 22.
+- **Deploy:** one Worker serves both the game and the rooms. `wrangler.jsonc` sits at the repo root, and its `build.command` builds the client first, so a plain `npx wrangler deploy` from the root works. That is the default deploy command of Cloudflare Workers Builds (Git-connected deploys): leave the dashboard's root directory empty and its build command blank. Locally, `npm run deploy` does the same after `npx wrangler login`. The Worker in the dashboard must be named `dicenasty`, the `name` in the config. Wrangler is pinned to 4.76 because newer versions need Node 22.
+  - Why the root: with the config only in `apps/server`, `wrangler deploy` at the root finds no config, falls back to auto-detecting a framework, and stops with "application detection logic has been run in the root of a workspace".
 
 ## Bots
 
@@ -231,6 +265,14 @@ Notes:
 | **Hard** | Normal, and it aims each roll with the ODD / EVEN gauge when one parity's likely landings are clearly better | 1.6× (1.26× vs Normal bots) |
 
 Local games pick the level on the start screen (saved per browser); online rooms use Normal for empty seats and for players who are away.
+
+### Balance snapshot (M5, normal bots, skills and events on)
+
+3,000 four-bot games: 21.5 rounds on average, 4.8 takeovers and 2.3 bankruptcies per game. Win reasons: Last Standing 45%, Richest 40%, Wonder Collector 9%, Triple Crown 5% (up from 3%, mostly thanks to Trade Deals), Side Sweep 0.4%.
+
+- **Seats:** 26% / 26% / 23% / 25% with 4 players, 35% / 34% / 32% with 3, 50% / 50% with 2.
+- **Skills** (`scripts/tokens.ts`, tokens rotated through the seats, Hard bots so every skill gets used): Corgi 26%, Cat 24%, Penguin 24%, Turtle 27%. With Normal bots, which never aim, a Normal Cat aims only when one parity is worth $3,000 more (`catAimMargin`), otherwise Cat vs Corgi in 2-player games went 45 / 55. Penguin stays a little behind (22% on Normal) and is the first candidate for a buff.
+- **Strength:** Hard still wins 1.7× its fair share against three Easy bots.
 
 ### Balance snapshot (M4, normal bots)
 
@@ -248,5 +290,5 @@ Local games pick the level on the start screen (saved per browser); online rooms
 | **M2 3D board** ✅ | Three.js board ring over water, token hop animation, dice roll, build/takeover effects, popup styled like the concept | Looks and feels like the concept art |
 | **M3 Online** ✅ (local) | Lobby + room code, Durable Object, reconnect, turn/popup timers | 4 players on different devices finish a game (verified with two tabs against `wrangler dev`; different devices need the deploy) |
 | **M4 Bots** ✅ | Heuristic bot at three levels (buy/build/takeover/jet/festival/aim), bulk sims for balancing, seat-fairness fix | Bots fill empty seats, sims show no runaway strategy |
-| **M5 Content** | Explorer skills, world events, Fortune deck, per-country illustrations | Games feel varied |
+| **M5 Content** ✅ | Explorer skills, world events, Fortune deck 7 → 14 kinds, per-country illustrations | Games feel varied; sims show no runaway card, event or skill |
 | **M6 Polish** | Sound, tutorial, mobile layout, deploy | Shareable link for friends |

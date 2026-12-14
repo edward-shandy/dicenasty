@@ -3,8 +3,9 @@ import type { Action, GameConfig, GameState, Level, Parity, PlayerId } from '../
 
 type ActionInput = Action extends infer A ? (A extends Action ? Omit<A, 'playerId'> : never) : never;
 
+/** A game with the classic rules (no skills, no world events) unless `config` turns them on. */
 export function game(players = 2, config?: Partial<GameConfig>, seed = 42): GameState {
-  return createGame({ seed, players: DEFAULT_SEATS.slice(0, players), config });
+  return createGame({ seed, players: DEFAULT_SEATS.slice(0, players), config: { skills: false, events: false, ...config } });
 }
 
 /** Returns a copy whose next two dice are exactly a and b. */

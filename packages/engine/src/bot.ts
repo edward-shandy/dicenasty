@@ -1,7 +1,7 @@
 import { GROUPS, SIDES, TILE_COUNT, WONDER_TILES, isCountry, isProperty, propertyTile, tileAt } from './data/board.js';
 import { ECONOMY } from './data/economy.js';
 import { currentPlayer } from './engine.js';
-import { ownershipWin, rentFor, round10, upgradeOptions, wondersOwned } from './rules.js';
+import { hasSkill, investedValue, ownershipWin, rentFor, round10, upgradeOptions, wondersOwned } from './rules.js';
 import type { Action, BuildOption, GameState, Level, Parity, Player, PlayerId } from './types.js';
 
 export type BotLevel = 'easy' | 'normal' | 'hard';
@@ -44,7 +44,7 @@ export function dangerAhead(state: GameState, me: PlayerId, from: number): numbe
 }
 
 /** Knobs for the normal and hard bots, tuned with `npm run sim`. */
-export const BOT_TUNING = { reserveScale: 0.5, reserveFloor: 1_500, landKeep: 0.7, buildKeep: 0.6, setKeep: 0.6, costWeight: 0.35, takeoverValue: 0.7, takeoverKeep: 0.9 };
+export const BOT_TUNING = { reserveScale: 0.5, reserveFloor: 1_500, landKeep: 0.7, buildKeep: 0.6, setKeep: 0.6, costWeight: 0.35, takeoverValue: 0.7, takeoverKeep: 0.9, catAimMargin: 3_000 };
 
 /** Cash to hold back: enough for the likely rent ahead, never less than a bail and a bit. */
 function reserveFor(state: GameState, me: Player, from = me.position): number {
@@ -142,7 +142,8 @@ function pickBuild(state: GameState, me: Player, index: number, options: BuildOp
   return best;
 }
 
-function bestAimFor(state: GameState, me: Player): Parity | undefined {
+/** The parity worth aiming for, or none when the two differ by less than `margin` dollars of expected value. */
+function bestAimFor(state: GameState, me: Player, margin = 150): Parity | undefined {
   const ev = (parity: Parity) => {
     let sum = 0;
     let weight = 0;
@@ -155,7 +156,7 @@ function bestAimFor(state: GameState, me: Player): Parity | undefined {
   };
   const odd = ev('odd');
   const even = ev('even');
-  if (Math.abs(odd - even) < 150) return undefined;
+  if (Math.abs(odd - even) < margin) return undefined;
   return odd > even ? 'odd' : 'even';
 }
 
@@ -191,6 +192,8 @@ function easyAction(state: GameState): Action {
     case 'FESTIVAL':
       return { type: 'PICK_TILE', playerId, tile: p.tiles[Math.floor(whim * p.tiles.length)] };
     case 'FREE_UPGRADE':
+    case 'DEAL':
+    case 'TYPHOON':
       return { type: 'PICK_TILE', playerId, tile: p.tiles[Math.floor(whim * p.tiles.length)] };
   }
 }
@@ -211,7 +214,8 @@ export function botAction(state: GameState, level: BotLevel = 'normal'): Action 
 
   switch (p.type) {
     case 'ROLL': {
-      const aim = level === 'hard' ? bestAimFor(state, me) : undefined;
+      // Hard aims whenever it helps; a Normal Cat uses its Sharp Eye only when one parity is clearly better.
+      const aim = level === 'hard' ? bestAimFor(state, me) : hasSkill(state, me, 'SHARP_EYE') ? bestAimFor(state, me, BOT_TUNING.catAimMargin) : undefined;
       return aim ? { type: 'ROLL', playerId, aim } : { type: 'ROLL', playerId };
     }
     case 'STRANDED': {
@@ -274,6 +278,20 @@ export function botAction(state: GameState, level: BotLevel = 'normal'): Action 
         return rentAt(state, me.id, i, next) - rentAt(state, me.id, i, prop.level);
       };
       const tile = [...p.tiles].sort((a, b) => gain(b) - gain(a))[0];
+      return { type: 'PICK_TILE', playerId, tile };
+    }
+    case 'DEAL': {
+      // A deal pays only what the owner invested, so take the tile that means most to us and still leaves a reserve.
+      const reserve = reserveFor(state, me) * 0.8;
+      const scored = p.tiles
+        .filter((i) => me.cash - investedValue(state, i) >= reserve || ownershipWin(withOwner(state, i, me.id), me.id))
+        .map((i) => ({ i, score: strategicValue(state, me.id, i) + rentFor(state, i) * 3 }))
+        .sort((a, b) => b.score - a.score);
+      return scored.length ? { type: 'PICK_TILE', playerId, tile: scored[0].i } : pass;
+    }
+    case 'TYPHOON': {
+      // Knock down the rival rent that would hurt most.
+      const tile = [...p.tiles].sort((a, b) => rentFor(state, b) - rentFor(state, a))[0];
       return { type: 'PICK_TILE', playerId, tile };
     }
   }

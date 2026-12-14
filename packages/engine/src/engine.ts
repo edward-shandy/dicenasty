@@ -1,9 +1,12 @@
-import { BOARD, CORNER, TILE_COUNT, isCountry, isProperty, propertyTile, tileAt } from './data/board.js';
+import { BOARD, CORNER, GROUPS, TILE_COUNT, isCountry, isProperty, propertyTile, tileAt } from './data/board.js';
 import { ECONOMY } from './data/economy.js';
 import { FORTUNE_AMOUNTS, FORTUNE_DECK, type FortuneCardId } from './data/fortune.js';
+import { SKILLS, WORLD, WORLD_DECK, type WorldEventId } from './data/world.js';
 import { nextRandom } from './rng.js';
 import {
+  buildRate,
   buyOptions,
+  hasSkill,
   investedValue,
   levelCost,
   netWorth,
@@ -16,9 +19,11 @@ import {
   takeoverCost,
   upgradeCost,
   upgradeOptions,
+  worldEvent,
 } from './rules.js';
 import type {
   Action,
+  CountryTile,
   GameConfig,
   GameEvent,
   GameState,
@@ -54,7 +59,7 @@ export function createGame({ seed, players, config }: NewGameOptions): GameState
   if (new Set(players.map((p) => p.id)).size !== players.length) throw new RuleError('Player ids must be unique');
   if (new Set(players.map((p) => p.token)).size !== players.length) throw new RuleError('Tokens must be unique');
 
-  const fullConfig: GameConfig = { maxRounds: ECONOMY.maxRounds, startingCash: ECONOMY.startingCash, ...config };
+  const fullConfig: GameConfig = { maxRounds: ECONOMY.maxRounds, startingCash: ECONOMY.startingCash, skills: true, events: true, ...config };
   const s: GameState = {
     seed: seed >>> 0,
     rng: seed >>> 0,
@@ -66,6 +71,7 @@ export function createGame({ seed, players, config }: NewGameOptions): GameState
       strandedTurns: 0,
       jetPending: false,
       shields: 0,
+      insurance: 0,
       laps: 0,
       bankrupt: false,
     })),
@@ -73,6 +79,7 @@ export function createGame({ seed, players, config }: NewGameOptions): GameState
     round: 1,
     properties: {},
     fortune: { deck: [], next: 0 },
+    world: { deck: [], next: 0, active: null },
     turn: { doubles: 0, extraRoll: false },
     pending: null,
     winner: null,
@@ -109,6 +116,8 @@ export function legalActions(state: GameState): Action[] {
       return [{ type: 'TAKEOVER', playerId }, pass];
     case 'FESTIVAL':
     case 'FREE_UPGRADE':
+    case 'DEAL':
+    case 'TYPHOON':
       return [...p.tiles.map((tile): Action => ({ type: 'PICK_TILE', playerId, tile })), pass];
   }
 }
@@ -144,7 +153,7 @@ export function step(state: GameState, action: Action): GameState {
       handleRoll(s, player, action.aim);
       return s;
     case 'PAY_BAIL':
-      player.cash -= ECONOMY.bail;
+      player.cash -= bailFor(s, player);
       player.strandedTurns = 0;
       emit(s, { type: 'ESCAPED', playerId: player.id, how: 'bail' });
       s.pending = { type: 'ROLL', playerId: player.id };
@@ -152,7 +161,7 @@ export function step(state: GameState, action: Action): GameState {
     case 'BUY': {
       if (pending.type !== 'BUY') break;
       const tile = propertyTile(pending.tile);
-      const cost = levelCost(tile, action.level);
+      const cost = levelCost(tile, action.level, buildRate(s));
       player.cash -= cost;
       s.properties[tile.index] = { owner: player.id, level: action.level, festival: 0 };
       emit(s, { type: 'BOUGHT', playerId: player.id, tile: tile.index, level: action.level, cost });
@@ -162,7 +171,7 @@ export function step(state: GameState, action: Action): GameState {
     case 'BUILD': {
       if (pending.type !== 'UPGRADE') break;
       const prop = s.properties[pending.tile];
-      const cost = upgradeCost(propertyTile(pending.tile), prop.level, action.level);
+      const cost = upgradeCost(propertyTile(pending.tile), prop.level, action.level, buildRate(s));
       player.cash -= cost;
       emit(s, { type: 'BUILT', playerId: player.id, tile: pending.tile, from: prop.level, to: action.level, cost });
       prop.level = action.level;
@@ -203,6 +212,14 @@ export function step(state: GameState, action: Action): GameState {
         emit(s, { type: 'BUILT', playerId: player.id, tile: action.tile, from: prop.level, to, cost: 0 });
         prop.level = to;
         finishLanding(s);
+      } else if (pending.type === 'DEAL') {
+        tradeDeal(s, player, action.tile);
+      } else if (pending.type === 'TYPHOON') {
+        const prop = s.properties[action.tile];
+        const to = (prop.level - 1) as typeof prop.level;
+        emit(s, { type: 'DEMOLISHED', playerId: player.id, ownerId: prop.owner, tile: action.tile, from: prop.level, to });
+        prop.level = to;
+        finishLanding(s);
       }
       return s;
     case 'PASS':
@@ -224,8 +241,8 @@ function beginTurn(s: GameState): void {
       type: 'STRANDED',
       playerId: player.id,
       turnsLeft: player.strandedTurns,
-      bail: ECONOMY.bail,
-      canPayBail: player.cash >= ECONOMY.bail,
+      bail: bailFor(s, player),
+      canPayBail: player.cash >= bailFor(s, player),
     };
   } else {
     s.pending = { type: 'ROLL', playerId: player.id };
@@ -255,14 +272,34 @@ function advanceTurn(s: GameState): void {
   if (wrapped) {
     s.round += 1;
     if (s.round > s.config.maxRounds) return finishByNetWorth(s);
+    updateWorld(s);
   }
   s.current = next;
   beginTurn(s);
 }
 
+/** At the start of a round: ends a world event that ran its course and draws the next one when due. */
+function updateWorld(s: GameState): void {
+  if (!s.config.events) return;
+  const active = s.world.active;
+  if (active && s.round > active.until) {
+    s.world.active = null;
+    emit(s, { type: 'WORLD_EVENT_ENDED', event: active.id });
+  }
+  if (s.round < WORLD.firstRound || (s.round - WORLD.firstRound) % WORLD.every !== 0) return;
+  if (s.world.next >= s.world.deck.length) s.world = { ...s.world, deck: shuffle(s, WORLD_DECK), next: 0 };
+  const id: WorldEventId = s.world.deck[s.world.next++];
+  const event = { id, until: Math.min(s.round + WORLD.length - 1, s.config.maxRounds) } as NonNullable<GameState['world']['active']>;
+  if (id === 'TOURIST_SEASON') event.group = (1 + Math.floor(random(s) * Object.keys(GROUPS).length)) as typeof event.group;
+  s.world.active = event;
+  emit(s, { type: 'WORLD_EVENT', event });
+}
+
+const bailFor = (s: GameState, player: Player): number => (hasSkill(s, player, 'ICEBREAKER') ? SKILLS.icebreakerBail : ECONOMY.bail);
+
 function handleRoll(s: GameState, player: Player, aim?: Parity): void {
   const pending = s.pending!;
-  const roll = rollDice(s, aim);
+  const roll = rollDice(s, aim, hasSkill(s, player, 'SHARP_EYE') ? SKILLS.sharpEyeReroll : ECONOMY.gaugeRerollChance);
   emit(s, { type: 'ROLLED', playerId: player.id, roll });
 
   if (pending.type === 'STRANDED') {
@@ -314,6 +351,10 @@ function resolveLanding(s: GameState): void {
       return;
     }
     case 'tax': {
+      if (hasSkill(s, player, 'ICEBREAKER')) {
+        emit(s, { type: 'SKILL', playerId: player.id, skill: 'ICEBREAKER', amount: round10(propertyValue(s, player.id) * ECONOMY.taxRate) });
+        return finishLanding(s);
+      }
       const amount = round10(propertyValue(s, player.id) * ECONOMY.taxRate);
       if (amount > 0) {
         const paid = charge(s, player, amount, null);
@@ -329,7 +370,7 @@ function resolveLanding(s: GameState): void {
 function landOnProperty(s: GameState, player: Player, tile: PropertyTile): void {
   const prop = s.properties[tile.index];
   if (!prop) {
-    const options = buyOptions(tile, player);
+    const options = buyOptions(tile, player, buildRate(s));
     if (options.length === 0) return finishLanding(s);
     s.pending = { type: 'BUY', playerId: player.id, tile: tile.index, options };
     return;
@@ -337,9 +378,20 @@ function landOnProperty(s: GameState, player: Player, tile: PropertyTile): void 
   if (prop.owner === player.id) return offerUpgrade(s, player, tile.index);
 
   const owner = playerById(s, prop.owner);
-  const paid = charge(s, player, rentFor(s, tile.index), owner);
-  emit(s, { type: 'RENT_PAID', playerId: player.id, ownerId: owner.id, tile: tile.index, amount: paid });
-  if (player.bankrupt) return finishLanding(s);
+  let rent = rentFor(s, tile.index);
+  if (player.insurance > 0) {
+    player.insurance -= 1;
+    emit(s, { type: 'RENT_WAIVED', playerId: player.id, ownerId: owner.id, tile: tile.index, amount: rent });
+  } else {
+    if (hasSkill(s, player, 'THICK_SHELL')) {
+      const saved = rent - round10(rent * SKILLS.thickShellRent);
+      rent -= saved;
+      if (saved > 0) emit(s, { type: 'SKILL', playerId: player.id, skill: 'THICK_SHELL', amount: saved });
+    }
+    const paid = charge(s, player, rent, owner);
+    emit(s, { type: 'RENT_PAID', playerId: player.id, ownerId: owner.id, tile: tile.index, amount: paid });
+    if (player.bankrupt) return finishLanding(s);
+  }
 
   if (isCountry(tile) && prop.level < ECONOMY.landmarkLevel) {
     const cost = takeoverCost(s, tile.index);
@@ -389,7 +441,77 @@ function drawFortune(s: GameState, player: Player): void {
       s.pending = { type: 'FREE_UPGRADE', playerId: player.id, tiles };
       return;
     }
+    case 'TRADE_DEAL': {
+      const tiles = dealTiles(s, player);
+      if (tiles.length === 0) return finishLanding(s);
+      s.pending = { type: 'DEAL', playerId: player.id, tiles };
+      return;
+    }
+    case 'TYPHOON': {
+      const tiles = ownedTilesOfRivals(s, player).filter((i) => {
+        const prop = s.properties[i];
+        return isCountry(propertyTile(i)) && prop.level > 0 && prop.level < ECONOMY.landmarkLevel;
+      });
+      if (tiles.length === 0) return finishLanding(s);
+      s.pending = { type: 'TYPHOON', playerId: player.id, tiles };
+      return;
+    }
+    case 'BIRTHDAY':
+      for (const other of s.players) {
+        if (other === player || other.bankrupt) continue;
+        const paid = charge(s, other, FORTUNE_AMOUNTS.BIRTHDAY, player);
+        emit(s, { type: 'GIFT', playerId: player.id, fromId: other.id, amount: paid });
+        if (s.winner) return;
+      }
+      return finishLanding(s);
+    case 'TAILWIND':
+      moveBy(s, player, FORTUNE_AMOUNTS.TAILWIND);
+      return resolveLanding(s);
+    case 'HOMEWARD':
+      moveTo(s, player, CORNER.START, 'card', true);
+      return resolveLanding(s);
+    case 'INSURANCE':
+      player.insurance += 1;
+      emit(s, { type: 'INSURANCE_GAINED', playerId: player.id, insurance: player.insurance });
+      return finishLanding(s);
+    case 'STREET_FESTIVAL': {
+      const tiles = ownedCountries(s, player.id).filter((i) => s.properties[i].festival < ECONOMY.festivalMaxStacks);
+      if (tiles.length === 0) return finishLanding(s);
+      s.pending = { type: 'FESTIVAL', playerId: player.id, tiles };
+      return;
+    }
   }
+}
+
+const ownedTilesOfRivals = (s: GameState, player: Player): number[] =>
+  Object.keys(s.properties)
+    .map(Number)
+    .filter((i) => s.properties[i].owner !== player.id)
+    .sort((a, b) => a - b);
+
+/** Rival countries (below Landmark) in a colour group the player already has a foot in, that they can afford. */
+function dealTiles(s: GameState, player: Player): number[] {
+  const myGroups = new Set(ownedCountries(s, player.id).map((i) => (propertyTile(i) as CountryTile).group));
+  return ownedTilesOfRivals(s, player).filter((i) => {
+    const tile = propertyTile(i);
+    return isCountry(tile) && myGroups.has(tile.group) && s.properties[i].level < ECONOMY.landmarkLevel && investedValue(s, i) <= player.cash;
+  });
+}
+
+function tradeDeal(s: GameState, player: Player, index: number): void {
+  const prop = s.properties[index];
+  const owner = playerById(s, prop.owner);
+  if (owner.shields > 0) {
+    owner.shields -= 1;
+    emit(s, { type: 'TAKEOVER_BLOCKED', playerId: player.id, ownerId: owner.id, tile: index });
+    return finishLanding(s);
+  }
+  const cost = investedValue(s, index);
+  player.cash -= cost;
+  owner.cash += cost;
+  prop.owner = player.id;
+  emit(s, { type: 'DEAL', playerId: player.id, fromId: owner.id, tile: index, cost });
+  if (!checkOwnershipWin(s, player)) finishLanding(s);
 }
 
 // ---------------------------------------------------------------- movement & money
@@ -412,15 +534,20 @@ function moveTo(s: GameState, player: Player, to: number, via: MoveVia, passedSt
 function completeLap(s: GameState, player: Player): void {
   player.laps += 1;
   paySalary(s, player);
+  if (hasSkill(s, player, 'HOMECOMING')) {
+    player.cash += SKILLS.homecomingBonus;
+    emit(s, { type: 'SKILL', playerId: player.id, skill: 'HOMECOMING', amount: SKILLS.homecomingBonus });
+  }
 }
 
 function paySalary(s: GameState, player: Player): void {
-  player.cash += ECONOMY.salary;
-  emit(s, { type: 'SALARY', playerId: player.id, amount: ECONOMY.salary });
+  const amount = ECONOMY.salary * (worldEvent(s, 'GOLD_RUSH') ? WORLD.goldRushSalary : 1);
+  player.cash += amount;
+  emit(s, { type: 'SALARY', playerId: player.id, amount });
 }
 
 function strand(s: GameState, player: Player): void {
-  player.strandedTurns = 3;
+  player.strandedTurns = hasSkill(s, player, 'ICEBREAKER') ? SKILLS.icebreakerTurns : 3;
   s.turn.extraRoll = false;
   emit(s, { type: 'STRANDED', playerId: player.id, turns: player.strandedTurns });
 }
@@ -507,11 +634,11 @@ function random(s: GameState): number {
 
 const rollDie = (s: GameState): number => 1 + Math.floor(random(s) * 6);
 
-/** Rolls two dice; an aimed roll that misses its parity may re-roll once. */
-function rollDice(s: GameState, aim?: Parity): Roll {
+/** Rolls two dice; an aimed roll that misses its parity re-rolls once with chance `reroll`. */
+function rollDice(s: GameState, aim: Parity | undefined, reroll: number): Roll {
   let dice: [number, number] = [rollDie(s), rollDie(s)];
   const matches = (d: [number, number]) => ((d[0] + d[1]) % 2 === 0 ? 'even' : 'odd') === aim;
-  if (aim && !matches(dice) && random(s) < ECONOMY.gaugeRerollChance) dice = [rollDie(s), rollDie(s)];
+  if (aim && !matches(dice) && random(s) < reroll) dice = [rollDie(s), rollDie(s)];
   const roll: Roll = { dice, total: dice[0] + dice[1], doubles: dice[0] === dice[1] };
   if (aim) roll.aim = aim;
   return roll;
