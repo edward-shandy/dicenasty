@@ -10,6 +10,7 @@ import { el, sleep } from './view/dom';
 import type { BoardRenderer } from './view/renderer';
 import { PlayersView, type Seat } from './view/hud';
 import { Popups } from './view/popup';
+import { tips, type TipId } from './view/tips';
 import type { StateMessage } from './net/online';
 
 /** How an online game talks to its room; the server runs the engine, so moves are sent rather than applied. */
@@ -24,6 +25,20 @@ export interface OnlineLink {
 
 const LOG_LINES = 6;
 const BOT_THINK_MS = 650;
+
+/** The one-time tip for each decision a human makes. */
+const TIP_FOR: Partial<Record<NonNullable<GameState['pending']>['type'], TipId>> = {
+  ROLL: 'roll',
+  BUY: 'buy',
+  UPGRADE: 'upgrade',
+  TAKEOVER: 'takeover',
+  STRANDED: 'stranded',
+  JET: 'jet',
+  FESTIVAL: 'festival',
+  FREE_UPGRADE: 'freeUpgrade',
+  DEAL: 'deal',
+  TYPHOON: 'typhoon',
+};
 
 /** One hotseat game: owns the engine state, plays event animations and asks the right seat for input. */
 export class Game {
@@ -93,8 +108,14 @@ export class Game {
     return this.board;
   }
 
+  /** A player someone at this screen controls: any human seat locally, only your own seat online. */
+  private isLocalHuman(id: PlayerId): boolean {
+    return this.online ? id === this.online.you : !this.seat(id).bot;
+  }
+
   /** Stops the render loop and observers; call before replacing this game. */
   dispose(): void {
+    tips.hide();
     clearInterval(this.timerLoop);
     this.popups.close();
     this.popups.closeDetail();
@@ -105,7 +126,8 @@ export class Game {
   /** Tells the 3D camera which part of the screen the HUD leaves free. */
   private updateInsets(): void {
     if (!this.board.setInsets) return;
-    const wide = innerWidth > 900;
+    // Only a phone held upright stacks the cards above the board; wide and sideways screens keep them in the corners.
+    const wide = !matchMedia('(max-width: 900px) and (orientation: portrait)').matches;
     const players = this.players.el.getBoundingClientRect();
     const top = this.top.getBoundingClientRect();
     // Wide screens keep the cards in the corners, which the diagonal board leaves empty.
@@ -124,11 +146,23 @@ export class Game {
     const dock = () => {
       // Below the board when there is room, never wider than the gap between the screen edge and the side rail.
       const half = boardHalf ?? lagoonHalf;
-      const boardBottom = Math.max(...[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, z]) => at(x * half, z * half).y));
-      const room = this.board.zoomed ? Infinity : (innerHeight - boardBottom - 18) / this.bottom.offsetHeight;
-      const scale = Math.max(0.55, Math.min(1, (innerWidth - 150) / 220, room));
+      const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, z]) => at(x * half, z * half));
+      const boardBottom = Math.max(...corners.map((p) => p.y));
+      const boardLeft = Math.min(...corners.map((p) => p.x));
+      const w = this.bottom.offsetWidth || 1;
+      const h = this.bottom.offsetHeight || 1;
+      const below = Math.min(1, (innerWidth - 150) / 220, this.board.zoomed ? Infinity : (innerHeight - boardBottom - 18) / h);
+      // A phone on its side has no room below the diamond, but plenty beside its left corner.
+      const beside = this.board.zoomed ? 0 : Math.min(1, (boardLeft - 16) / w, (innerHeight - 120) / h);
+      if (beside > Math.max(below, 0.55)) {
+        this.bottom.style.left = `${boardLeft / 2 + 4}px`;
+        this.bottom.style.top = `${innerHeight / 2}px`;
+        this.bottom.style.scale = String(beside);
+        return;
+      }
+      const scale = Math.max(0.55, below);
       this.bottom.style.left = '50%';
-      this.bottom.style.top = `${innerHeight - (this.bottom.offsetHeight * scale) / 2 - 18}px`;
+      this.bottom.style.top = `${innerHeight - (h * scale) / 2 - 18}px`;
       this.bottom.style.scale = String(scale);
     };
     if (this.board.zoomed) return dock();
@@ -215,6 +249,9 @@ export class Game {
       return;
     }
 
+    const tip = TIP_FOR[p.type];
+    // Popups are built synchronously below, so the tip lands inside the one it explains.
+    if (tip) queueMicrotask(() => tips.show(tip));
     switch (p.type) {
       case 'ROLL':
         sound.play('turn');
@@ -285,6 +322,7 @@ export class Game {
   /** Applies an action, animates what happened, then moves on to the next decision. */
   async act(action: Action): Promise<void> {
     if (this.busy || this.waiting) return;
+    tips.hide();
     if (this.online) {
       this.waiting = true;
       this.popups.close();
@@ -415,6 +453,7 @@ export class Game {
         if (e.cost) this.board.coins(e.playerId, 'bank');
         return sleep(450);
       case 'RENT_PAID':
+        if (this.isLocalHuman(e.playerId)) tips.show('rent');
         sound.play('rent');
         this.board.flash(e.tile);
         this.board.coins(e.playerId, e.ownerId);
@@ -466,9 +505,12 @@ export class Game {
         }
         this.toast(`${SKILL_ICON[e.skill]} ${SKILL_TEXT[e.skill].title} ${e.skill === 'HOMECOMING' ? 'paid' : 'saved'} ${name(e.playerId)} ${money(e.amount)}`);
         return sleep(400);
-      case 'WORLD_EVENT':
+      case 'WORLD_EVENT': {
         sound.play('turn');
-        return this.popups.worldEvent(e.event, next.round);
+        const shown = this.popups.worldEvent(e.event, next.round);
+        if (this.seats.some((seat) => this.isLocalHuman(seat.id))) tips.show('world');
+        return shown;
+      }
       case 'WORLD_EVENT_ENDED':
         this.toast(`${WORLD_TEXT[e.event].title} is over`);
         return sleep(400);
@@ -477,10 +519,13 @@ export class Game {
         this.board.confetti(e.tile);
         this.toast(`🎉 Grand Festival! Rent ×${e.multiplier}`);
         return sleep(600);
-      case 'FORTUNE':
+      case 'FORTUNE': {
         sound.play('fortune');
         // Online games can't wait on one player's click, so the card always closes on its own there.
-        return this.popups.fortune(e.card, name(e.playerId), !!this.online || this.seat(e.playerId).bot);
+        const card = this.popups.fortune(e.card, name(e.playerId), !!this.online || this.seat(e.playerId).bot);
+        if (this.isLocalHuman(e.playerId)) tips.show('fortune');
+        return card;
+      }
       case 'TAX_PAID':
         sound.play('rent');
         this.players.floatCash(e.playerId, -e.amount);

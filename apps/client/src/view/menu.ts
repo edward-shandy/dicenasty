@@ -1,6 +1,8 @@
 import { sound } from '../audio/sound';
 import { el } from './dom';
+import { fullscreenOffered, isFullscreen, onFullscreenChange, toggleFullscreen } from './fullscreen';
 import { showHelp } from './help';
+import { tips } from './tips';
 import type { BoardRenderer } from './renderer';
 
 const svg = (body: string): string => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
@@ -12,6 +14,7 @@ const ICON = {
   minus: svg('<path d="M5 12h14" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>'),
   music: svg('<path d="M9 18V6l11-2v12" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="2.5" fill="currentColor"/><circle cx="17.5" cy="16" r="2.5" fill="currentColor"/>'),
   bell: svg('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z" fill="currentColor"/><path d="M10 20a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="2"/>'),
+  bulb: svg('<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>'),
   zoom: svg('<circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="m15 15 5 5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>'),
   expand: svg('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'),
   help: svg('<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5V14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="17.2" r="1.2" fill="currentColor"/>'),
@@ -73,15 +76,14 @@ export class Menu {
     const fullscreen = el('button', { class: 'menu__item', type: 'button' });
     const syncFullscreen = () => {
       fullscreen.innerHTML = '';
-      fullscreen.append(this.icon(ICON.expand), document.fullscreenElement ? 'Exit full screen' : 'Full screen');
+      fullscreen.append(this.icon(ICON.expand), isFullscreen() ? 'Exit full screen' : 'Full screen');
     };
-    fullscreen.hidden = !document.documentElement.requestFullscreen;
+    fullscreen.hidden = !fullscreenOffered();
     fullscreen.addEventListener('click', () => {
-      if (document.fullscreenElement) void document.exitFullscreen();
-      else void document.documentElement.requestFullscreen().catch(() => {});
       this.setOpen(false);
+      void toggleFullscreen();
     });
-    document.addEventListener('fullscreenchange', syncFullscreen);
+    onFullscreenChange(syncFullscreen);
     syncFullscreen();
 
     const help = el('button', { class: 'menu__item', type: 'button' }, this.icon(ICON.help), 'How to play');
@@ -109,6 +111,7 @@ export class Menu {
         el('h2', { class: 'menu__title' }, 'Menu'),
         this.switchRow(ICON.music, 'Music', () => sound.musicOn, () => sound.toggleMusic()),
         this.switchRow(ICON.bell, 'Sound effects', () => sound.sfxOn, () => sound.toggleSfx()),
+        this.switchRow(ICON.bulb, 'Tips', () => tips.on, () => tips.setOn(!tips.on)),
         this.zoomRow,
         el('div', { class: 'menu__actions' }, fullscreen, help, this.leave),
       ),
@@ -125,6 +128,7 @@ export class Menu {
       if (e.key === '-') this.zoomBy(0.8);
     });
     sound.onChange(() => this.sync());
+    tips.onChange(() => this.sync());
     document.body.append(this.rail, this.card);
     this.setContext({});
   }

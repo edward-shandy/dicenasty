@@ -4,6 +4,7 @@ import type { ClientMessage, Out, RoomData } from '@dicenasty/room';
 
 interface Env {
   ROOM: DurableObjectNamespace<Room>;
+  ASSETS: Fetcher;
 }
 
 interface Attachment {
@@ -120,6 +121,22 @@ export class Room extends DurableObject<Env> {
   }
 }
 
+/**
+ * Chat apps only read absolute image URLs, so the page's link-preview tags get this host's origin, and an
+ * invite link (`?room=CODE`) names the room.
+ */
+function withLinkPreview(page: Response, url: URL): Response {
+  if (!page.headers.get('content-type')?.includes('text/html')) return page;
+  const code = url.searchParams.get('room')?.toUpperCase() ?? '';
+  const invite = CODE_PATTERN.test(code);
+  const set = (value: string) => ({ element: (e: Element) => void e.setAttribute('content', value) });
+  return new HTMLRewriter()
+    .on('meta[property="og:image"]', set(`${url.origin}/og.jpg`))
+    .on('meta[property="og:title"]', set(invite ? `Join my Dicenasty game · room ${code}` : 'Dicenasty'))
+    .on('head', { element: (e) => void e.append(`<meta property="og:url" content="${url.origin}${invite ? `/?room=${code}` : '/'}" />`, { html: true }) })
+    .transform(page);
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -137,6 +154,7 @@ export default {
       if (!CODE_PATTERN.test(code)) return new Response('Bad room code', { status: 400 });
       return roomStub(env, code).fetch(request);
     }
+    if (url.pathname === '/') return withLinkPreview(await env.ASSETS.fetch(request), url);
     return new Response('Not found', { status: 404 });
   },
 } satisfies ExportedHandler<Env>;

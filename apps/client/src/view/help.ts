@@ -28,7 +28,7 @@ export function showHelp(): void {
         { class: 'help__steps' },
         ...STEPS.map(([icon, title, text]) => el('li', {}, el('span', { class: 'help__icon', 'aria-hidden': 'true' }, icon), el('div', {}, el('b', {}, title), el('p', {}, text)))),
       ),
-      el('p', { class: 'help__tip' }, `Tip: hold ROLL and let go over ODD or EVEN to nudge the dice. Passing START pays ${money(ECONOMY.salary)}.`),
+      el('p', { class: 'help__tip' }, `Tip: hold ROLL (or Space) and let go over ODD or EVEN to nudge the dice. Passing START pays ${money(ECONOMY.salary)}. Tips for first-timers can be switched back on in the menu.`),
       el('div', { class: 'postcard__actions' }, close),
     ),
   );

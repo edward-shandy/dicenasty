@@ -31,13 +31,20 @@ export class Lobby {
       if (e.key === 'Enter') this.nameInput.blur();
     });
 
-    const copy = el('button', { class: 'btn btn--small btn--ghost', type: 'button' }, 'Copy invite link');
+    // Phones open the share sheet (WhatsApp, LINE…); elsewhere the link goes to the clipboard.
+    const canShare = typeof navigator.share === 'function' && matchMedia('(pointer: coarse)').matches;
+    const label = canShare ? 'Invite friends' : 'Copy invite link';
+    const copy = el('button', { class: 'btn btn--small btn--ghost', type: 'button' }, label);
     copy.addEventListener('click', async () => {
       const url = new URL(location.href);
       url.search = `?room=${code}`;
+      if (canShare) {
+        await navigator.share({ title: 'Dicenasty', text: `Join my Dicenasty game! Room ${code}`, url: url.toString() }).catch(() => {});
+        return;
+      }
       await navigator.clipboard?.writeText(url.toString()).catch(() => {});
       copy.textContent = 'Link copied!';
-      setTimeout(() => (copy.textContent = 'Copy invite link'), 1_600);
+      setTimeout(() => (copy.textContent = label), 1_600);
     });
     const leave = el('button', { class: 'btn btn--small btn--ghost', type: 'button' }, 'Leave room');
     leave.addEventListener('click', () => actions.leave());

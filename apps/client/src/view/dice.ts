@@ -175,6 +175,15 @@ export class RollControl {
         this.release();
       }
     });
+    // Space rolls from anywhere on the board too, with the same hold-to-aim, as long as no popup is open.
+    addEventListener('keydown', (e) => {
+      if (e.key !== ' ' || e.repeat || !this.enabled || !this.button.isConnected || document.querySelector('.modal')) return;
+      const target = e.target as HTMLElement;
+      if (target !== document.body && !target.closest('.stage3d, .board')) return;
+      e.preventDefault();
+      this.focus();
+      this.press();
+    });
     this.setEnabled(false);
   }
 

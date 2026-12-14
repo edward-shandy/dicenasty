@@ -212,7 +212,10 @@ Plain TypeScript and DOM, built with Vite, with no framework. The board is a Thr
 | `src/view/board.ts` | 2D fallback: 9×9 board grid, tile rendering, token walk/fly animations |
 | `src/view/popup.ts` | Postcard popups: Buy, Upgrade, Takeover, Stranded, Fortune, Game over, and a tile Detail card (any tile, clicked outside a picking step: landmark, rent/cost table, owner, or what a special tile does) |
 | `src/view/home.ts` | Title screen: three belts of landmark postcards drift behind the logo, the four tokens sail on CSS waves; Play, Play online, How to play |
-| `src/view/menu.ts` / `help.ts` | Edge controls (menu, mute, zoom +/−) mounted on `body` so they survive screen changes, the menu card (music, sound effects, zoom slider, full screen, how to play, leave) and the rules card |
+| `src/view/menu.ts` / `help.ts` | Edge controls (menu, mute, zoom +/−) mounted on `body` so they survive screen changes, the menu card (music, sound effects, tips, zoom slider, full screen, how to play, leave) and the rules card |
+| `src/view/fullscreen.ts` | Full screen toggle, the iPhone Add to Home Screen card, and the double-tap / pinch page-zoom guard |
+| `src/view/tips.ts` | One-time tips for first games (see *Phones, tips and sharing*) |
+| `scripts/make_icons.mjs` | Draws the app icons and `favicon.ico` in pure Node (`node apps/client/scripts/make_icons.mjs`) |
 | `src/audio/sound.ts` | Web Audio music and effects, no audio files (see Sound below) |
 | `src/view/landmarks.ts` | Hand-drawn SVG travel-poster scenes of each country's and Wonder's best-known sight (Eiffel Tower, Monas, Fuji…), used as the postcard picture; drawn rather than photos so they match the cartoon look and need no image files |
 | `src/view/dice.ts` | Dice and the roll control: a round gold arcade button in a half-moon SVG dial (ODD zone left, EVEN right). Tap to roll; hold and a marker sweeps the dial, letting go while it is on a zone (which lights up) aims the roll. `--u` scales the whole control |
@@ -240,8 +243,21 @@ Notes:
 
 - **Music** is an original loop composed in code (`src/audio/sound.ts`): F–Dm–B♭–C at 104 BPM, a steel-drum melody over eight bars, then an eight-bar breakdown of marimba arpeggios and a soft pad, with calypso bass, off-beat chord stabs and a shaker throughout. Notes are scheduled 120 ms ahead on the audio clock, so busy frames don't make it stutter. **Effects** (dice rattle, hops, coins, buy, rent, takeover, fortune, festival, stranded, bankrupt, your turn, win, button clicks) are synthesised too.
 - Browsers only allow audio after a gesture, so the audio context starts on the first tap or key press. The mute button silences everything; the menu switches music and effects separately. All three are remembered in `localStorage`, and a hidden tab goes quiet.
-- **Edge controls:** top-right on the home, setup and lobby screens. In a game they stand on the right edge (bottom-right on phones, where the board spans the width). Leaving a game from the menu takes two taps.
+- **Edge controls:** top-right on the home, setup and lobby screens. In a game they stand on the right edge (bottom-right on upright phones, where the board spans the width; popups there cover them). Leaving a game from the menu takes two taps.
 - **Zoom** (3D board, 1×–2.6×): the + / − buttons, the menu slider, the mouse wheel, a two-finger pinch, or the + and − keys. Past 1× the camera aims at the current player's token and follows it as it moves. Dragging the board pans, until the next turn starts following again. While zoomed, the roll control docks at the bottom edge, because the lagoon may be off screen. `placeCamera` in `board3d.ts` moves the camera; tile labels are only re-measured when the board is resized, not on every zoom frame.
+
+### Phones, tips and sharing (M6)
+
+Phone handling follows the rules already proven in Chef Intern:
+
+- **Viewport:** `viewport-fit=cover` with `user-scalable=no`, plus `preventPageZoom()` because iPhone Safari ignores that flag (a quick double tap or a pinch outside the board would zoom the page). Buttons use `touch-action: manipulation`, so taps never wait for a double tap.
+- **Safe areas:** corner cards, the edge buttons, the menu, popups and full-screen screens keep clear of the notch, the Dynamic Island and the home bar with `env(safe-area-inset-*)`.
+- **Upright phones** (`max-width: 900px` and portrait) stack the four player cards above the board, and the roll control docks under it. **Phones on their side** (`max-height: 500px`) keep the desktop corner layout with smaller cards; the roll control moves into the open water left of the diamond, because the lagoon is too small to thumb. Popups shrink their picture and buttons so they fit 375 px of height, and scroll if they ever have to.
+- **Full screen:** the menu item uses the Fullscreen API where it exists (Android, iPad, desktop). iPhone Safari only allows it for videos, so there it shows how to add the game to the Home Screen; `public/manifest.webmanifest` and the Apple meta tags then open it like an app.
+- **Quality:** `Board3D.adaptQuality` lowers the pixel ratio by 0.25 steps when a device stays under ~42 fps for two seconds.
+- **Tips:** the first time a player meets a situation (first roll, buy, build, rent, takeover, stranded, Jet Travel, festival, Fortune card, Trade Deal, Typhoon, world event), a short tip appears once: inside the popup it explains, or as a bubble under the prompt. They only show for players at this screen (local humans, or your own seat online), are remembered per browser, and can be turned off ("No more tips" or the menu switch). Turning them back on shows them all again.
+- **Keyboard:** Space rolls (hold to aim) even when focus is on the board; Enter and Space work on every button.
+- **Invites:** on phones the lobby's button opens the share sheet (WhatsApp, LINE…); on desktop it copies the link. Link previews use `public/og.jpg` (1,200 × 630, a capture of the home screen). Chat apps need absolute image URLs, so the Worker sees `/` first (`run_worker_first`) and `withLinkPreview` rewrites the Open Graph tags with the real origin; an invite link's preview reads "Join my Dicenasty game · room CODE".
 
 ### Online (`packages/room`, `apps/server`)
 
@@ -291,4 +307,4 @@ Local games pick the level on the start screen (saved per browser); online rooms
 | **M3 Online** ✅ (local) | Lobby + room code, Durable Object, reconnect, turn/popup timers | 4 players on different devices finish a game (verified with two tabs against `wrangler dev`; different devices need the deploy) |
 | **M4 Bots** ✅ | Heuristic bot at three levels (buy/build/takeover/jet/festival/aim), bulk sims for balancing, seat-fairness fix | Bots fill empty seats, sims show no runaway strategy |
 | **M5 Content** ✅ | Explorer skills, world events, Fortune deck 7 → 14 kinds, per-country illustrations | Games feel varied; sims show no runaway card, event or skill |
-| **M6 Polish** | Sound, tutorial, mobile layout, deploy | Shareable link for friends |
+| **M6 Polish** ✅ (local) | Sound, first-game tips, phone layout (portrait and landscape, safe areas, full screen / Home Screen), share sheet + link previews, app icons, deploy config | Shareable link for friends (verified with two phone-sized tabs against the production build in `wrangler dev`; the live link needs the push) |

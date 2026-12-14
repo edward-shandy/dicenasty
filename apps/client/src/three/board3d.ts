@@ -158,10 +158,13 @@ export class Board3D implements BoardRenderer {
   private suppressClick = false;
   onZoom: (zoom: number) => void = () => {};
   private readonly t0 = performance.now();
+  /** Frame-time watch for `adaptQuality`, same rule as Chef Intern. */
+  private quality = { average: 1 / 60, slowFor: 0, settling: 2, ratio: 1 };
 
   constructor() {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.quality.ratio = Math.min(devicePixelRatio, 2);
+    this.renderer.setPixelRatio(this.quality.ratio);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -799,12 +802,32 @@ export class Board3D implements BoardRenderer {
     return { x: ((p.x + 1) / 2) * this.el.clientWidth, y: ((1 - p.y) / 2) * this.el.clientHeight };
   }
 
+  /** A phone that stays under ~42 fps for two seconds renders at a lower pixel ratio, a quarter step at a time. */
+  private adaptQuality(dt: number): void {
+    const q = this.quality;
+    if (dt > 0.25 || document.hidden) return;
+    if (q.settling > 0) {
+      q.settling -= dt;
+      return;
+    }
+    q.average += (dt - q.average) * 0.05;
+    q.slowFor = q.average > 1 / 42 ? q.slowFor + dt : 0;
+    if (q.slowFor < 2 || q.ratio <= 1) return;
+    q.slowFor = 0;
+    q.average = 1 / 60;
+    q.settling = 1;
+    q.ratio = Math.max(1, q.ratio - 0.25);
+    this.renderer.setPixelRatio(q.ratio);
+    this.resize();
+  }
+
   private frame(): void {
     const now = performance.now();
     const t = (now - this.t0) / 1000;
     this.easeCamera();
     this.water.update(t);
 
+    this.adaptQuality((now - this.lastFrame) / 1000);
     this.fleet.update((now - this.lastFrame) / 1000, t);
     for (const island of this.islands) island.update(t);
     this.lastFrame = now;

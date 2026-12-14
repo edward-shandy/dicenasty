@@ -10,6 +10,7 @@ import { webglAvailable } from './three/webgl';
 import type { BoardRenderer } from './view/renderer';
 import { SPEED, el } from './view/dom';
 import type { Seat } from './view/hud';
+import { preventPageZoom } from './view/fullscreen';
 import { showHelp } from './view/help';
 import { renderHome } from './view/home';
 import { Lobby } from './view/lobby';
@@ -182,5 +183,6 @@ document.addEventListener('click', (e) => {
   if ((e.target as HTMLElement).closest('button')) sound.play('click');
 });
 
+preventPageZoom();
 if (CODE_PATTERN.test(roomParam)) joinRoom(roomParam, savedName());
 else showHome();

@@ -1,0 +1,17 @@
+{
+  "name": "Dicenasty",
+  "short_name": "Dicenasty",
+  "description": "Roll the dice, buy the world, rule the board. 2–4 players online or on one device.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#0b6d8f",
+  "theme_color": "#0b6d8f",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
