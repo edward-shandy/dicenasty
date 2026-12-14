@@ -10,7 +10,8 @@ import type { TileRect } from './layout';
 import { buildIsland, type Island, type IslandSpec } from './island';
 import { TileLabels } from './labels';
 import { GOLD, boat, building, mat, token, wonder } from './models';
-import { LOT, TileFace, dieFaceTexture, loadFlag } from './textures';
+import { LOT, TileFace, dieFaceTextures, loadFlag } from './textures';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Fleet, type Obstacle } from './sailing';
 import { createWater } from './water';
@@ -66,6 +67,29 @@ interface DieAnim {
   axis: THREE.Vector3;
   spins: number;
   base: THREE.Vector3;
+  /** Where the throw starts, on the table plane; the die slides from here to `base`. */
+  from: THREE.Vector3;
+  /** Axis of the small rock it makes as it settles. */
+  wobble: THREE.Vector3;
+}
+
+/** Ground contacts of a throw as fractions of its time: the fall, three shrinking bounces, then the settle. */
+const BOUNCES = [
+  { from: 0, to: 0.34, height: 1.7, fall: true },
+  { from: 0.34, to: 0.58, height: 0.5, fall: false },
+  { from: 0.58, to: 0.73, height: 0.17, fall: false },
+  { from: 0.73, to: 0.81, height: 0.05, fall: false },
+];
+const SETTLE_AT = 0.81;
+
+/** Height above the table `k` (0..1) into a throw. */
+function throwHeight(k: number): number {
+  for (const b of BOUNCES) {
+    if (k > b.to) continue;
+    const u = (k - b.from) / (b.to - b.from);
+    return b.fall ? b.height * (1 - u * u) : 4 * b.height * u * (1 - u);
+  }
+  return 0;
 }
 
 interface Particle {
@@ -348,8 +372,12 @@ export class Board3D implements BoardRenderer {
   }
 
   private buildDice(): void {
-    const geo = new THREE.BoxGeometry(DIE_SIZE, DIE_SIZE, DIE_SIZE);
-    const materials = FACE_VALUES.map((v) => new THREE.MeshStandardMaterial({ map: dieFaceTexture(v), roughness: 0.35 }));
+    const geo = new RoundedBoxGeometry(DIE_SIZE, DIE_SIZE, DIE_SIZE, 4, DIE_SIZE * 0.16);
+    // Lacquered ivory: a clearcoat over a slightly rough base catches the studio light on the rounded edges.
+    const materials = FACE_VALUES.map((v) => {
+      const { map, bump } = dieFaceTextures(v);
+      return new THREE.MeshPhysicalMaterial({ map, bumpMap: bump, bumpScale: 2.2, roughness: 0.4, clearcoat: 1, clearcoatRoughness: 0.12 });
+    });
     for (let i = 0; i < 2; i++) {
       const die = new THREE.Mesh(geo, materials);
       die.castShadow = true;
@@ -502,20 +530,29 @@ export class Board3D implements BoardRenderer {
     this.placeTokens();
   }
 
+  /** Throws both dice from the camera side: they fall, bounce three times as they slide in, tumble and settle. */
   async rollDice(values: [number, number]): Promise<void> {
-    const ms = reducedMotion() ? 80 : 900;
+    const ms = reducedMotion() ? 80 : 1_250;
     values.forEach((v, i) => {
-      const axis = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.3, Math.random() - 0.5).normalize();
+      const base = diceSpot(i);
+      const reach = 1.5 + Math.random() * 0.5;
+      const from = base.clone().add(new THREE.Vector3(reach + (Math.random() - 0.5) * 0.4, 0, reach + (Math.random() - 0.5) * 0.4));
+      const travel = base.clone().sub(from).setY(0).normalize();
+      // Rolling forward means turning about the horizontal axis across the direction of travel, plus some wobble.
+      const roll = new THREE.Vector3().crossVectors(UP, travel).normalize();
+      const axis = roll.add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(0.7)).normalize();
       this.diceAnim[i] = {
-        start: performance.now(),
+        start: performance.now() + i * 60,
         duration: scaled(ms),
         target: this.restingQuaternion(v, (Math.random() - 0.5) * 0.9),
         axis,
-        spins: Math.PI * (5 + Math.random() * 3),
-        base: diceSpot(i),
+        spins: Math.PI * 2 * (2 + Math.floor(Math.random() * 2)) + Math.random() * Math.PI,
+        base,
+        from,
+        wobble: travel.clone().applyAxisAngle(UP, Math.PI / 2),
       };
     });
-    await sleep(ms + 150);
+    await sleep(ms + 200);
   }
 
   /** Orientation with `value` facing up, turned by `yaw` around the vertical. */
@@ -859,11 +896,14 @@ export class Board3D implements BoardRenderer {
       const anim = this.diceAnim[i];
       if (!anim) continue;
       const k = clamp01((now - anim.start) / anim.duration);
-      const e = easeOut(k);
-      const spin = new THREE.Quaternion().setFromAxisAngle(anim.axis, anim.spins * (1 - e));
-      die.quaternion.copy(spin.multiply(anim.target));
-      die.position.copy(anim.base);
-      die.position.y += Math.abs(Math.sin(k * Math.PI * 2.5)) * (1 - k) * 1.3;
+      // Sliding slows with every bounce; spinning dies away by the time it settles.
+      const slide = easeOut(clamp01(k / SETTLE_AT));
+      const spin = new THREE.Quaternion().setFromAxisAngle(anim.axis, anim.spins * (1 - slide));
+      const rest = clamp01((k - SETTLE_AT) / (1 - SETTLE_AT));
+      const rock = new THREE.Quaternion().setFromAxisAngle(anim.wobble, k < SETTLE_AT ? 0 : 0.09 * Math.sin(rest * Math.PI * 3) * (1 - rest));
+      die.quaternion.copy(rock.multiply(spin.multiply(anim.target)));
+      die.position.lerpVectors(anim.from, anim.base, slide);
+      die.position.y = anim.base.y + throwHeight(k);
       if (k >= 1) this.diceAnim[i] = null;
     }
 

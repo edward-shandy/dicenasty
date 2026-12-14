@@ -2429,39 +2429,78 @@ body.has-board .menu {
   stroke-linecap: round;
   opacity: 0.55;
 }
-.dial__band {
+/* Rainbow levels: soft at rest, lit up to the needle while the button is held. */
+.dial__level {
+  stroke: hsl(var(--hue) 92% 58%);
   stroke-width: 21;
-  transition: stroke-width 120ms;
+  opacity: 0.75;
+  transition: opacity 90ms, stroke-width 90ms;
 }
+.roll.is-holding .dial__level {
+  opacity: 0.22;
+}
+.roll.is-holding .dial__level.is-lit {
+  opacity: 1;
+  stroke: hsl(var(--hue) 100% 62%);
+  stroke-width: 23;
+}
+/* ODD (pink) and EVEN (teal): a badge on the rainbow, an underline along the zone and two framing bars. */
 .dial__zone {
-  opacity: 0.85;
-  transition: opacity 120ms, filter 120ms;
+  --zc: #ff3d6e;
+  --zc-dark: #b0103d;
 }
-.dial__zone--odd .dial__band {
-  stroke: #ff5f66;
+.dial__zone--even {
+  --zc: #10bfae;
+  --zc-dark: #07756b;
 }
-.dial__zone--even .dial__band {
-  stroke: #19c2b2;
+.dial__zone .dial__band {
+  stroke: var(--zc);
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+.dial__bar {
+  stroke: #fff;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  paint-order: stroke;
+  filter: drop-shadow(0 0 1.5px var(--ink));
+}
+.dial__badge {
+  transition: scale 120ms var(--ease-out);
+}
+.dial__badge rect {
+  fill: var(--zc);
+  stroke: var(--ink);
+  stroke-width: 2.5;
 }
 .dial__label {
   fill: #fff;
   font-family: var(--font-display);
-  font-size: 15px;
-  letter-spacing: 0.1em;
+  font-size: 14px;
+  letter-spacing: 0.08em;
   dominant-baseline: central;
   paint-order: stroke;
-  stroke: rgb(0 0 0 / 0.25);
-  stroke-width: 2px;
+  stroke: var(--zc-dark);
+  stroke-width: 2.5px;
 }
 .roll.is-holding .dial__zone {
-  opacity: 0.6;
+  opacity: 0.8;
 }
 .roll.is-holding .dial__zone.is-hot {
   opacity: 1;
-  filter: drop-shadow(0 0 6px #fff);
 }
-.dial__zone.is-hot .dial__band {
-  stroke-width: 25;
+.dial__zone.is-hot .dial__badge {
+  scale: 1.18;
+}
+.dial__zone.is-hot .dial__badge rect {
+  fill: #ffd23f;
+}
+.dial__zone.is-hot .dial__label {
+  fill: var(--ink);
+  stroke: #fff6cf;
+}
+.dial__zone.is-hot .dial__bar {
+  stroke: #ffd23f;
 }
 .dial__needle {
   transform-box: view-box;

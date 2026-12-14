@@ -7,7 +7,6 @@ import type { TileRect } from './layout';
 
 const PX = 200;
 const EMOJI_FONT = '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
-const INK = '#1d2b4f';
 const CREAM = '#fff6e2';
 
 /**
@@ -192,20 +191,53 @@ const PIPS: Record<number, [number, number][]> = {
   6: [[0.27, 0.25], [0.73, 0.25], [0.27, 0.5], [0.73, 0.5], [0.27, 0.75], [0.73, 0.75]],
 };
 
-export function dieFaceTexture(value: number): THREE.CanvasTexture {
-  const size = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, size, size);
-  ctx.fillStyle = value === 1 ? '#e5484d' : INK;
-  for (const [x, y] of PIPS[value]) {
-    ctx.beginPath();
-    ctx.arc(x * size, y * size, size * (value === 1 ? 0.13 : 0.095), 0, Math.PI * 2);
-    ctx.fill();
+/** One face of an ivory die with sunken pips: a shaded colour map plus a bump map that carves each pip. */
+export function dieFaceTextures(value: number): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
+  const size = 256;
+  const make = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    return { canvas, ctx: canvas.getContext('2d')! };
+  };
+  const colour = make();
+  const bump = make();
+  const body = colour.ctx.createRadialGradient(size * 0.42, size * 0.4, size * 0.1, size / 2, size / 2, size * 0.72);
+  body.addColorStop(0, '#fffdf8');
+  body.addColorStop(1, '#efe8da');
+  colour.ctx.fillStyle = body;
+  colour.ctx.fillRect(0, 0, size, size);
+  bump.ctx.fillStyle = '#fff';
+  bump.ctx.fillRect(0, 0, size, size);
+  const red = value === 1;
+  const r = size * (red ? 0.125 : 0.085);
+  for (const [px, py] of PIPS[value]) {
+    const x = px * size;
+    const y = py * size;
+    const dish = colour.ctx.createRadialGradient(x + r * 0.25, y + r * 0.3, r * 0.1, x, y, r);
+    dish.addColorStop(0, red ? '#d3141f' : '#141b2e');
+    dish.addColorStop(0.75, red ? '#b00d17' : '#0b1020');
+    dish.addColorStop(1, red ? '#7d0610' : '#05070d');
+    colour.ctx.fillStyle = dish;
+    colour.ctx.beginPath();
+    colour.ctx.arc(x, y, r, 0, Math.PI * 2);
+    colour.ctx.fill();
+    // A thin bright lip where the pip meets the face, as on a drilled and painted die.
+    colour.ctx.strokeStyle = 'rgb(255 255 255 / 0.55)';
+    colour.ctx.lineWidth = size * 0.008;
+    colour.ctx.beginPath();
+    colour.ctx.arc(x, y, r + size * 0.004, Math.PI * 0.15, Math.PI * 0.95);
+    colour.ctx.stroke();
+    const depth = bump.ctx.createRadialGradient(x, y, 0, x, y, r * 1.05);
+    depth.addColorStop(0, '#000');
+    depth.addColorStop(0.7, '#333');
+    depth.addColorStop(1, '#fff');
+    bump.ctx.fillStyle = depth;
+    bump.ctx.beginPath();
+    bump.ctx.arc(x, y, r * 1.05, 0, Math.PI * 2);
+    bump.ctx.fill();
   }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
+  const map = new THREE.CanvasTexture(colour.canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  return { map, bump: new THREE.CanvasTexture(bump.canvas) };
 }

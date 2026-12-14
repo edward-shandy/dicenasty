@@ -73,6 +73,9 @@ const arcPath = (from: number, to: number, r = DIAL.r): string => {
 };
 
 const SWEEP_MS = 1_100;
+/** The track is a rainbow cut into this many levels, red at the far left to violet at the far right. */
+const LEVELS = 12;
+const GAP = 0.006;
 const ODD_ZONE = [0.12, 0.38];
 const EVEN_ZONE = [0.62, 0.88];
 const TAP_MS = 170;
@@ -102,6 +105,7 @@ export class RollControl {
   private readonly needle: SVGGElement;
   private readonly odd: SVGGElement;
   private readonly even: SVGGElement;
+  private readonly levels: SVGPathElement[] = [];
   private pressedAt = 0;
   private frame = 0;
   private enabled = false;
@@ -109,14 +113,23 @@ export class RollControl {
 
   constructor() {
     this.dial = svg('svg', { class: 'dial', viewBox: `0 0 ${DIAL.w} ${DIAL.cy + 4}`, 'aria-hidden': 'true' });
-    const guide = svg('path', { id: `dial-guide-${Math.random().toString(36).slice(2, 8)}`, d: arcPath(0, 1, DIAL.r - 5), fill: 'none' });
+    // Each zone is a coloured underline on the rainbow, framed by two bars, with an upright badge on its middle.
     const zone = (kind: 'odd' | 'even', [from, to]: number[], label: string) => {
-      const text = svg('text', { class: 'dial__label', dy: 0 });
-      const path = svg('textPath', { href: `#${guide.id}`, startOffset: `${((from + to) / 2) * 100}%`, 'text-anchor': 'middle' });
-      path.textContent = label;
-      text.append(path);
       const g = svg('g', { class: `dial__zone dial__zone--${kind}` });
-      g.append(svg('path', { class: 'dial__band', d: arcPath(from, to) }), text);
+      g.append(svg('path', { class: 'dial__band', d: arcPath(from, to, DIAL.r - 12) }));
+      for (const edge of [from, to]) {
+        const [x1, y1] = dialPoint(edge, DIAL.r - 13);
+        const [x2, y2] = dialPoint(edge, DIAL.r + 13);
+        g.append(svg('line', { class: 'dial__bar', x1, y1, x2, y2 }));
+      }
+      const [cx, cy] = dialPoint((from + to) / 2, DIAL.r + 13);
+      const badge = svg('g', { class: 'dial__badge', transform: `translate(${cx.toFixed(2)} ${cy.toFixed(2)})` });
+      const w = label.length * 11 + 16;
+      badge.append(svg('rect', { x: -w / 2, y: -11, width: w, height: 22, rx: 11 }));
+      const text = svg('text', { class: 'dial__label', 'text-anchor': 'middle', y: 1 });
+      text.textContent = label;
+      badge.append(text);
+      g.append(badge);
       return g;
     };
     const ticks = svg('g', { class: 'dial__ticks' });
@@ -125,6 +138,13 @@ export class RollControl {
       const [x2, y2] = dialPoint(i / 16, DIAL.r + (i % 4 === 0 ? 22 : 19));
       ticks.append(svg('line', { x1, y1, x2, y2 }));
     }
+    const rainbow = svg('g', { class: 'dial__levels' });
+    for (let i = 0; i < LEVELS; i++) {
+      const hue = Math.round((i / (LEVELS - 1)) * 285);
+      const level = svg('path', { class: 'dial__level', d: arcPath(i / LEVELS + (i ? GAP : 0), (i + 1) / LEVELS - (i < LEVELS - 1 ? GAP : 0)), style: `--hue:${hue}` });
+      this.levels.push(level);
+      rainbow.append(level);
+    }
     this.odd = zone('odd', ODD_ZONE, 'ODD');
     this.even = zone('even', EVEN_ZONE, 'EVEN');
     this.needle = svg('g', { class: 'dial__needle' });
@@ -132,15 +152,16 @@ export class RollControl {
     const out = DIAL.cy - DIAL.r - 19;
     this.needle.append(svg('path', { d: `M${DIAL.cx - 6} ${out} L${DIAL.cx + 6} ${out} L${DIAL.cx + 2} ${DIAL.cy - DIAL.r + 15} L${DIAL.cx - 2} ${DIAL.cy - DIAL.r + 15} Z` }));
     this.dial.append(
-      guide,
       svg('path', { class: 'dial__rim', d: arcPath(0, 1, DIAL.r + 8) }),
       svg('path', { class: 'dial__bezel', d: arcPath(0, 1, DIAL.r + 8) }),
       svg('path', { class: 'dial__edge', d: arcPath(0, 1) }),
       svg('path', { class: 'dial__track', d: arcPath(0, 1) }),
+      rainbow,
       ticks,
+      // Badges sit above the needle, so the zone it points at is never hidden by it.
+      this.needle,
       this.odd,
       this.even,
-      this.needle,
     );
 
     const icon = el('span', { class: 'roll__icon', 'aria-hidden': 'true' });
@@ -205,7 +226,10 @@ export class RollControl {
     const tick = () => {
       const held = performance.now() - this.pressedAt;
       const aim = aimAt(held);
-      this.needle.style.rotate = `${gaugeAt(held) * 180 - 90}deg`;
+      const x = gaugeAt(held);
+      this.needle.style.rotate = `${x * 180 - 90}deg`;
+      // Levels light up to the needle, like a power meter filling and draining as it sweeps.
+      this.levels.forEach((level, i) => level.classList.toggle('is-lit', i / LEVELS <= x));
       this.odd.classList.toggle('is-hot', aim === 'odd');
       this.even.classList.toggle('is-hot', aim === 'even');
       this.frame = requestAnimationFrame(tick);
@@ -224,6 +248,7 @@ export class RollControl {
     this.pressedAt = 0;
     cancelAnimationFrame(this.frame);
     this.el.classList.remove('is-holding');
+    this.levels.forEach((level) => level.classList.remove('is-lit'));
     this.odd.classList.remove('is-hot');
     this.even.classList.remove('is-hot');
   }

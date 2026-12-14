@@ -132,7 +132,7 @@ Each popup has a turn timer (e.g. 15s, after which Pass is picked automatically)
 - Chibi animal explorer tokens (corgi, cat, penguin, turtle) on gold bases.
 - HUD: player avatars with cash pills on the left, a **YOUR TURN** ribbon, and logo + stats/settings/help icons at the top.
 - Flags come from SVG ([`flag-icons`](https://github.com/lipis/flag-icons), MIT), **not emoji**, because Windows doesn't render flag emoji.
-- Each country and Wonder has its own travel-poster landmark scene (`apps/client/src/view/landmarks.ts`), shown in the Buy and Detail popups.
+- Each country and Wonder has its own travel-poster landmark scene (`apps/client/src/view/art/`), shown in the Buy and Detail popups and on the home-screen postcards. Scenes are layered: a three-stop sky with sun glow, a haze band that fades the distance, the landmark with lit and shaded sides, water with ripples and reflections, people and birds for scale, then a vignette and film grain.
 
 ## Tech stack
 
@@ -217,8 +217,9 @@ Plain TypeScript and DOM, built with Vite, with no framework. The board is a Thr
 | `src/view/tips.ts` | One-time tips for first games (see *Phones, tips and sharing*) |
 | `scripts/make_icons.mjs` | Draws the app icons and `favicon.ico` in pure Node (`node apps/client/scripts/make_icons.mjs`) |
 | `src/audio/sound.ts` | Web Audio music and effects, no audio files (see Sound below) |
-| `src/view/landmarks.ts` | Hand-drawn SVG travel-poster scenes of each country's and Wonder's best-known sight (Eiffel Tower, Monas, Fuji…), used as the postcard picture; drawn rather than photos so they match the cartoon look and need no image files |
-| `src/view/dice.ts` | Dice and the roll control: a round gold arcade button in a half-moon SVG dial (ODD zone left, EVEN right). Tap to roll; hold and a marker sweeps the dial, letting go while it is on a zone (which lights up) aims the roll. `--u` scales the whole control |
+| `src/view/landmarks.ts` | The landmark list (`LANDMARKS`, in home-belt order) and `landmarkUrl(id)`, the data URL of a scene; drawn rather than photos so they match the cartoon look and need no image files |
+| `src/view/art/` | The scenes themselves: `kit.ts` (sky, haze, ridges, water, reflections, trees, people, the `volume()` shading helper) and one file per region (`europe`, `asia`, `americas`, `south` for Africa, Oceania and the Pyramids/Moai). Each scene is its own SVG document, so ids like `#sky` never clash |
+| `src/view/dice.ts` | Dice and the roll control: a round gold arcade button in a half-moon SVG dial whose track is a 12-level rainbow (red far left to violet far right), with ODD (left, pink) and EVEN (right, teal) zones on it: each zone has an underline arc, white end bars and an upright pill badge on the outer ring, drawn above the needle so it is never hidden. Tap to roll; hold and a marker sweeps the dial while the levels light up to it like a power meter, and letting go while it is in a zone (its badge turns gold and grows) aims the roll. `--u` scales the whole control |
 | `src/view/wordmark.ts` | The crowned *Dicenasty* wordmark: each letter is an ink outline layer under a gold gradient layer, tilted and bounced off the baseline |
 | `src/view/hud.ts` / `setup.ts` | Player name cards (avatar, cash, net worth, owned countries as group-coloured pips, shield/stranded/jet chips, TURN badge) and the start screen (2–4 seats, human or bot, and the bot level) |
 | `src/format.ts` | Money format, colours (saturated group colours, one colour per Wonder, card tints for special tiles), icons and log text |
@@ -237,7 +238,7 @@ Notes:
 - The four Wonders are made in Blender by `tools/blender/wonders.py` (run headless: `blender -b --factory-startup --python tools/blender/wonders.py -- apps/client/public/models/wonders [preview_dir]`). Edit the script and re-run it to change them; don't edit the GLBs by hand.
 - 3D models are [Kenney](https://kenney.nl) kits (CC0): Pirate Kit (palms, sand, rocks, ships), City Kit Suburban (House, Villa, island towns, trees) and City Kit Commercial (Hotel, Landmark). Only the models we use live in `apps/client/public/models/<kit>/`, each kit with its own `Textures/colormap.png` and `License.txt`. To add one, copy the `.glb` from the kit's `Models/GLB format` and list it in `KIT_MODELS`.
 - Suburban roofs read their colour from the green swatch of the colormap (x 0–63, y 128–255); `paintRoofs` copies another swatch over it per owner. Commercial buildings use a different colormap, so ownership shows as a coloured plinth and rooftop pennant instead.
-- The 3D dice show exactly the engine's roll: each value maps to a cube face and the tumble ends on that face's quaternion.
+- The 3D dice show exactly the engine's roll: each value maps to a cube face and the tumble ends on that face's quaternion. They are rounded ivory dice (`RoundedBoxGeometry`, a clearcoated `MeshPhysicalMaterial`) whose pips are carved in by a bump map and shaded like little dishes (`dieFaceTextures` in `textures.ts`). A throw comes in from the camera side: the dice fall, bounce three times (`BOUNCES` in `board3d.ts`) while sliding and rolling forward, then rock once as they settle.
 
 ### Sound, menu and zoom
 
