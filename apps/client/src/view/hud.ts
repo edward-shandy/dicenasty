@@ -95,6 +95,16 @@ export class PlayersView {
     this.cards.get(id)?.root.classList.toggle('is-offline', !connected);
   }
 
+  /** Shows an amount before the rest of the state is due, such as salary collected halfway through a walk. */
+  setCash(playerId: PlayerId, cash: number): void {
+    const card = this.cards.get(playerId);
+    if (!card) return;
+    card.cash.textContent = money(cash);
+    card.cash.classList.remove('is-gain');
+    void card.cash.offsetWidth;
+    card.cash.classList.add('is-gain');
+  }
+
   floatCash(playerId: PlayerId, delta: number): void {
     const card = this.cards.get(playerId);
     if (!card || delta === 0) return;

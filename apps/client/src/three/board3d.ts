@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { sound } from '../audio/sound';
-import { BOARD, isCountry, tileAt } from '@dicenasty/engine';
+import { BOARD, isCountry, tileAt, wondersOwned } from '@dicenasty/engine';
 import type { GameState, PlayerId } from '@dicenasty/engine';
 import { TOKEN_COLOR } from '../format';
 import { el, reducedMotion, scaled, sleep } from '../view/dom';
@@ -9,10 +9,14 @@ import { BOARD_SIZE, CORNER, GAP, TILE_HEIGHT, TILE_RECTS } from './layout';
 import type { TileRect } from './layout';
 import { kitCount } from './kit';
 import { loadMatch } from './stages';
-import { World, prop, toWorld, type Mood } from './world';
+import { Marks } from './marks';
+import { setTiles } from '../view/moments';
+import { WONDERS, World, paint, prop, toWorld, type Mood } from './world';
+import { Surf } from './surf';
 import type { Theme } from './theme';
 import { TileLabels } from './labels';
-import { GOLD, building, mat, token, wonder } from './models';
+import { GOLD, building, cachedMaterials, mat, token, wonder } from './models';
+import { release } from './release';
 import { LOT, TileFace, dieFaceTextures, loadFlag } from './textures';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -42,6 +46,12 @@ function startLite(): boolean {
   }
 }
 
+/** Shortest time between two frames, in ms. Fast 120 Hz screens draw every other frame: half the heat, same look. */
+const FRAME_MIN = 9.5;
+
+/** Shadows are redrawn at least this often in frames, for whatever moves without being tracked. */
+const SHADOW_REST = 40;
+
 /** Upright screens keep their free sea above and below the board, so the islands sit there instead of at the sides. */
 const isTall = (): boolean => innerWidth < innerHeight;
 
@@ -59,6 +69,9 @@ const CLUSTER = [
   [-0.2, 0.19],
   [0.2, 0.19],
 ];
+
+/** The lacquer band around the board, in a colour that belongs to the world. */
+const LACQUER: Record<Theme, string> = { nusantara: '#0c6b56', sakura: '#a01c33', mediterranean: '#1b4fae', alpine: '#1f3f73', volcano: '#5a1f46' };
 
 /** Which die face shows each value: BoxGeometry face order is +x, -x, +y, -y, +z, -z. */
 const FACE_VALUES = [2, 5, 1, 6, 3, 4];
@@ -187,6 +200,8 @@ export class Board3D implements BoardRenderer {
   private readonly turnRing: THREE.Mesh;
   private readonly water = createWater(BOARD_SIZE - CORNER * 2 - GAP * 2 + 0.1);
   private fleet!: Fleet;
+  /** Waves that meet the board; it needs the sea bed, so it starts once the land is in. */
+  private surf: Surf | null = null;
   private readonly theme: Theme;
   private tall = isTall();
   private world: World;
@@ -195,6 +210,11 @@ export class Board3D implements BoardRenderer {
   private lastFrame = performance.now();
   private pickable = new Set<number>();
   private readonly labels = new TileLabels();
+  private readonly marks = new Marks();
+  /** Tiles still ahead of a walking token, lit until it has stepped on them. */
+  private readonly trail = new Set<number>();
+  private readonly pinLayer = el('div', { class: 'pins' });
+  private readonly pins = new Map<HTMLElement, number>();
   private hovered = -1;
   private state: GameState | null = null;
   private firstRender = true;
@@ -225,9 +245,13 @@ export class Board3D implements BoardRenderer {
   private quality = { average: 1 / 60, slowFor: 0, settling: 2, ratio: 1 };
   private lite = false;
   private gone = false;
+  /** Frames drawn so far. */
+  frames = 0;
+  private shadowRest = 0;
+  private wasMoving = false;
+  private readonly sizeWatch = new ResizeObserver(() => this.resize());
   /** Kit models that were here when the buildings on the board were made. */
   private kitShown = kitCount();
-  private readonly wonders: THREE.Group[] = [];
   private sun!: THREE.DirectionalLight;
 
   constructor({ theme, intro }: BoardOptions) {
@@ -239,17 +263,20 @@ export class Board3D implements BoardRenderer {
     this.renderer.setPixelRatio(this.quality.ratio);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    // `castShadows` asks for a new shadow map only when something on the board has moved.
+    this.renderer.shadowMap.autoUpdate = false;
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 0.95;
     this.el = el('div', { class: 'stage3d' });
     this.renderer.domElement.setAttribute('aria-label', 'Game board');
     this.renderer.domElement.setAttribute('role', 'img');
-    this.el.append(this.renderer.domElement, this.labels.el);
+    this.el.append(this.renderer.domElement, this.labels.el, this.pinLayer);
 
     this.scene.background = new THREE.Color('#1fa3c9');
     // A generated studio environment gives glossy props soft reflections without image files (as in Chef Intern).
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
     this.scene.environmentIntensity = 0.35;
     this.buildLights();
     this.scene.add(this.water.mesh);
@@ -260,7 +287,7 @@ export class Board3D implements BoardRenderer {
     this.turnRing = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.035, 8, 32), mat(GOLD, { emissive: '#ffb627' }));
     this.turnRing.rotation.x = -Math.PI / 2;
     this.scene.add(this.turnRing);
-    this.scene.add(this.hoverFrame);
+    this.scene.add(this.hoverFrame, this.marks.group);
 
     const canvas = this.renderer.domElement;
     canvas.addEventListener('pointermove', (e) => this.onPointerMove(e));
@@ -287,7 +314,7 @@ export class Board3D implements BoardRenderer {
         if (this.pickable.has(index)) this.onTileClick(index);
       } else this.onTileInspect(index);
     });
-    new ResizeObserver(() => this.resize()).observe(this.el);
+    this.sizeWatch.observe(this.el);
 
     // Fonts and flags arrive asynchronously; redraw the faces once they can be painted.
     const flags = BOARD.filter(isCountry).map((t) => loadFlag(t.flag));
@@ -314,8 +341,12 @@ export class Board3D implements BoardRenderer {
   dispose(): void {
     this.gone = true;
     clearTimeout(this.introTimer);
+    this.sizeWatch.disconnect();
     document.documentElement.classList.remove('intro');
     this.renderer.setAnimationLoop(null);
+    this.water.dispose();
+    this.surf?.dispose();
+    release(this.scene, [COIN_GEO, CONFETTI_GEO, ...CONFETTI_MATS, ...cachedMaterials(), ...(this.scene.environment ? [this.scene.environment] : [])]);
     this.renderer.dispose();
     this.renderer.forceContextLoss();
   }
@@ -359,9 +390,21 @@ export class Board3D implements BoardRenderer {
   }
 
   private buildBoard(): void {
-    const frame = prop('frame');
-    frame.traverse((o) => {
-      o.castShadow = o.receiveShadow = true;
+    const frame = prop('frame', (model) => {
+      // The file holds the arches, waves and rocks of one side; all four sides share them.
+      const side = model.getObjectByName('side');
+      const parts: THREE.Mesh[] = [];
+      side?.traverse((o) => o instanceof THREE.Mesh && parts.push(o));
+      side?.removeFromParent();
+      for (const part of parts) {
+        const sides = new THREE.InstancedMesh(part.geometry, part.material, 4);
+        for (let i = 0; i < 4; i++) sides.setMatrixAt(i, new THREE.Matrix4().makeRotationY((i * Math.PI) / 2));
+        model.add(sides);
+      }
+      model.traverse((o) => {
+        o.castShadow = o.receiveShadow = true;
+      });
+      paint(model, 'lacquer', LACQUER[this.theme]);
     });
     this.scene.add(frame);
     this.scene.add(this.water.lagoon);
@@ -395,24 +438,9 @@ export class Board3D implements BoardRenderer {
       this.faceMeshes.push(top);
 
     }
-    this.placeWonders();
     const base = new THREE.Mesh(mergeGeometries(slabs), mat('#ead2a0'));
     base.castShadow = base.receiveShadow = true;
     this.scene.add(base);
-  }
-
-  private placeWonders(): void {
-    for (const old of this.wonders.splice(0)) this.scene.remove(old);
-    for (const rect of TILE_RECTS) {
-      const tile = tileAt(rect.index);
-      if (tile.kind !== 'wonder') continue;
-      const model = wonder(tile.id);
-      model.position.copy(this.lotPosition(rect));
-      // Face the wonder toward the viewer's corner of the board.
-      model.rotation.y = Math.PI / 4;
-      this.scene.add(model);
-      this.wonders.push(model);
-    }
   }
 
   /** Runs when every download has ended: swaps stand-in buildings for the real ones and forgets islands that never came. */
@@ -420,7 +448,6 @@ export class Board3D implements BoardRenderer {
     if (this.gone) return;
     if (kitCount() > this.kitShown) {
       this.kitShown = kitCount();
-      this.placeWonders();
       for (const { group } of this.buildings.values()) this.scene.remove(group);
       this.buildings.clear();
       if (this.state) this.renderBuildings(this.state);
@@ -482,6 +509,8 @@ export class Board3D implements BoardRenderer {
     this.pickable = new Set(pickable);
     for (const face of this.faces) face.update(state);
     this.labels.update(state, this.pickable);
+    const color = (id: PlayerId) => TOKEN_COLOR[state.players.find((p) => p.id === id)!.token];
+    this.marks.setOwned(new Map([...setTiles(state)].map(([tile, owner]) => [tile, color(owner)])));
     this.renderBuildings(state);
     this.renderTokens(state);
     this.renderer.domElement.style.cursor = '';
@@ -498,7 +527,9 @@ export class Board3D implements BoardRenderer {
       if (tile.kind !== 'country' && tile.kind !== 'wonder') continue;
       const prop = state.properties[rect.index];
       const owner = prop && state.players.find((p) => p.id === prop.owner);
-      const key = prop && owner ? `${owner.token}|${prop.level}` : '';
+      // A Wonder shows how many its owner holds, so buying one more builds up all of them.
+      const stage = tile.kind === 'wonder' && owner ? wondersOwned(state, owner.id) : 0;
+      const key = prop && owner ? `${owner.token}|${prop.level}|${stage}` : '';
       const current = this.buildings.get(rect.index);
       if (current?.key === key) continue;
       if (current) {
@@ -509,12 +540,13 @@ export class Board3D implements BoardRenderer {
         this.buildings.delete(rect.index);
         continue;
       }
-      // Wonders already have their model; ownership adds a flag beside it.
-      const group = tile.kind === 'wonder' ? building(0, TOKEN_COLOR[owner.token]) : building(prop.level, TOKEN_COLOR[owner.token]);
+      const color = TOKEN_COLOR[owner.token];
+      const group = tile.kind === 'wonder' ? wonder(tile.id as (typeof WONDERS)[number], stage, color) : building(prop.level, color);
       const pos = this.lotPosition(rect);
       if (tile.kind === 'wonder') {
+        // The plot is deeper than a house, so it leans over the far edge and leaves the name free.
         const dir = awayFromCamera(rect);
-        pos.add(new THREE.Vector3(-dir.z, 0, dir.x).multiplyScalar(0.34));
+        pos.add(new THREE.Vector3(dir.x, 0, dir.z).multiplyScalar(0.13));
       }
       group.position.copy(pos);
       this.scene.add(group);
@@ -565,14 +597,18 @@ export class Board3D implements BoardRenderer {
     return new THREE.Vector3(rect.x - dir.x * outer + dx * size, TILE_HEIGHT, rect.z - dir.z * outer + dz * size);
   }
 
-  async walk(playerId: PlayerId, to: number): Promise<void> {
+  async walk(playerId: PlayerId, to: number, onStart?: () => Promise<void>): Promise<void> {
     const ms = reducedMotion() ? 40 : 190;
     let pos = this.shownAt.get(playerId) ?? 0;
-    while (pos !== to) {
+    while (pos !== to && !this.gone) {
       pos = (pos + 1) % TILE_RECTS.length;
       this.startHop(playerId, pos, scaled(ms), 0.45);
       sound.play('hop');
       await sleep(ms);
+      this.trail.delete(pos);
+      if (pos !== 0 || !onStart || this.gone) continue;
+      this.finishHop(playerId);
+      await onStart();
     }
     this.finishHop(playerId);
   }
@@ -641,6 +677,63 @@ export class Board3D implements BoardRenderer {
 
   flash(tile: number): void {
     this.flashes.set(tile, performance.now());
+  }
+
+  target(tile: number | null, color?: string, path: number[] = []): void {
+    this.trail.clear();
+    for (const step of path) this.trail.add(step);
+    this.marks.setTarget(tile, color);
+  }
+
+  beam(tile: number, color: string): void {
+    if (!reducedMotion()) this.marks.beam(tile, color, scaled(1_300));
+  }
+
+  pin(tile: number, node: HTMLElement): () => void {
+    this.pinLayer.append(node);
+    this.pins.set(node, tile);
+    this.placePins();
+    return () => {
+      this.pins.delete(node);
+      node.remove();
+    };
+  }
+
+  /** Keeps every pin over its tile, and inside the screen on phones where a tile can sit at the very edge. */
+  private placePins(): void {
+    for (const [node, tile] of this.pins) {
+      const rect = TILE_RECTS[tile];
+      const p = this.screenPoint(rect.x, TILE_HEIGHT + 0.75, rect.z);
+      const half = node.offsetWidth / 2 + 6;
+      const x = THREE.MathUtils.clamp(p.x, half, Math.max(half, this.el.clientWidth - half));
+      node.style.translate = `${x}px ${Math.max(node.offsetHeight + 6, p.y)}px`;
+      node.style.setProperty('--tip', `${p.x - x}px`);
+    }
+  }
+
+  fountain(tile: number, to: PlayerId): void {
+    const rect = TILE_RECTS[tile];
+    const gold = mat(GOLD, { metal: 0.7, rough: 0.3, emissive: '#5a3a00' });
+    const from = new THREE.Vector3(rect.x, TILE_HEIGHT, rect.z);
+    for (let i = 0; i < 26; i++) {
+      const m = new THREE.Mesh(COIN_GEO, gold);
+      m.castShadow = true;
+      const angle = i * 2.4;
+      const reach = 0.35 + (i % 5) * 0.14;
+      const height = 1.5 + (i % 4) * 0.35;
+      const spin = 6 + (i % 3) * 3;
+      const side = new THREE.Vector3(Math.cos(angle) * reach, 0, Math.sin(angle) * reach);
+      // Up and out like a fountain, then drawn into the player's hands.
+      this.spawn(m, i * 22, 900, (t, mesh) => {
+        const pull = THREE.MathUtils.smoothstep(t, 0.55, 1);
+        const hand = this.pursePosition(to);
+        mesh.position.copy(from).addScaledVector(side, Math.min(1, t * 1.7));
+        mesh.position.y += Math.sin(Math.PI * Math.min(1, t * 0.95)) * height;
+        mesh.position.lerp(hand, pull);
+        mesh.rotation.set(t * spin, t * 5 + i, 0);
+        mesh.scale.setScalar(1.25 - pull * 0.6);
+      });
+    }
   }
 
   coins(from: Purse, to: Purse): void {
@@ -805,6 +898,12 @@ export class Board3D implements BoardRenderer {
     this.scene.add(this.world.group);
     this.fleet.obstacles = [{ kind: 'square', half: BOARD_SIZE / 2 + 0.9 }, ...this.world.obstacles.map((o): Obstacle => ({ kind: 'circle', ...o }))];
     this.water.setLand((x, z) => this.world.heightAt(x, z), toWorld(-0.62, 0.34, 0.86));
+    if (reducedMotion()) return;
+    if (this.surf) this.scene.remove(this.surf.group);
+    this.surf?.dispose();
+    this.surf = new Surf();
+    if (this.lite) this.surf.setLite();
+    this.scene.add(this.surf.group);
   }
 
   private resize(): void {
@@ -961,6 +1060,7 @@ export class Board3D implements BoardRenderer {
       // Private browsing: the next match just measures again.
     }
     this.water.setLite();
+    this.surf?.setLite();
     this.world.setLite();
     this.sun.shadow.mapSize.set(1024, 1024);
     this.sun.shadow.map?.dispose();
@@ -989,11 +1089,29 @@ export class Board3D implements BoardRenderer {
     this.resize();
   }
 
+  /** The islands' shadows are baked, so the shadow map only changes while a piece, a die, a coin or a building moves. */
+  private castShadows(): void {
+    const moving =
+      this.particles.length > 0 ||
+      this.diceAnim.some(Boolean) ||
+      [...this.buildings.values()].some((b) => b.appear) ||
+      [...this.tokens.values()].some((v) => v.hop || (v.group.userData.target && v.group.position.distanceToSquared(v.group.userData.target as THREE.Vector3) > 1e-6));
+    // One frame more after everything has come to rest.
+    if (moving || this.wasMoving || --this.shadowRest <= 0) {
+      this.renderer.shadowMap.needsUpdate = true;
+      this.shadowRest = SHADOW_REST;
+    }
+    this.wasMoving = moving;
+  }
+
   private frame(): void {
     const now = performance.now();
+    if (now - this.lastFrame < FRAME_MIN) return;
+    this.frames++;
     const t = (now - this.t0) / 1000;
     this.easeCamera();
     this.water.update(t, this.renderer);
+    this.surf?.update(t, (this.renderer.domElement.height / 2) * this.camera.projectionMatrix.elements[5]);
 
     this.adaptQuality((now - this.lastFrame) / 1000);
     this.fleet.update((now - this.lastFrame) / 1000, t);
@@ -1056,6 +1174,7 @@ export class Board3D implements BoardRenderer {
         if (k >= 1) this.flashes.delete(index);
         else glow = Math.sin(Math.PI * k) * 0.6;
       }
+      if (this.trail.has(index)) glow = Math.max(glow, 0.3 + Math.sin(t * 9 - index * 0.9) * 0.14);
       if (this.pickable.has(index)) glow = Math.max(glow, (index === this.hovered ? 0.55 : 0.22) + Math.sin(t * 5) * 0.1);
       else if (!dim && index === this.hovered) glow = Math.max(glow, 0.3);
       m.material.emissive.setScalar(0.3).add(FLASH_GOLD.clone().multiplyScalar(glow));
@@ -1083,6 +1202,9 @@ export class Board3D implements BoardRenderer {
       p.update(k, p.mesh);
     }
 
+    this.marks.update(now);
+    if (this.pins.size) this.placePins();
+    this.castShadows();
     this.renderer.render(this.scene, this.camera);
   }
 }

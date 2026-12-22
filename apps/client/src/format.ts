@@ -54,6 +54,9 @@ export const WONDER_ICON: Record<string, string> = {
   moai: '🗿',
 };
 
+/** What owning 1 to 4 Wonders is called; every monument grows with the number. */
+export const TOURISM_NAME = ['', 'Tourist Spot', 'Famous Sight', 'World Icon', 'Tourism Monopoly'] as const;
+
 export const CORNER_ICON: Record<string, string> = {
   start: '➜',
   island: '🏝️',
@@ -72,7 +75,7 @@ export const WIN_TEXT: Record<WinReason, string> = {
   LAST_STANDING: 'Last tycoon standing',
   TRIPLE_CROWN: 'Triple Crown: three full colour groups',
   SIDE_SWEEP: 'Side Sweep: a whole side of the board',
-  WONDER_COLLECTOR: 'Wonder Collector: all four Wonders',
+  WONDER_COLLECTOR: 'Tourism Monopoly: all four Wonders',
   RICHEST: 'Richest after the final round',
 };
 

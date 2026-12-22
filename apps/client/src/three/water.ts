@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BOARD_SIZE } from './layout';
+import { release } from './release';
 
 /**
  * The sea. One long swell crosses the whole scene: its phase is solved once over the sea bed, so crests bend
@@ -17,7 +18,7 @@ const CELL = EXTENT / RES;
 const OPEN_DEPTH = 3;
 /** Gravity in world units (one unit is about eleven metres). */
 export const GRAVITY = 0.9;
-const SEA_Y = -0.45;
+export const SEA_Y = -0.45;
 
 const SWELL_LENGTH = 3.1;
 const SWELL_AMP = 0.042;
@@ -27,6 +28,10 @@ const OMEGA = Math.sqrt(GRAVITY * K0);
 const DIR = new THREE.Vector2(0.42 + 0.9, 0.9 - 0.42).normalize();
 /** Waves break once their height passes this share of the depth. */
 const BREAK = 0.78;
+
+/** The board stands on a rounded square: half its width, and the radius of its corners. */
+export const BOARD_HALF = BOARD_SIZE / 2 + 0.62;
+export const BOARD_ROUND = 0.86;
 
 /** Wave number at depth h for the swell's fixed frequency (Eckart's approximation of the dispersion relation). */
 function waveNumber(h: number): number {
@@ -62,7 +67,7 @@ function bake(height: (x: number, z: number) => number, sun: THREE.Vector3): Fie
   const n = RES * RES;
   const ground = new Float32Array(n);
   const depth = new Float32Array(n);
-  const half = BOARD_SIZE / 2 + 0.62;
+  const half = BOARD_HALF - BOARD_ROUND;
   for (let j = 0; j < RES; j++)
     for (let i = 0; i < RES; i++) {
       const x = at(i);
@@ -70,7 +75,7 @@ function bake(height: (x: number, z: number) => number, sun: THREE.Vector3): Fie
       const land = height(x, z);
       const qx = Math.max(Math.abs(x) - half, 0);
       const qz = Math.max(Math.abs(z) - half, 0);
-      const off = Math.hypot(qx, qz);
+      const off = Math.max(0, Math.hypot(qx, qz) - BOARD_ROUND);
       // A sandy reef carries the board; its edge wanders so it reads as sea bed, not as an outline.
       const wander = Math.sin(x * 0.9 + 1.3 * Math.sin(z * 0.7)) * 0.28 + Math.sin(z * 1.7 + x * 0.6) * 0.14;
       const reef = 0.16 + Math.max(0, off - 0.25 + wander * Math.min(1, off)) * 0.62;
@@ -256,6 +261,12 @@ class WaveTile {
     this.scene.add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), m));
   }
 
+  /** Frees the texture on the graphics card and forgets the renderer; the next match fills it again. */
+  release(): void {
+    this.target.dispose();
+    release(this.scene);
+  }
+
   render(renderer: THREE.WebGLRenderer, t: number): void {
     this.spec.waves.forEach((w, i) => (this.data[i].w = (w.w * t - w.p) % (Math.PI * 2)));
     const keep = renderer.getRenderTarget();
@@ -316,7 +327,7 @@ function foamTexture(): THREE.DataTexture {
 
 const chop = new WaveTile(CHOP);
 const ripple = new WaveTile(RIPPLE);
-const optics = {
+export const optics = {
   uTime: { value: 0 },
   uChop: { value: chop.target.texture },
   uRipple: { value: ripple.target.texture },
@@ -402,8 +413,24 @@ export function setWake(i: number, x: number, z: number, heading: number, speed:
   boatMotion[i].set(speed, length, turn, 0);
 }
 
+/** The set waves around the board (surf.ts): height, slope and foam in a texture `size` wide, and their height for things that float. */
+const flat = new THREE.DataTexture(new Uint16Array(4), 1, 1, THREE.RGBAFormat, THREE.HalfFloatType);
+flat.needsUpdate = true;
+const surf = { map: { value: flat as THREE.Texture }, size: { value: 21 } };
+let surfHeight: ((x: number, z: number) => number) | null = null;
+export function setSurf(map: THREE.Texture | null, size = 1, height: ((x: number, z: number) => number) | null = null): void {
+  surf.map.value = map ?? flat;
+  surf.size.value = size;
+  surfHeight = height;
+}
+
 const FIELD = /* glsl */ `
-  uniform sampler2D uField; uniform vec2 uDir;
+  uniform sampler2D uField; uniform vec2 uDir; uniform sampler2D uSurf; uniform float uSurfSize;
+  vec4 surfAt(vec2 p) {
+    vec2 q = p / uSurfSize + 0.5;
+    vec2 e = step(abs(q - 0.5), vec2(0.495));
+    return textureLod(uSurf, q, 0.0) * e.x * e.y;
+  }
   const float K0 = ${K0.toFixed(5)}; const float OMEGA = ${OMEGA.toFixed(5)}; const float EXTENT = ${EXTENT.toFixed(1)};
   vec4 field(vec2 p) {
     vec2 uv = p / EXTENT + 0.5;
@@ -435,6 +462,7 @@ const vertex = /* glsl */ `
     float a2 = min(k * a * a * (3.0 - th * th) / (4.0 * th * th * th), a * 0.42);
     float lee = f.b / ${SWELL_AMP.toFixed(3)};
     float y = a * cos(psi) + a2 * cos(2.0 * psi) + textureLod(uChop, p / ${CHOP.length.toFixed(1)}, 1.0).r * clamp(lee, 0.3, 1.0) * smoothstep(0.0, 0.35, h);
+    y += surfAt(p).r;
     vec2 push = -g / k * a / max(th, 0.45) * sin(psi);
     vBase = p;
     vGrad = g;
@@ -445,7 +473,7 @@ const vertex = /* glsl */ `
 
 const fragment = /* glsl */ `
   varying vec2 vBase; varying vec3 vWorld; varying vec2 vGrad;
-  uniform vec4 uBoat[${BOATS}]; uniform vec4 uMotion[${BOATS}]; uniform float uHalf;
+  uniform vec4 uBoat[${BOATS}]; uniform vec4 uMotion[${BOATS}];
   ${OPTICS}
   ${FIELD}
 
@@ -494,7 +522,8 @@ const fragment = /* glsl */ `
     float th = tanh(min(length(g) * rest, 8.0));
     float a2 = min(length(g) * a * a * (3.0 - th * th) / (4.0 * th * th * th), a * 0.42);
     vec2 slope = -g * (a * sin(psi) + 2.0 * a2 * sin(2.0 * psi));
-    slope = clamp(slope, -0.55, 0.55);
+    vec4 wave = surfAt(p);
+    slope = clamp(slope + wave.gb, -0.6, 0.6);
 
     float lee = clamp(f.b / ${SWELL_AMP.toFixed(3)}, 0.3, 1.0);
     // Gusts darken and roughen patches of sea ("cat's paws").
@@ -523,9 +552,12 @@ const fragment = /* glsl */ `
     // Whitecaps where wind waves steepen in the gusts.
     float cap = smoothstep(0.72, 1.35, -c1.a * lee * gust * 0.82 + dot(c1.gb, uDir) * -1.1) * smoothstep(0.35, 0.8, lace);
     float churn = smoothstep(1.0 - w.z, 1.35 - w.z * 0.9, lace + 0.12) * step(0.01, w.z);
-    vec2 b = abs(p) - uHalf;
-    float rim = max(b.x, b.y) > 0.0 ? smoothstep(0.24 + 0.1 * cos(psi), 0.0, length(max(b, 0.0))) * (0.35 + 0.6 * lace) : 0.0;
-    float foam = max(max(surf * 0.95, film * 0.85), max(max(cap * 0.75, churn), rim * 0.8));
+    vec2 b = abs(p) - ${(BOARD_HALF - BOARD_ROUND).toFixed(3)};
+    float off = length(max(b, 0.0)) + min(max(b.x, b.y), 0.0) - ${BOARD_ROUND.toFixed(3)};
+    float rim = off > -0.05 ? smoothstep(0.24 + 0.1 * cos(psi), 0.0, off) * (0.35 + 0.6 * lace) : 0.0;
+    // White water of the set waves: solid where they break, then lace that drifts and drains away.
+    float wash = smoothstep(1.0 - wave.a * 1.05, 1.22 - wave.a * 0.72, lace + 0.08) * step(0.02, wave.a);
+    float foam = max(max(max(surf * 0.95, film * 0.85), wash * 0.92), max(max(cap * 0.75, churn), rim * 0.8));
 
     vec3 view = normalize(cameraPosition - vWorld);
     vec3 c = shadeWater(p, view, h, slope, curve, (vWorld.y - ${SEA_Y.toFixed(2)}) * shallow, f.a, foam);
@@ -545,6 +577,7 @@ export interface Water {
   setMood: (mood: 'day' | 'sunset' | 'night') => void;
   /** For slow devices, and for good: a coarser mesh, simpler shading and boat wakes of foam only. */
   setLite: () => void;
+  dispose: () => void;
 }
 
 export function createWater(poolSize: number): Water {
@@ -555,7 +588,7 @@ export function createWater(poolSize: number): Water {
   const material = new THREE.ShaderMaterial({
     vertexShader: vertex,
     fragmentShader: fragment,
-    uniforms: { ...optics, uReef: { value: 0.36 }, uGlitter: { value: 1 }, uField: { value: tex }, uDir: { value: DIR }, uBoat: { value: boatPose }, uMotion: { value: boatMotion }, uHalf: { value: BOARD_SIZE / 2 + 0.62 } },
+    uniforms: { ...optics, uReef: { value: 0.36 }, uGlitter: { value: 1 }, uField: { value: tex }, uDir: { value: DIR }, uBoat: { value: boatPose }, uMotion: { value: boatMotion }, uSurf: surf.map, uSurfSize: surf.size },
   });
   // Fine cells around the board, stretching out to the horizon.
   const grid = (n: number): THREE.PlaneGeometry => {
@@ -606,6 +639,10 @@ export function createWater(poolSize: number): Water {
       if (!lite || frame % 2) chop.render(renderer, t);
       if (!lite || frame % 2 === 0) ripple.render(renderer, t);
     },
+    dispose: () => {
+      chop.release();
+      ripple.release();
+    },
     setLite: () => {
       if (lite) return;
       lite = true;
@@ -640,6 +677,15 @@ export function createWater(poolSize: number): Water {
   };
 }
 
+/** Still-water depth and the everyday swell at a point, for the waves that meet the board. */
+export function seaAt(x: number, z: number): { depth: number; amp: number; phase: number; dx: number; dz: number } {
+  if (!fields) return { depth: OPEN_DEPTH, amp: 0, phase: 0, dx: DIR.x, dz: DIR.y };
+  const depth = sample(fields.depth, x, z);
+  return { depth, amp: Math.min(sample(fields.amp, x, z), (BREAK / 2) * Math.max(depth, 0)), phase: K0 * (DIR.x * x + DIR.y * z) + sample(fields.bend, x, z), dx: DIR.x, dz: DIR.y };
+}
+export const SWELL_SPEED = OMEGA;
+export const SWELL_DIR = DIR;
+
 /** Height of the drawn surface above still water, for everything that floats. */
 export function waveHeight(x: number, z: number, t: number): number {
   let y = 0;
@@ -650,6 +696,7 @@ export function waveHeight(x: number, z: number, t: number): number {
     lee = THREE.MathUtils.clamp(swell / SWELL_AMP, 0.3, 1);
     y = Math.min(swell, (BREAK / 2) * h) * Math.cos(K0 * (DIR.x * x + DIR.y * z) + sample(fields.bend, x, z) - OMEGA * t);
   }
+  if (surfHeight) y += surfHeight(x, z);
   for (const w of BIG) y += w.a * lee * Math.cos(w.x * x + w.z * z - w.w * t + w.p);
   return y;
 }

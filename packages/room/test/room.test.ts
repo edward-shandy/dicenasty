@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BOT_THINK_MS, GRACE_MS, OPENING_MS, RoomCore, TURN_MS } from '../src/room';
+import { GROUPS, createGame } from '@dicenasty/engine';
+import { BOT_THINK_MS, GRACE_MS, OPENING_MS, RoomCore, TURN_MS, animationMs } from '../src/room';
 import type { Out, ServerMessage } from '../src';
 
 const A = 'client-aaaa';
@@ -165,5 +166,17 @@ describe('game', () => {
     const view = room.view();
     expect(view.phase).toBe('lobby');
     expect(view.seats.map((s) => s.kind)).toEqual(['human', 'open', 'open', 'open']);
+  });
+});
+
+describe('animation time', () => {
+  it('waits longer when a purchase completes a colour set, so the next clock starts after the celebration', () => {
+    const game = createGame({ seed: 1, players: [{ id: 'p1', name: 'Ana', token: 'corgi' }, { id: 'p2', name: 'Budi', token: 'cat' }] });
+    const [first, last] = [GROUPS[1][0], GROUPS[1].at(-1)!];
+    const land = { owner: 'p1', level: 0, festival: 0 } as const;
+    const buy = (before: typeof game): number =>
+      animationMs(before, { ...before, properties: { ...before.properties, [last]: land }, events: [{ type: 'BOUGHT', playerId: 'p1', tile: last, level: 0, cost: 1_000 }] });
+    expect(GROUPS[1]).toHaveLength(2);
+    expect(buy({ ...game, properties: { [first]: land } }) - buy(game)).toBeGreaterThan(3_000);
   });
 });

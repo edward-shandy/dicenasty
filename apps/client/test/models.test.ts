@@ -8,7 +8,7 @@ const size = (path: string): number => statSync(new URL(path, root)).size;
 
 describe('model downloads', () => {
   it('has every model packed, since .glb files are not compressed on the way out', () => {
-    for (const dir of ['commercial', 'suburban', 'wonders', 'world'])
+    for (const dir of ['commercial', 'suburban', 'world'])
       for (const file of files(dir)) {
         const glb = readFileSync(new URL(`${dir}/${file}`, root));
         const json = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString()) as { extensionsUsed?: string[] };
@@ -17,7 +17,7 @@ describe('model downloads', () => {
   });
 
   it('keeps everything a match downloads under 1.8 MB, whatever the theme', () => {
-    const board = ['commercial', 'suburban', 'wonders'].flatMap((d) => files(d).map((f) => size(`${d}/${f}`)));
+    const board = ['commercial', 'suburban'].flatMap((d) => files(d).map((f) => size(`${d}/${f}`)));
     const isIsland = (f: string): boolean => THEMES.some((t) => f.startsWith(t));
     const props = files('world').filter((f) => !isIsland(f));
     for (const theme of THEMES) {

@@ -66,7 +66,9 @@ export class TileFace {
     const W = canvas.width;
     const H = canvas.height;
     const unit = Math.min(W, H);
-    ctx.clearRect(0, 0, W, H);
+    // The card has round corners; what shows past them is the top of the stone it lies on.
+    ctx.fillStyle = '#ead2a0';
+    ctx.fillRect(0, 0, W, H);
 
     const tile = tileAt(rect.index);
     if (tile.kind === 'start') {

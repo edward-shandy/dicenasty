@@ -4,7 +4,8 @@ import { loadGLB, modelUrl } from './loader';
 import type { Theme } from './theme';
 
 /** Models built in Blender by tools/blender/world: shared props, plus `<theme>`, `<theme>_a` and `<theme>_b` islands. */
-const PROPS = ['gondola', 'balloon', 'plane', 'cruise', 'yacht', 'dolphin', 'cloud', 'gull', 'frame'] as const;
+export const WONDERS = ['pyramids', 'machu-picchu', 'great-wall', 'moai'] as const;
+const PROPS = ['gondola', 'balloon', 'plane', 'cruise', 'yacht', 'dolphin', 'cloud', 'gull', 'frame', ...WONDERS] as const;
 type IslandName = Theme | `${Theme}_a` | `${Theme}_b`;
 type PropName = (typeof PROPS)[number];
 
@@ -374,6 +375,16 @@ function material(name: string): THREE.MeshStandardMaterial {
   return (shared[name] = m);
 }
 
+const paints = new Map<string, THREE.MeshStandardMaterial>();
+/** Glossy paint for the parts a match colours itself: the board's lacquer and an owner's marks on a Wonder. */
+export function paint(root: THREE.Object3D, part: string, color: string): void {
+  let m = paints.get(color);
+  if (!m) paints.set(color, (m = new THREE.MeshStandardMaterial({ color, roughness: 0.24, envMapIntensity: 1.5, side: THREE.DoubleSide })));
+  root.getObjectByName(part)?.traverse((o) => {
+    if (o instanceof THREE.Mesh) o.material = m;
+  });
+}
+
 const islandsOf = (theme: Theme): IslandName[] => [theme, `${theme}_a`, `${theme}_b`];
 
 /** The packed models store vertex colours as 8-bit sRGB, which keeps dark tones smooth; the renderer wants linear light. */
@@ -438,6 +449,8 @@ export const loadHeights = (name: IslandName): Promise<void> =>
 
 /** Models that are here or still to come. One that fails is taken off, so the match goes on without it. */
 const expected = new Set<string>(PROPS);
+/** False once a model has failed to download. */
+export const available = (name: PropName): boolean => expected.has(name);
 /** Empty places in the scene to fill when their model gets here. */
 const waiting = new Map<string, ((model: THREE.Group) => void)[]>();
 /** Late models on their way in: islands rise from the sea, the rest pops up. */

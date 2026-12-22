@@ -11,15 +11,7 @@ export const BUILDINGS = [
   'commercial/building-skyscraper-a',
 ] as const;
 
-/** Built in Blender by tools/blender/wonders.py. */
-export const WONDERS = [
-  'wonders/pyramids',
-  'wonders/machu-picchu',
-  'wonders/great-wall',
-  'wonders/moai',
-] as const;
-
-export type KitModel = (typeof BUILDINGS | typeof WONDERS)[number];
+export type KitModel = (typeof BUILDINGS)[number];
 
 const loaded = new Map<string, THREE.Object3D>();
 
@@ -51,7 +43,7 @@ async function load(name: KitModel): Promise<void> {
 /** How many of the models are here; the board redraws its buildings when this has grown. */
 export const kitCount = (): number => loaded.size;
 
-/** One mesh per material: a Wonder is made of dozens of small parts, and each would cost a phone two draw calls a frame. */
+/** One mesh per material: each part of a building would cost a phone two draw calls a frame. */
 function joinByMaterial(root: THREE.Object3D): THREE.Group {
   root.updateMatrixWorld(true);
   const parts = new Map<THREE.Material, THREE.BufferGeometry[]>();

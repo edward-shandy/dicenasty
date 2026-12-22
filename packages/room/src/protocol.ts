@@ -34,6 +34,10 @@ export interface RoomView {
   seats: SeatView[];
 }
 
+/** Sent as bare text beside the JSON messages: the server's edge answers PING with PONG without waking the room. */
+export const PING = 'ping';
+export const PONG = 'pong';
+
 export type ClientMessage =
   | { t: 'rename'; name: string }
   | { t: 'seats'; count: number }

@@ -6,6 +6,7 @@ import { DiceView } from './dice';
 import { el, reducedMotion, scaled, sleep } from './dom';
 import type { BoardRenderer } from './renderer';
 import { FLAG_URL } from './flags';
+import { rentTimes, setTiles } from './moments';
 
 /** Grid row/column (1-based, 9×9) for a tile; START is bottom-right and play runs clockwise. */
 export function gridCell(index: number): { row: number; col: number } {
@@ -87,11 +88,13 @@ export class BoardView implements BoardRenderer {
 
   render(state: GameState, pickable: number[] = []): void {
     const owners = new Map(state.players.map((p) => [p.id, p]));
+    const sets = setTiles(state);
     for (const tile of BOARD) {
       const node = this.tiles[tile.index];
       const prop = state.properties[tile.index];
       const owner = prop && owners.get(prop.owner);
       node.classList.toggle('is-owned', !!owner);
+      node.classList.toggle('is-set', sets.has(tile.index));
       node.style.setProperty('--owner', owner ? TOKEN_COLOR[owner.token] : 'transparent');
       node.classList.toggle('is-pickable', pickable.includes(tile.index));
       node.classList.toggle('is-dim', pickable.length > 0 && !pickable.includes(tile.index));
@@ -100,7 +103,7 @@ export class BoardView implements BoardRenderer {
       const price = node.querySelector('.tile__price');
       if (price && (tile.kind === 'country' || tile.kind === 'wonder')) price.textContent = money(prop ? rentFor(state, tile.index) : tile.price);
       node.querySelector('.tile__level')!.textContent = prop && isCountry(tile) ? LEVEL_MARK[prop.level] : '';
-      node.querySelector('.tile__festival')!.textContent = prop?.festival ? `×${2 ** prop.festival}` : '';
+      node.querySelector('.tile__festival')!.textContent = rentTimes(state, tile.index) > 1 ? `×${rentTimes(state, tile.index)}` : '';
       node.title = describeTile(state, tile);
     }
     this.renderTokens(state);
@@ -142,11 +145,17 @@ export class BoardView implements BoardRenderer {
   }
 
   /** Walks a token tile by tile from where it is shown to `to`. */
-  async walk(playerId: PlayerId, to: number): Promise<void> {
+  private gone = false;
+
+  dispose(): void {
+    this.gone = true;
+  }
+
+  async walk(playerId: PlayerId, to: number, onStart?: () => Promise<void>): Promise<void> {
     const hop = reducedMotion() ? 30 : 170;
     let pos = this.shownAt.get(playerId) ?? 0;
     const body = this.tokens.get(playerId)?.firstElementChild as HTMLElement | null;
-    while (pos !== to) {
+    while (pos !== to && !this.gone) {
       pos = (pos + 1) % TILE_COUNT;
       this.shownAt.set(playerId, pos);
       this.layoutTokens();
@@ -156,6 +165,8 @@ export class BoardView implements BoardRenderer {
       });
       sound.play('hop');
       await sleep(hop);
+      this.tiles[pos].classList.remove('is-ahead');
+      if (pos === 0 && onStart && !this.gone) await onStart();
     }
   }
 
@@ -173,6 +184,31 @@ export class BoardView implements BoardRenderer {
 
   rollDice(values: [number, number]): Promise<void> {
     return this.dice.roll(values);
+  }
+
+  target(tile: number | null, color = '#ffc61a', path: number[] = []): void {
+    this.tiles.forEach((node, i) => {
+      node.classList.toggle('is-target', i === tile);
+      node.classList.toggle('is-ahead', path.includes(i));
+      if (i === tile) node.style.setProperty('--target', color);
+    });
+  }
+
+  pin(index: number, node: HTMLElement): () => void {
+    const tile = this.tiles[index];
+    this.el.append(node);
+    const x = tile.offsetLeft + tile.offsetWidth / 2;
+    const half = node.offsetWidth / 2;
+    node.style.translate = `${Math.min(Math.max(x, half), this.el.clientWidth - half)}px ${Math.max(node.offsetHeight, tile.offsetTop + tile.offsetHeight * 0.3)}px`;
+    return () => node.remove();
+  }
+
+  beam(tile: number): void {
+    this.flash(tile);
+  }
+
+  fountain(tile: number): void {
+    this.flash(tile);
   }
 
   /** The flat board shows money through the player cards instead. */

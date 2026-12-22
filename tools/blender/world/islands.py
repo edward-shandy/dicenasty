@@ -1236,49 +1236,7 @@ def vehicles():
     save(b, "gull")
 
 
-# ================================================================== Board frame
-def gondola():
-    b = Builder(2)
-    b.add(box(0.075, 0.055, 0.06, 0.012), "#d8342b", at=(0, 0, -0.105), mat=GLOSS)
-    b.add(box(0.077, 0.057, 0.026, 0.006), "#bfe4f5", at=(0, 0, -0.082), mat=GLOSS)
-    b.add(box(0.08, 0.06, 0.01, 0.003), "#fff6e6", at=(0, 0, -0.045))
-    b.add(box(0.006, 0.006, 0.05, 0.001), "#3b4048", at=(0, 0, -0.04))
-    b.add(box(0.03, 0.01, 0.012, 0.002), "#3b4048", at=(0, 0, 0.0))
-    save(b, "gondola")
-
-
-def frame():
-    """Carved stone-and-gold frame swept around the board square (BOARD_SIZE = 10.38)."""
-    b = Builder(29)
-    H = 10.38 / 2
-
-    def sweep(profile, color, mat=MATTE, angle=30):
-        vs, fs, m = [], [], len(profile)
-        for cx_, cy_ in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
-            for o, z in profile:
-                vs.append((cx_ * (H + o), cy_ * (H + o), z))
-        for k in range(4):
-            j = (k + 1) % 4
-            for i in range(m - 1):
-                fs.append((k * m + i, j * m + i, j * m + i + 1, k * m + i + 1))
-        b.add((np.array(vs), fs), color, mat=mat, angle=angle, vary=0, ao=False)
-
-    # Bottom-up on the outside, over the top and down to the tiles.
-    sweep([(0.62, -0.75), (0.62, -0.34), (0.56, -0.28)], "#c9a878")
-    sweep([(0.56, -0.28), (0.5, -0.26), (0.44, -0.2)], "#f0c23f", GOLD, 60)
-    sweep([(0.44, -0.2), (0.42, -0.06), (0.46, 0.02)], "#fff0d2", angle=60)
-    sweep([(0.46, 0.02), (0.5, 0.05), (0.47, 0.1), (0.4, 0.115)], "#f0c23f", GOLD, 70)
-    sweep([(0.4, 0.115), (0.1, 0.115), (0.05, 0.09), (0.05, -0.05)], "#ffe9c2")
-    # Studs along the rim and pedestals with globes at the corners.
-    for side in range(4):
-        a = side * math.pi / 2
-        for i in range(-8, 9):
-            p = local(0, 0, a, i * 0.58, -(H + 0.25))
-            b.add(lathe([(0.05, 0), (0.045, 0.02), (0.02, 0.034), (0.001, 0.038)], 10), "#f0c23f" if i % 2 else "#22b3ab", at=(*p, 0.112), mat=GOLD if i % 2 else GLOSS, angle=60, vary=0, ao=False)
-    save(b, "frame")
-
-
-ALL = [nusantara, volcano, mediterranean, alpine, sakura, vehicles, gondola, frame, nusantara_a, nusantara_b, sakura_a, sakura_b, mediterranean_a, mediterranean_b, alpine_a, alpine_b, volcano_a, volcano_b]
+ALL = [nusantara, volcano, mediterranean, alpine, sakura, vehicles, gondola, nusantara_a, nusantara_b, sakura_a, sakura_b, mediterranean_a, mediterranean_b, alpine_a, alpine_b, volcano_a, volcano_b]
 for fn in ALL:
     if not ONLY or fn.__name__ in ONLY:
         fn()

@@ -3,6 +3,7 @@ import type { Level, TokenId } from '@dicenasty/engine';
 import { TOKEN_COLOR, TOKEN_EMOJI } from '../format';
 import { kit, paintRoofs, type KitModel, type RoofSwatch } from './kit';
 import { emojiTexture } from './textures';
+import { available, paint, prop, type WONDERS } from './world';
 
 const mats = new Map<string, THREE.MeshStandardMaterial>();
 
@@ -17,6 +18,9 @@ export function mat(color: string, opts: { metal?: number; rough?: number; emiss
   }
   return m;
 }
+
+/** Every cached material, for `release`. */
+export const cachedMaterials = (): Iterable<THREE.Material> => mats.values();
 
 export const GOLD = '#e0a93b';
 const WALL = '#fff3dc';
@@ -130,45 +134,28 @@ function handBuilt(level: Level, ownerColor: string): THREE.Group {
   return g;
 }
 
-/** Fixed model shown on each Wonder tile: the Blender-made GLB, or the hand-built stand-in. */
-export function wonder(id: string): THREE.Group {
-  return kit(`wonders/${id}` as KitModel, 0.82) ?? handBuiltWonder(id);
-}
+/** A Wonder grows with its owner's collection: size per stage, 1 to 4 Wonders held. */
+const STAGE_SCALE = [0, 0.9, 0.97, 1.05, 1.14];
 
-function handBuiltWonder(id: string): THREE.Group {
+/** The monument on an owned Wonder tile, built up to `stage` and marked in the owner's colour. */
+export function wonder(id: (typeof WONDERS)[number], stage: number, ownerColor: string): THREE.Group {
+  // Without its model, a flag still shows who owns the tile.
+  if (!available(id)) return building(0, ownerColor);
   const g = new THREE.Group();
-  const sand = mat('#e8c27a');
-  const stone = mat('#a7a39a');
-  switch (id) {
-    case 'pyramids': {
-      const p = mesh(new THREE.ConeGeometry(0.34, 0.42, 4), sand, 0, 0.21, 0);
-      p.rotation.y = Math.PI / 4;
-      const q = mesh(new THREE.ConeGeometry(0.18, 0.22, 4), sand, 0.32, 0.11, 0.08);
-      q.rotation.y = Math.PI / 4;
-      g.add(p, q);
-      break;
-    }
-    case 'machu-picchu': {
-      const green = mat('#6fa85a');
-      g.add(mesh(new THREE.ConeGeometry(0.22, 0.55, 6), green, 0.18, 0.27, -0.05));
-      [0.3, 0.22, 0.14].forEach((w, i) => g.add(mesh(new THREE.BoxGeometry(w * 1.6, 0.07, w), stone, -0.1, 0.035 + i * 0.07, 0.05)));
-      break;
-    }
-    case 'great-wall': {
-      for (let i = 0; i < 3; i++) {
-        g.add(mesh(new THREE.BoxGeometry(0.2, 0.14, 0.12), stone, -0.22 + i * 0.22, 0.07 + i * 0.04, 0));
-        g.add(mesh(new THREE.BoxGeometry(0.12, 0.26, 0.16), mat('#8f8a80'), -0.11 + i * 0.22, 0.13 + i * 0.04, 0));
-      }
-      break;
-    }
-    case 'moai': {
-      const rock = mat('#7d786f');
-      g.add(mesh(new THREE.BoxGeometry(0.2, 0.46, 0.18), rock, 0, 0.23, 0));
-      g.add(mesh(new THREE.BoxGeometry(0.06, 0.16, 0.06), rock, 0, 0.3, 0.11));
-      g.add(mesh(new THREE.BoxGeometry(0.22, 0.05, 0.2), rock, 0, 0.42, -0.02));
-      break;
-    }
-  }
+  const model = prop(id, (m) => {
+    m.traverse((o) => {
+      const [, from] = /^t([234])$/.exec(o.name) ?? (o.name === 'owner3' ? ['', '3'] : []);
+      if (from) o.visible = stage >= Number(from);
+      o.castShadow = o.receiveShadow = true;
+    });
+    paint(m, 'owner', ownerColor);
+    paint(m, 'owner3', ownerColor);
+  });
+  const size = new THREE.Group().add(model);
+  size.scale.setScalar(STAGE_SCALE[stage]);
+  // Face the viewer's corner of the board.
+  size.rotation.y = Math.PI / 4;
+  g.add(size);
   return g;
 }
 

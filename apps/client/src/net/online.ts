@@ -1,4 +1,4 @@
-import { CLOSE_NOT_FOUND, CLOSE_REPLACED } from '@dicenasty/room';
+import { CLOSE_NOT_FOUND, CLOSE_REPLACED, PING, PONG } from '@dicenasty/room';
 import type { ClientMessage, RoomView, ServerMessage } from '@dicenasty/room';
 import type { PlayerId } from '@dicenasty/engine';
 
@@ -35,6 +35,11 @@ export class OnlineRoom {
   /** True while the socket is open; false while it retries. */
   onLink: (up: boolean) => void = () => {};
 
+  /** Round trip to the server in ms, or null while there is no answer. */
+  ping: number | null = null;
+  /** When the unanswered ping was sent, 0 for none. */
+  private pingAt = 0;
+
   private ws: WebSocket | null = null;
   private retries = 0;
   private stopped = false;
@@ -50,6 +55,17 @@ export class OnlineRoom {
 
   send(msg: ClientMessage): void {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
+  }
+
+  /** Measures the connection once; while an answer is overdue the wait so far is the ping. */
+  probe(): void {
+    if (this.ws?.readyState !== WebSocket.OPEN) return;
+    if (this.pingAt) {
+      this.ping = Math.max(this.ping ?? 0, Math.round(performance.now() - this.pingAt));
+      return;
+    }
+    this.pingAt = performance.now();
+    this.ws.send(PING);
   }
 
   rename(name: string): void {
@@ -74,6 +90,11 @@ export class OnlineRoom {
       this.onLink(true);
     });
     ws.addEventListener('message', (e) => {
+      if (e.data === PONG) {
+        if (this.pingAt) this.ping = Math.round(performance.now() - this.pingAt);
+        this.pingAt = 0;
+        return;
+      }
       let msg: ServerMessage;
       try {
         msg = JSON.parse(String(e.data)) as ServerMessage;
@@ -87,6 +108,8 @@ export class OnlineRoom {
     });
     ws.addEventListener('close', (e) => {
       if (this.ws !== ws || this.stopped) return;
+      this.ping = null;
+      this.pingAt = 0;
       if (e.code === CLOSE_NOT_FOUND || e.code === CLOSE_REPLACED) {
         this.stopped = true;
         this.onClosed(e.code === CLOSE_NOT_FOUND ? 'not-found' : 'replaced');

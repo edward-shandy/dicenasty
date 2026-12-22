@@ -630,7 +630,6 @@ button {
   }
 }
 
-
 /* ------------------------------------------------------------------ tokens */
 .token {
   --pc: #999;
@@ -759,6 +758,7 @@ button {
 .scene-art {
   position: absolute;
   inset: 0;
+  background: center / cover;
 }
 .scene-art__img {
   display: block;
@@ -766,37 +766,51 @@ button {
   height: 100%;
   object-fit: cover;
 }
+/* Stamp, sight and price share one row along the sky, so the landmark below stays clear. */
 .scene-art__stamp {
   position: absolute;
-  left: 14px;
-  top: 12px;
-  padding: 5px;
+  left: 12px;
+  top: 11px;
+  padding: 4px;
   border-radius: 3px;
   background: #fff;
-  rotate: -6deg;
+  rotate: -5deg;
   box-shadow: 0 3px 8px rgb(0 0 0 / 0.25);
 }
 .scene-art__stamp img {
   display: block;
-  width: 54px;
-  height: 40px;
+  width: 44px;
+  height: 32px;
   object-fit: cover;
 }
-.scene-art__caption {
+.scene-art__caption,
+.postcard--sight .postcard__scene .postmark {
   position: absolute;
-  left: 88px;
-  top: 16px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.88);
+  top: 12px;
+  display: grid;
+  gap: 1px;
+  padding: 5px 11px 6px;
+  border-radius: 10px;
+  background: rgb(255 253 246 / 0.94);
+  box-shadow: 0 2px 8px rgb(20 40 70 / 0.22);
   color: var(--ink);
-  font-size: 12px;
-  font-weight: 800;
+  line-height: 1.15;
   white-space: nowrap;
+}
+.scene-art__caption {
+  left: 74px;
+  text-align: left;
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+.scene-art__caption b {
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--ink);
 }
 .scene-art__caption:first-child,
 .scene-art__img + .scene-art__caption {
-  left: 14px;
+  left: 12px;
 }
 .rent-table {
   margin: 4px auto 0;
@@ -886,6 +900,28 @@ button {
   font-weight: 400;
   font-size: 20px;
   letter-spacing: 0.02em;
+}
+/* On a landmark picture the price is a solid label rather than a see-through postmark. */
+.postcard--sight .postcard__scene .postmark {
+  right: 12px;
+  width: auto;
+  height: auto;
+  border: 0;
+  rotate: none;
+  justify-items: end;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+}
+.postcard--sight .postcard__scene .postmark strong {
+  font-size: 18px;
+  line-height: 1;
+}
+.postcard--sight .postcard__scene {
+  height: auto;
+  aspect-ratio: 560 / 220;
+}
+.postcard--sight .ribbon {
+  margin-top: -13px;
 }
 .ribbon {
   position: relative;
@@ -1003,54 +1039,14 @@ button {
   place-items: center;
   padding: 24px;
 }
-.setup {
-  width: min(620px, 100%);
-}
-.setup .logo {
-  font-size: 64px;
-  text-align: center;
-}
+
 .tagline {
   text-align: center;
   color: var(--cream);
   margin: 6px 0 22px;
   font-size: 17px;
 }
-.seats {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  text-align: left;
-}
-.seat {
-  --pc: #999;
-  display: grid;
-  grid-template-columns: auto 52px 1fr auto;
-  gap: 12px;
-  align-items: center;
-  padding: 8px 12px;
-  border-radius: 999px;
-  background: #fff;
-  box-shadow: 0 0 0 3px var(--pc) inset;
-}
-.seat.is-off {
-  opacity: 0.5;
-  box-shadow: 0 0 0 3px #ccc inset;
-}
-.seat input[type='text'] {
-  font: inherit;
-  border: 0;
-  border-bottom: 2px dashed var(--cream-2);
-  background: transparent;
-  padding: 4px 2px;
-  min-width: 0;
-  color: var(--ink);
-}
-.seat input[type='checkbox'] {
-  width: 20px;
-  height: 20px;
-  accent-color: var(--teal);
-}
+
 .segmented {
   display: inline-flex;
   padding: 3px;
@@ -1069,151 +1065,7 @@ button {
   background: var(--ink);
   color: var(--cream);
 }
-.setup__start {
-  margin-top: 20px;
-  width: 100%;
-}
-/* Online: tabs on the start screen, the join form and the lobby. */
-.setup__mode {
-  display: flex;
-  margin: 4px auto 16px;
-  padding: 4px;
-  width: fit-content;
-  border-radius: 999px;
-  background: var(--cream-2);
-}
-.setup__mode button {
-  border: 0;
-  border-radius: 999px;
-  padding: 8px 22px;
-  background: transparent;
-  color: var(--ink);
-  font: 900 15px var(--font-body, inherit);
-  cursor: pointer;
-}
-.setup__mode button[aria-selected='true'] {
-  background: var(--ink);
-  color: var(--cream);
-}
-.setup__pane[hidden] {
-  display: none;
-}
-.setup__online {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.setup__online .setup__start {
-  margin-top: 0;
-}
-.setup__field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 13px;
-  font-weight: 900;
-  color: var(--ink-soft);
-  text-align: left;
-}
-.setup__field input,
-.setup__join input {
-  font: inherit;
-  font-size: 18px;
-  font-weight: 800;
-  padding: 10px 14px;
-  border: 0;
-  border-radius: 14px;
-  background: #fff;
-  color: var(--ink);
-  box-shadow: 0 0 0 2px var(--cream-2) inset;
-}
-.setup__or {
-  margin: 4px 0 0;
-  color: var(--ink-soft);
-  font-size: 13px;
-  font-weight: 800;
-}
-.setup__join {
-  display: flex;
-  gap: 10px;
-}
-.setup__join input {
-  flex: 1;
-  min-width: 0;
-  font-family: var(--font-display);
-  font-size: 26px;
-  letter-spacing: 0.3em;
-  text-align: center;
-}
-.setup__error {
-  margin: 0;
-  padding: 8px 12px;
-  border-radius: 12px;
-  background: #ffe1e1;
-  color: #a1121a;
-  font-weight: 800;
-}
-.lobby .logo {
-  font-size: 44px;
-}
-.lobby__code {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  margin: 6px 0 18px;
-}
-.lobby__label {
-  font-size: 12px;
-  font-weight: 900;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--ink-soft);
-}
-.lobby__letters {
-  display: flex;
-  gap: 8px;
-}
-.lobby__letters b {
-  display: grid;
-  place-items: center;
-  width: 58px;
-  height: 66px;
-  border-radius: 14px;
-  background: #fff;
-  font-family: var(--font-display);
-  font-size: 40px;
-  color: var(--ink);
-  box-shadow:
-    0 0 0 3px var(--gold) inset,
-    0 4px 0 #b98422;
-}
-.lobby__link {
-  margin: 0 0 10px;
-  color: #a1121a;
-  font-weight: 800;
-}
-.seat--lobby {
-  grid-template-columns: 52px 1fr auto;
-}
-.seat--lobby.is-you {
-  box-shadow:
-    0 0 0 3px var(--pc) inset,
-    0 0 0 3px #ffd84d;
-}
-.seat__name {
-  font-weight: 900;
-  text-align: left;
-}
-.seat__name--open {
-  font-weight: 700;
-  color: var(--ink-soft);
-  font-size: 14px;
-}
-.seat__chips {
-  display: flex;
-  gap: 4px;
-}
+
 .chip {
   padding: 2px 8px;
   border-radius: 999px;
@@ -1230,27 +1082,7 @@ button {
   background: var(--teal, #12a39a);
   color: #fff;
 }
-.lobby__controls {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-top: 16px;
-}
-.lobby__controls .setup__start {
-  margin-top: 0;
-}
-.lobby__count {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 10px;
-  font-weight: 900;
-}
-.lobby__status {
-  margin: 14px 0 8px;
-  color: var(--ink-soft);
-  font-weight: 700;
-}
+
 /* Online game: countdown in the prompt, offline players greyed, and a banner while the link is down. */
 .prompt__timer {
   display: inline-grid;
@@ -1396,6 +1228,23 @@ body.is-offline::after {
   font-weight: 900;
   font-size: calc(var(--u) * 0.14);
   color: #2f3a5c;
+}
+/* On owned tiles the price is what landing there costs: white on the owner's colour, with any ×2 in gold. */
+.tile-label__price.is-rent {
+  display: flex;
+  align-items: center;
+  gap: 0.3em;
+  padding: 0.14em 0.45em;
+  border-radius: 0.5em;
+  background: color-mix(in srgb, var(--owner) 78%, #20123a);
+  color: #fff;
+}
+.tile-label__price b {
+  margin-right: -0.2em;
+  padding: 0.04em 0.28em;
+  border-radius: 0.35em;
+  background: #ffd83d;
+  color: #4a2500;
 }
 .tile-label__icon {
   font-size: calc(var(--u) * 0.24);
@@ -1848,9 +1697,6 @@ body.is-offline::after {
   text-transform: none;
   opacity: 0.85;
 }
-.home__help {
-  margin-top: 16px;
-}
 .home__sea {
   position: absolute;
   left: 0;
@@ -1930,14 +1776,7 @@ body.is-offline::after {
   font-weight: 900;
   letter-spacing: 0.08em;
 }
-.setup__back {
-  position: absolute;
-  top: 14px;
-  left: 14px;
-}
-.setup {
-  position: relative;
-}
+
 @media (max-width: 640px) {
   .home__center {
     padding: 24px 18px 90px;
@@ -2037,6 +1876,49 @@ body.has-board .rail {
 .rail__btn.is-off {
   background: #ffe1e1;
   color: #a1121a;
+}
+.pulse {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  translate: -50% 0;
+  display: grid;
+  gap: 1px;
+  min-width: 46px;
+  padding: 4px 7px;
+  border-radius: 10px;
+  background: rgb(16 34 62 / 0.62);
+  color: rgb(255 255 255 / 0.82);
+  font-size: 10px;
+  line-height: 1.3;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.pulse[hidden],
+.pulse__row[hidden] {
+  display: none;
+}
+.pulse__row b {
+  margin-right: 2px;
+  font-size: 12px;
+}
+.pulse__row[data-health='good'] b {
+  color: #8df0b0;
+}
+.pulse__row[data-health='fair'] b {
+  color: #ffd35c;
+}
+.pulse__row[data-health='poor'] b {
+  color: #ff9c94;
+}
+/* Beside the buttons where they sit in a row: the lobby. */
+body:not(.has-board) .pulse {
+  bottom: auto;
+  left: auto;
+  top: 50%;
+  right: calc(100% + 10px);
+  translate: 0 -50%;
 }
 .rail__menu .bar {
   stroke: currentColor;
@@ -2312,7 +2194,8 @@ body.has-board .menu {
   padding: 0 0.035em;
   rotate: var(--r);
   translate: 0 var(--y);
-  color: transparent;
+  isolation: isolate;
+  color: #ffb42a;
 }
 .wordmark__l::before,
 .wordmark__l::after {
@@ -2323,7 +2206,9 @@ body.has-board .menu {
   padding: inherit;
   pointer-events: none;
 }
+/* Behind the letter itself: its plain gold shows wherever a browser fails to paint the gradient on top. */
 .wordmark__l::before {
+  z-index: -1;
   color: var(--ink);
   -webkit-text-stroke: 0.15em var(--ink);
   text-shadow:
@@ -2373,11 +2258,6 @@ body.has-board .menu {
     translate: 0 -0.5em;
     rotate: 20deg;
   }
-}
-.setup .wordmark,
-.lobby .wordmark {
-  display: flex;
-  width: fit-content;
 }
 
 /* ------------------------------------------------------------------ roll control */
@@ -2645,32 +2525,6 @@ body.has-board .menu {
   --u: calc(min(190px, var(--board) / 4) / 220);
 }
 
-/* Bot level picker under the seats. */
-.setup__level {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  align-items: center;
-  gap: 6px 12px;
-  margin-top: 14px;
-  padding: 10px 12px;
-  border-radius: 16px;
-  background: var(--cream-2);
-  text-align: left;
-}
-.setup__level .segmented {
-  justify-self: start;
-  background: var(--cream);
-}
-.setup__label {
-  font-weight: 900;
-}
-.setup__hint {
-  grid-column: 1 / -1;
-  margin: 0;
-  font-size: 13px;
-  opacity: 0.75;
-}
-
 /* ------------------------------------------------------------------ M5 content */
 /* The active world event: a small pill under the prompt in 3D, a card in the 2D side panel. */
 .world-banner {
@@ -2727,55 +2581,6 @@ body.has-board .menu {
 }
 .player__tag {
   white-space: nowrap;
-}
-/* Setup: each seat shows its token's skill under the name; rule toggles under the bot level. */
-.seat__who {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.seat__skill {
-  font-size: 12px;
-  font-weight: 800;
-  opacity: 0.7;
-}
-.seats.no-skills .seat__skill {
-  display: none;
-}
-.setup__rules {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: 10px;
-  text-align: left;
-}
-.setup__rule {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
-  border-radius: 16px;
-  background: var(--cream-2);
-  cursor: pointer;
-}
-.setup__rule input {
-  width: 20px;
-  height: 20px;
-  accent-color: var(--teal);
-  flex-shrink: 0;
-}
-.setup__rule span {
-  display: flex;
-  flex-direction: column;
-}
-.setup__rule small {
-  font-size: 12px;
-  opacity: 0.7;
-}
-@media (max-width: 520px) {
-  .setup__rules {
-    grid-template-columns: 1fr;
-  }
 }
 
 /* ------------------------------------------------------------------ phones (M6, same rules as Chef Intern) */
@@ -2930,8 +2735,8 @@ body.has-board .rail {
   }
 }
 
-/* An upright phone's popups span the width, so they cover the edge buttons instead of sitting under them. */
-@media (max-width: 900px) and (orientation: portrait) {
+/* A phone's popups span the width, upright or sideways, so they cover the edge buttons instead of sitting under them. */
+@media (max-width: 900px) and (orientation: portrait), (max-height: 500px) {
   .modal {
     z-index: 65;
   }
@@ -2943,34 +2748,7 @@ body.has-board .rail {
     place-items: start center;
     padding: calc(max(14px, env(safe-area-inset-top)) + 54px) max(10px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
   }
-  .setup {
-    padding-left: 10px;
-    padding-right: 10px;
-  }
-  .seat {
-    grid-template-columns: auto 38px minmax(0, 1fr) auto;
-    gap: 8px;
-    padding: 6px 8px;
-  }
-  .seat--lobby {
-    grid-template-columns: 38px minmax(0, 1fr) auto;
-  }
-  .seat__name--open {
-    font-size: 13px;
-  }
-  .seat .player__avatar {
-    width: 38px;
-    height: 38px;
-    font-size: 22px;
-  }
-  .seat .segmented button {
-    padding-left: 10px;
-    padding-right: 10px;
-  }
-  .seat input[type='text'] {
-    min-width: 0;
-    width: 100%;
-  }
+
 }
 @media (max-width: 400px) {
   .wordmark--xl {
@@ -3091,7 +2869,7 @@ body.has-board .rail {
   overflow: hidden;
   background: linear-gradient(var(--sky), var(--low) 54%, var(--water) 54.2%, var(--deep));
   color: #fff;
-  animation: loading-in 0.3s 0.3s both;
+  animation: loading-in 0.25s both;
 }
 .voyage[data-theme='volcano'] { --sky: #5d8cb8; --low: #f0c8b0; --water: #2b8c96; --deep: #0a4c6b; }
 
@@ -3234,9 +3012,8 @@ body.has-board .rail {
   width: max(var(--h) - 8px, var(--p) * 100%);
   border-radius: 99px;
   background: linear-gradient(rgb(255 255 255 / 0.65) 14%, transparent 44%), linear-gradient(#ffd84d, #f39a1b);
-  transition: width 0.5s ease-out;
 }
-/* A die rolls along the bar. */
+/* A die rolls along the bar. No transitions here: the script moves both every frame, and easing on top would leave them behind the number. */
 .voyage__bar b {
   --d: calc(var(--h) * 1.5);
   position: absolute;
@@ -3255,7 +3032,6 @@ body.has-board .rail {
     radial-gradient(circle at 75% 25%, var(--ink) 0 10%, transparent 12%),
     #fffaf0;
   transform: rotate(calc(var(--p) * 1080deg));
-  transition: left 0.5s ease-out, transform 0.5s ease-out;
 }
 .voyage__percent {
   min-width: 2.6em;
@@ -3318,3 +3094,1100 @@ body.has-board .rail {
   .voyage__bar b { transform: none; }
 }
 @keyframes loading-in { from { opacity: 0; } }
+
+/* ------------------------------------------------------------------ setup and lobby: the crew in front of their next island */
+.play {
+  place-items: stretch;
+  padding: 0;
+  color: #fff;
+}
+.play__bg {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: linear-gradient(#7db4e6, #e3f0f6 54%, #2aa6c4 54.2%, #0b6c93);
+}
+.play__bg img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 70% 40%;
+  scale: 1.02;
+  filter: blur(2px) saturate(1.05);
+}
+.play__bg::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(rgb(9 62 98 / 0.42), rgb(9 62 98 / 0.06) 38%, rgb(6 46 78 / 0.62));
+}
+.play__page {
+  min-width: 0;
+  --gap: clamp(8px, 1.7vh, 18px);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap);
+  width: min(1120px, 100%);
+  min-height: 100%;
+  margin: 0 auto;
+  padding: max(14px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+}
+.play__top {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 52px;
+}
+.play__top > * {
+  grid-area: 1 / 1;
+}
+.play__back {
+  justify-self: start;
+  align-self: start;
+}
+.play .wordmark {
+  display: flex;
+  width: fit-content;
+  font-size: clamp(38px, 7.6vh, 62px);
+}
+.play__mode {
+  display: flex;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgb(10 42 72 / 0.55);
+  box-shadow: 0 0 0 2px rgb(255 255 255 / 0.25);
+}
+.play__mode button {
+  border: 0;
+  border-radius: 999px;
+  padding: 8px 24px;
+  background: transparent;
+  color: #fff;
+  font: 900 15px var(--font-body);
+}
+.play__mode button[aria-selected='true'] {
+  background: var(--cream);
+  color: var(--ink);
+  box-shadow: 0 2px 6px rgb(0 20 40 / 0.3);
+}
+.play__world {
+  margin: calc(var(--gap) * -0.35) 0 0;
+  font-size: 15px;
+  font-weight: 800;
+  text-shadow: 0 1px 3px rgb(0 30 60 / 0.7);
+}
+.play__world b {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 18px;
+  letter-spacing: 0.02em;
+  color: #ffe28a;
+}
+.play__pane {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--gap) * 1.2);
+  width: 100%;
+  min-width: 0;
+}
+.play__pane[hidden] {
+  display: none;
+}
+
+/* The explorers stand taller than their cards, so there is headroom above each. */
+.crew {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(10px, 1.6vw, 18px);
+  width: 100%;
+  padding-top: 10px;
+}
+.crew-card {
+  --pc: #999;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  background: var(--cream);
+  color: var(--ink);
+  text-align: center;
+  box-shadow:
+    0 0 0 3px var(--pc),
+    0 0 0 6px #fff,
+    0 12px 26px rgb(4 36 64 / 0.4);
+}
+.crew-card__art {
+  position: relative;
+  height: clamp(100px, 36vh - 92px, 240px);
+  border-radius: 17px 17px 0 0;
+  background:
+    radial-gradient(circle at 50% 62%, rgb(255 255 255 / 0.6), transparent 58%),
+    linear-gradient(color-mix(in srgb, var(--pc) 62%, #fff), color-mix(in srgb, var(--pc) 88%, #fff));
+}
+.crew-card__pic {
+  display: block;
+  object-fit: contain;
+  object-position: bottom;
+}
+.crew-card .crew-card__pic {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: calc(100% + 14px);
+  transform-origin: bottom;
+  transition: transform 0.25s var(--ease-out), filter 0.25s, opacity 0.25s;
+}
+.crew-card:hover .crew-card__pic {
+  transform: scale(1.04);
+}
+.crew-card__seat {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  padding: 2px 9px 3px;
+  border-radius: 999px;
+  background: #fff;
+  color: color-mix(in srgb, var(--pc) 72%, #000);
+  font-size: 13px;
+  font-weight: 900;
+}
+.crew-card__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px 12px;
+}
+.crew-card__name {
+  margin: 0;
+  width: 100%;
+  min-width: 0;
+  padding: 3px 8px 4px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+  font: 400 21px/1.2 var(--font-display);
+  letter-spacing: 0.02em;
+  text-align: center;
+  text-overflow: ellipsis;
+}
+/* Text a player can change looks like a field, also before it is touched. */
+input.crew-card__name {
+  background: #fff;
+  box-shadow: 0 0 0 2px var(--cream-2) inset;
+  cursor: text;
+}
+input.crew-card__name:hover {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--pc) 55%, #fff) inset;
+}
+input.crew-card__name:focus {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--pc) inset;
+}
+.crew-card__name--open {
+  color: var(--ink-soft);
+}
+.crew-card__skill {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--ink-soft);
+}
+.crew-card__skill b {
+  font-size: 14px;
+  font-weight: 900;
+  color: var(--ink);
+  word-spacing: 0.15em;
+}
+.crew--no-skills .crew-card__skill {
+  display: none;
+}
+.crew-card .segmented {
+  display: flex;
+  width: 100%;
+}
+.crew-card .segmented button {
+  flex: 1;
+  padding: 6px 4px;
+}
+.crew-card.is-off {
+  box-shadow:
+    0 0 0 3px #a9b3bf,
+    0 0 0 6px #fff,
+    0 8px 18px rgb(4 36 64 / 0.3);
+  background: #f3efe6;
+}
+.crew-card.is-off .crew-card__art {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+.crew-card.is-off :is(.crew-card__name, .crew-card__skill) {
+  opacity: 0.45;
+}
+.crew-card.is-open .crew-card__pic {
+  filter: brightness(0) opacity(0.28);
+}
+.crew-card.is-you {
+  box-shadow:
+    0 0 0 3px var(--pc),
+    0 0 0 7px #ffd84d,
+    0 12px 26px rgb(4 36 64 / 0.4);
+}
+.crew-card__chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  min-height: 21px;
+}
+
+/* The match's settings and START, in one bar. */
+.play__dock {
+  display: grid;
+  grid-template-columns: minmax(230px, 1.5fr) 1fr 1fr auto;
+  align-items: stretch;
+  border-radius: 20px;
+  background: var(--cream);
+  color: var(--ink);
+  box-shadow:
+    0 0 0 3px var(--gold),
+    0 12px 26px rgb(4 36 64 / 0.4);
+}
+.play__rule {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-content: center;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 10px 16px;
+  border-right: 2px solid var(--cream-2);
+  text-align: left;
+}
+.play__rule b {
+  font-weight: 900;
+  white-space: nowrap;
+}
+.play__rule small {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--ink-soft);
+}
+label.play__rule {
+  cursor: pointer;
+}
+.play__rule--level.is-idle {
+  opacity: 0.4;
+}
+.play__rule .segmented button {
+  padding: 5px 12px;
+}
+.play__rule input {
+  appearance: none;
+  position: relative;
+  width: 44px;
+  height: 26px;
+  margin: 0;
+  border-radius: 999px;
+  background: #c3bba7;
+  cursor: pointer;
+  transition: background 0.18s;
+}
+.play__rule input::after {
+  content: '';
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  width: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+  transition: translate 0.18s var(--ease-out);
+}
+.play__rule input:checked {
+  background: var(--teal);
+}
+.play__rule input:checked::after {
+  translate: 18px 0;
+}
+.play__go {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 6px;
+  padding: 10px 16px;
+}
+.play__start {
+  min-width: 210px;
+  font-size: 24px;
+}
+.play__tally {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--ink-soft);
+}
+
+/* Online: the crew looks over the top of one card with the two ways in. */
+.play__online {
+  gap: 0;
+  align-items: center;
+}
+.play__crowd {
+  display: flex;
+  justify-content: center;
+  height: clamp(80px, 22vh, 190px);
+}
+.play__crowd img {
+  width: auto;
+  height: 112%;
+  margin: 0 -2.2%;
+}
+.play__card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(720px, 100%);
+  padding: 18px 22px 22px;
+  border-radius: 20px;
+  background: var(--cream);
+  color: var(--ink);
+  box-shadow:
+    0 0 0 3px var(--gold),
+    0 12px 26px rgb(4 36 64 / 0.4);
+}
+.play__field {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 14px;
+  font-weight: 900;
+}
+.play__field input,
+.play__code {
+  min-width: 0;
+  width: 100%;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: #fff;
+  color: var(--ink);
+  font: 800 18px var(--font-body);
+  box-shadow: 0 0 0 2px var(--cream-2) inset;
+}
+.play__ways {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.play__ways section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px 18px;
+  border-radius: 16px;
+  background: #fbecc9;
+}
+.play__ways h2 {
+  margin: 0;
+  font: 400 22px var(--font-display);
+}
+.play__ways p {
+  flex: 1;
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--ink-soft);
+}
+.play__join {
+  display: flex;
+  gap: 10px;
+}
+.play__code {
+  flex: 1;
+  font: 400 24px var(--font-display);
+  letter-spacing: 0.2em;
+  text-align: center;
+}
+.play__error {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #ffe1e1;
+  color: #a1121a;
+  font-weight: 800;
+}
+
+/* Lobby */
+.lobby__code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 16px;
+}
+.lobby__label {
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 3px rgb(0 30 60 / 0.7);
+}
+.lobby__letters {
+  display: flex;
+  gap: 7px;
+}
+.lobby__letters b {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 54px;
+  border-radius: 12px;
+  background: #fff;
+  font: 400 34px var(--font-display);
+  color: var(--ink);
+  box-shadow:
+    0 0 0 3px var(--gold) inset,
+    0 4px 0 #b98422;
+}
+.lobby__link {
+  margin: 0;
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: #ffe1e1;
+  color: #a1121a;
+  font-weight: 800;
+}
+.play__dock--lobby {
+  grid-template-columns: auto 1fr auto;
+  width: 100%;
+}
+.play__dock--lobby .play__rule:empty,
+.lobby__controls:empty {
+  display: none;
+}
+.lobby__status {
+  align-self: center;
+  margin: 0;
+  padding: 14px 18px;
+  font-weight: 800;
+  color: var(--ink-soft);
+}
+
+@media (max-width: 860px) {
+  .play__dock {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .play__rule--level,
+  .play__go {
+    grid-column: 1 / -1;
+  }
+  .play__rule--level {
+    border-right: 0;
+    border-bottom: 2px solid var(--cream-2);
+  }
+  .play__rule:nth-child(3) {
+    border-right: 0;
+  }
+  .play__go {
+    border-top: 2px solid var(--cream-2);
+  }
+  .play__start {
+    width: 100%;
+  }
+  .play__go {
+    justify-items: stretch;
+    text-align: center;
+  }
+}
+/* Phones held upright: two by two, and START stays in reach at the bottom. */
+@media (max-width: 640px) {
+  .play__page {
+    --gap: 12px;
+    justify-content: flex-start;
+    padding-left: max(14px, env(safe-area-inset-left));
+    padding-right: max(14px, env(safe-area-inset-right));
+    padding-bottom: 0;
+  }
+  .play__top {
+    grid-template-columns: auto minmax(0, 1fr) 100px;
+    min-height: 50px;
+  }
+  .play__top > * {
+    grid-area: auto;
+  }
+  .play .wordmark {
+    margin-bottom: 0;
+    font-size: min(30px, 7.3vw);
+  }
+  .crew {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 12px;
+  }
+  .crew-card .segmented button {
+    padding: 7px 0;
+    font-size: 13px;
+  }
+  .crew-card__art {
+    height: clamp(92px, 14vh, 130px);
+  }
+  .crew-card__body {
+    gap: 5px;
+    padding: 8px 8px 10px;
+  }
+  .crew-card__name {
+    font-size: 18px;
+  }
+  .crew-card__skill {
+    font-size: 11.5px;
+    line-height: 1.22;
+  }
+  .play__pane:not(.play__online) {
+    padding-bottom: calc(max(12px, env(safe-area-inset-bottom)) + 92px);
+  }
+  .play__dock .play__go {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 5;
+    padding: 10px 14px max(12px, env(safe-area-inset-bottom));
+    border: 0;
+    background: var(--cream);
+    box-shadow: 0 -3px 0 var(--gold), 0 -10px 24px rgb(4 36 64 / 0.35);
+  }
+  .play__ways {
+    grid-template-columns: 1fr;
+  }
+  .play__card {
+    padding: 14px 14px 18px;
+    margin-bottom: 20px;
+  }
+  .play__crowd {
+    height: 110px;
+  }
+  .play__dock--lobby {
+    grid-template-columns: 1fr;
+    margin-bottom: 110px;
+  }
+  /* No room beside the buttons: the ping goes under the way back. */
+  body:not(.has-board) .pulse {
+    position: fixed;
+    top: calc(max(14px, env(safe-area-inset-top)) + 46px);
+    left: max(16px, env(safe-area-inset-left));
+    right: auto;
+    translate: none;
+  }
+  .play__rule {
+    padding: 10px;
+  }
+  .play__rule b {
+    font-size: 14px;
+  }
+  .play__dock--lobby .play__rule {
+    border-right: 0;
+  }
+}
+/* Phones on their side: the tabs share the first row, and the cards keep only what matters. */
+@media (max-height: 460px) and (min-width: 641px) {
+  .play__page {
+    --gap: 8px;
+    padding-top: max(8px, env(safe-area-inset-top));
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+  .play__top {
+    min-height: 0;
+    height: 42px;
+  }
+  .play__top .wordmark {
+    display: none;
+  }
+  .play__page > .lobby__code,
+  .play__page > .lobby__code:first-child {
+    margin-top: calc(-50px + var(--gap) / 2);
+  }
+  .play__dock.play__dock--lobby {
+    grid-template-columns: auto 1fr auto;
+  }
+  .play__mode {
+    position: absolute;
+    top: max(8px, env(safe-area-inset-top));
+  }
+  .play__world {
+    margin: 0;
+    font-size: 13px;
+  }
+  .play__world b {
+    font-size: 15px;
+  }
+  .crew-card__art {
+    height: 92px;
+  }
+  .crew-card__body {
+    gap: 4px;
+    padding: 6px 8px 8px;
+  }
+  .crew-card__name {
+    font-size: 17px;
+  }
+  .crew-card__skill span {
+    display: none;
+  }
+  .play__dock:not(.play__dock--lobby) {
+    grid-template-columns: auto auto auto 1fr;
+  }
+  .play__dock .play__rule,
+  .play__dock .play__go {
+    grid-column: auto;
+    border: 0;
+    border-right: 2px solid var(--cream-2);
+    padding: 6px 10px;
+  }
+  .play__dock .play__go {
+    border-right: 0;
+  }
+  .play__rule small,
+  .play__tally {
+    display: none;
+  }
+  .play__rule b {
+    font-size: 13px;
+  }
+  .play__start {
+    min-width: 0;
+    padding: 8px 14px 10px;
+    font-size: 18px;
+  }
+  .play__crowd {
+    display: none;
+  }
+  .lobby__letters b {
+    width: 38px;
+    height: 42px;
+    font-size: 26px;
+  }
+}
+
+/* Narrow screens: the labels get a row of their own above the picture, where they would hide half the sky. */
+@media (max-width: 640px) {
+  .postcard--sight .postcard__scene {
+    height: auto;
+    aspect-ratio: auto;
+    padding-top: 54px;
+    border-radius: 0;
+    overflow: visible;
+    background: none;
+    box-shadow: none;
+  }
+  .postcard--sight .scene-art {
+    position: relative;
+    aspect-ratio: 560 / 220;
+    border-radius: 12px;
+    box-shadow: 0 0 0 2px var(--gold-dark);
+  }
+  .postcard--sight .scene-art__img {
+    border-radius: 12px;
+  }
+  .postcard--sight .scene-art__stamp {
+    left: 2px;
+    top: -51px;
+  }
+  .postcard--sight .scene-art__caption {
+    left: 62px;
+    top: -49px;
+  }
+  .postcard--sight .scene-art__caption:first-child,
+  .postcard--sight .scene-art__img + .scene-art__caption {
+    left: 0;
+  }
+  .postcard--sight .postcard__scene .postmark {
+    right: 0;
+    top: 4px;
+  }
+  .postcard--sight .scene-art__caption,
+  .postcard--sight .postcard__scene .postmark {
+    padding-left: 4px;
+    padding-right: 4px;
+    background: none;
+    box-shadow: none;
+  }
+}
+
+/* Low screens: the sight stands beside its facts, so the whole card fits without cropping the picture. */
+@media (max-height: 620px) and (min-width: 641px) {
+  .postcard--sight {
+    display: grid;
+    grid-template-columns: 1.15fr 1fr;
+    align-items: center;
+    gap: 20px;
+    width: min(860px, 100%);
+    padding: 14px 18px 16px 14px;
+  }
+  .postcard--sight .postcard__scene {
+    height: auto;
+  }
+  .postcard--sight .postcard__title {
+    margin-top: 0;
+    font-size: 26px;
+  }
+  .postcard--sight .postcard__actions {
+    gap: 10px;
+  }
+  .postcard--sight .postcard__actions .btn {
+    min-width: 0;
+    flex: 1;
+    max-width: 200px;
+  }
+}
+@media (max-height: 460px) and (min-width: 641px) {
+  /* Clear of the round buttons at the edge. */
+  .postcard--sight {
+    width: min(860px, 100vw - 150px);
+  }
+  .postcard--sight .levels {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .postcard--sight .level {
+    flex: 1;
+    min-width: 0;
+    padding: 6px 4px;
+  }
+  .postcard--sight .rent-table :is(td, th) {
+    padding: 2px 10px;
+    font-size: 13px;
+  }
+  .postcard--sight .postcard__note {
+    margin-top: 4px;
+    font-size: 12px;
+  }
+}
+
+/* A phone on its side: the menu goes wide instead of running off the screen. */
+@media (max-height: 460px) {
+  .menu__card {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 22px;
+    width: min(500px, calc(100vw - 96px));
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+  }
+  .menu__title,
+  .menu__card > .menu__row:nth-of-type(n + 5),
+  .menu__actions {
+    grid-column: 1 / -1;
+  }
+  .menu__actions {
+    flex-direction: row;
+  }
+  .menu__actions .menu__item {
+    flex: 1;
+    white-space: nowrap;
+  }
+}
+
+/* Upright phones: the prompt stays on one line when it can, so it leaves the island in view. */
+@media (max-width: 640px) {
+  .hud .prompt__ribbon {
+    width: max-content;
+    max-width: calc(100vw - 28px);
+    padding: 3px 16px 5px;
+    font-size: 17px;
+    text-wrap: balance;
+  }
+}
+
+/* ------------------------------------------------------------------ Wonders: the steps to a Tourism Monopoly */
+.tile-label.is-built .tile-label__icon { visibility: hidden; }
+.tourism {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  width: 100%;
+  margin: 4px 0 2px;
+  padding: 0;
+  list-style: none;
+}
+.tourism__step {
+  position: relative;
+  display: grid;
+  align-content: space-between;
+  justify-items: center;
+  gap: 3px;
+  padding: 8px 4px;
+  border: 2px solid #efe2c2;
+  border-radius: 14px;
+  background: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.15;
+  text-align: center;
+  color: var(--ink-soft, #55618a);
+}
+.tourism__step b { color: var(--ink); }
+.tourism__stars { color: #d9cba8; font-size: 15px; letter-spacing: -1px; }
+.tourism__step.is-done { background: #fff6dc; }
+.tourism__step.is-done .tourism__stars,
+.tourism__step.is-now .tourism__stars { color: #f0a01c; }
+.tourism__step.is-now { border-color: var(--teal); background: #e3f6f4; box-shadow: 0 3px 0 var(--teal); }
+@media (max-width: 640px), (max-height: 520px) {
+  .tourism { gap: 5px; }
+  .tourism__step { padding: 6px 2px; border-radius: 11px; font-size: 11.5px; }
+}
+
+/* ------------------------------------------------------------------ home: small buttons under the two big ones */
+.home__more {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 18px;
+}
+.home-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 16px 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(6 48 74 / 0.72);
+  box-shadow: 0 0 0 2px rgb(255 255 255 / 0.28) inset;
+  color: #fff;
+  font: 800 15px/1 var(--font-body);
+  cursor: pointer;
+  transition: background 0.15s, transform 0.12s;
+}
+.home-chip[hidden] { display: none; }
+.home-chip:active { transform: scale(0.96); }
+.home-chip:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.home-chip__icon { display: grid; }
+.home-chip__icon svg { width: 21px; height: 21px; }
+@media (hover: hover) {
+  .home-chip:hover { background: rgb(6 48 74 / 0.92); }
+}
+
+/* A phone held sideways: the title, both buttons and the small ones all fit without scrolling. */
+@media (max-height: 500px) {
+  .home__center { padding: 4px 24px 26px; }
+  .home__dice { position: absolute; top: 0; right: 100%; margin: 0; }
+  .home .wordmark--xl { --wm: min(23vh, 11.5vw); }
+  .home__tag { margin: 4px 0 10px; font-size: 15px; }
+  .home__btn { min-width: 210px; padding: 7px 22px 9px; font-size: 21px; }
+  .home__more { flex-wrap: nowrap; margin-top: 10px; }
+  .home-chip { min-height: 38px; font-size: 13.5px; white-space: nowrap; }
+  .home__foot { display: none; }
+  .home-card { width: 150px; }
+}
+/* Two fingers zoom the board on a touch screen (and the menu has a slider), so the edge keeps only what matters. */
+@media (max-height: 500px) and (pointer: coarse) {
+  .rail__zoom { display: none; }
+}
+.fs-tip__steps small { color: var(--ink-soft); font-size: 12px; font-weight: 700; }
+.fs-tip__icon { justify-self: center; }
+@media (max-height: 500px) {
+  .fs-tip { width: min(560px, 100%); }
+  .fs-tip__steps { margin: 12px 0 6px; }
+  .fs-tip__steps li { gap: 4px; padding: 8px; }
+}
+/* These cards are wide enough to reach the round buttons on a phone held sideways. */
+.modal--fs, .modal--help { z-index: 65; }
+@media (max-height: 330px) {
+  .home__dice { display: none; }
+}
+/* Safari on its side, with its own bars: barely 260 pixels are left, so the setup keeps only faces, names and choices. */
+@media (max-height: 340px) and (min-width: 641px) {
+  .play__page { --gap: 6px; padding-top: 6px; padding-bottom: 6px; justify-content: flex-start; }
+  .play__top { height: 38px; }
+  .play__mode { top: 6px; }
+  .play__world, .crew-card__skill { display: none; }
+  .crew-card__art { height: 62px; }
+  .crew-card__body { padding: 5px 8px 7px; }
+  .rail { top: 6px; }
+}
+/* Beside the round buttons on a low screen, clear of the player cards above and below them. */
+@media (max-height: 500px) {
+  body.has-board .pulse { top: 50%; right: calc(100% + 8px); bottom: auto; left: auto; translate: 0 -50%; }
+}
+
+/* ------------------------------------------------------------------ moments on the board */
+/* Pins hang over a tile: their bottom centre sits on the point the board gives them. */
+.pins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 3; }
+.pin { position: absolute; left: 0; top: 0; transform: translate(-50%, -100%); white-space: nowrap; pointer-events: none; z-index: 6; }
+.pin--target {
+  --tone: #e39a10;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 13px 5px 5px;
+  border: 3px solid var(--tone);
+  border-radius: 999px;
+  background: #fffaf0;
+  box-shadow: 0 5px 14px rgb(8 30 60 / 0.35);
+  animation: pin-drop 380ms var(--ease-out) backwards, pin-bob 1s 380ms ease-in-out infinite;
+}
+.pin--target::after {
+  content: '';
+  position: absolute;
+  left: calc(50% + var(--tip, 0px));
+  top: calc(100% + 1px);
+  translate: -50% 0;
+  border: 9px solid transparent;
+  border-top: 12px solid var(--tone);
+  border-bottom: 0;
+}
+.pin--target.is-rent { --tone: var(--coral); }
+.pin--target.is-mine { --tone: var(--teal); }
+.pin__steps {
+  display: grid;
+  place-items: center;
+  min-width: 40px;
+  height: 40px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--tone);
+  color: #fff;
+  font: 400 25px/1 var(--font-display);
+}
+.pin__text { display: grid; line-height: 1.15; }
+.pin__name { display: flex; align-items: center; gap: 6px; font: 400 17px/1.1 var(--font-display); }
+.pin__flag { width: 23px; height: 17px; object-fit: cover; border-radius: 3px; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.18); }
+.pin__icon { font-size: 18px; line-height: 1; }
+.pin__note { font-size: 13px; font-weight: 900; color: var(--ink-soft); }
+.pin--target.is-rent .pin__note { color: var(--coral-dark); }
+.pin--target.is-mine .pin__note { color: var(--teal-dark); }
+
+.pin--money { display: grid; justify-items: center; animation: pin-rise 1500ms var(--ease-out) forwards; }
+.pin__label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 11px;
+  border-radius: 999px;
+  background: #0b7871;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 900;
+}
+.pin__times { padding: 0 5px; border-radius: 6px; background: #ffd34d; color: var(--ink); font-style: normal; }
+.pin__amount {
+  color: #ffd83d;
+  font: 400 clamp(30px, 4.6vmin, 46px)/1.05 var(--font-display);
+  -webkit-text-stroke: 7px #7a3f00;
+  paint-order: stroke fill;
+}
+.pin--money.is-minus .pin__label { background: var(--coral-dark); }
+.pin--money.is-minus .pin__amount { color: #fff; font-size: clamp(24px, 3.6vmin, 36px); -webkit-text-stroke-color: #a92a2f; }
+
+.pin--rent {
+  display: grid;
+  justify-items: center;
+  padding: 3px 10px 4px;
+  border-radius: 11px;
+  background: var(--ink);
+  color: #fff;
+  line-height: 1.1;
+  animation: pin-drop 380ms var(--ease-out) backwards;
+}
+.pin--rent s { font-size: 12px; color: #b9c3dc; }
+.pin--rent b { font: 400 18px/1.05 var(--font-display); color: #ffd83d; }
+
+@keyframes pin-drop { from { opacity: 0; transform: translate(-50%, -190%) scale(0.7); } }
+@keyframes pin-bob { 50% { transform: translate(-50%, calc(-100% - 7px)); } }
+@keyframes pin-rise {
+  0% { opacity: 0; transform: translate(-50%, -60%) scale(0.4); }
+  18% { opacity: 1; transform: translate(-50%, -112%) scale(1.12); }
+  30% { transform: translate(-50%, -112%) scale(1); }
+  78% { opacity: 1; transform: translate(-50%, -135%); }
+  100% { opacity: 0; transform: translate(-50%, -165%); }
+}
+
+.player__cash.is-gain { animation: cash-gain 700ms var(--ease-out); }
+@keyframes cash-gain { 30% { scale: 1.22; color: var(--teal); } }
+
+/* The announcement of a full colour set. */
+.set-banner {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  z-index: 41;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  width: max-content;
+  max-width: min(440px, calc(100vw - 28px));
+  padding: 30px 30px 18px;
+  border: 4px solid #fff;
+  border-radius: 24px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--group) 82%, #fff) 0%, var(--group) 55%, color-mix(in srgb, var(--group) 78%, #000) 100%);
+  box-shadow: 0 0 0 4px #e0a93b, 0 22px 50px rgb(6 30 60 / 0.5);
+  color: #fff;
+  text-align: center;
+  pointer-events: none;
+  translate: -50% -50%;
+  animation: set-in 520ms cubic-bezier(0.2, 1.5, 0.4, 1) backwards;
+}
+.set-banner.is-leaving { opacity: 0; scale: 0.92; transition: opacity 260ms, scale 260ms; }
+.set-banner__flags { display: flex; gap: 8px; margin-top: -56px; }
+.set-banner__flag { display: grid; padding: 4px; border-radius: 9px; background: #fff; box-shadow: 0 4px 0 #e0a93b, 0 8px 14px rgb(0 0 0 / 0.25); animation: flag-in 420ms cubic-bezier(0.2, 1.6, 0.4, 1) backwards; }
+.set-banner__flag:nth-child(1) { animation-delay: 180ms; }
+.set-banner__flag:nth-child(2) { animation-delay: 270ms; }
+.set-banner__flag:nth-child(3) { animation-delay: 360ms; }
+.set-banner__flag .pin__flag { width: 56px; height: 40px; border-radius: 6px; }
+.set-banner__title { font: 400 clamp(26px, 6vmin, 36px)/1.05 var(--font-display); text-shadow: 0 3px 0 rgb(0 0 0 / 0.28); }
+.set-banner__who { font-size: 15px; font-weight: 800; text-wrap: balance; text-shadow: 0 1px 2px rgb(0 0 0 / 0.35); }
+.set-banner__stamp {
+  margin-top: 4px;
+  padding: 3px 20px 5px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #ffe680, #ffbf2e);
+  box-shadow: 0 4px 0 #a8731c;
+  color: #5a2a00;
+  font: 400 32px/1.15 var(--font-display);
+  animation: stamp 420ms 560ms cubic-bezier(0.2, 1.5, 0.4, 1) backwards;
+}
+.set-banner__crown { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 13.5px; font-weight: 800; text-shadow: 0 1px 2px rgb(0 0 0 / 0.35); }
+.set-banner__crown i { font-style: normal; font-size: 19px; line-height: 1; opacity: 0.4; }
+.set-banner__crown i.is-on { opacity: 1; color: #ffe05a; }
+@keyframes set-in { from { opacity: 0; scale: 0.4; } }
+@keyframes flag-in { from { opacity: 0; transform: translateY(26px) rotate(-12deg) scale(0.5); } }
+@keyframes stamp { from { opacity: 0; scale: 2.4; rotate: -10deg; } }
+/* On upright phones it stands over the sea above the board, so the lit tiles stay in view. */
+@media (max-aspect-ratio: 3/4) {
+  .set-banner { top: 36.5%; padding: 24px 20px 13px; gap: 3px; }
+  .set-banner__flags { margin-top: -46px; }
+  .set-banner__flag .pin__flag { width: 46px; height: 33px; }
+  .set-banner__title { font-size: 27px; }
+  .set-banner__who { font-size: 13.5px; }
+  .set-banner__stamp { font-size: 25px; }
+}
+@media (max-height: 430px) {
+  .set-banner { padding: 24px 26px 12px; gap: 2px; }
+  .set-banner__flags { margin-top: -44px; }
+  .set-banner__stamp { font-size: 25px; }
+}
+
+/* The same marks on the flat board. */
+.tile.is-ahead { box-shadow: 0 0 0 3px #ffd34d inset; }
+.tile.is-target { z-index: 2; animation: target-pulse 700ms ease-in-out infinite; }
+.tile.is-set { animation: set-glow 1.8s ease-in-out infinite; }
+@keyframes target-pulse { 50% { box-shadow: 0 0 0 4px var(--target), 0 0 16px 4px var(--target); } }
+@keyframes set-glow { 50% { box-shadow: 0 0 0 3px var(--owner) inset, 0 0 11px 2px var(--owner); } }
+@media (max-width: 520px) {
+  .pin--target { gap: 6px; padding-right: 11px; }
+  .pin__steps { min-width: 34px; height: 34px; font-size: 21px; }
+  .pin__name { font-size: 15px; }
+}

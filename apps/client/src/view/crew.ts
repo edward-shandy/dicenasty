@@ -1,0 +1,39 @@
+import { SKILL_OF, SKILL_TEXT, type TokenId } from '@dicenasty/engine';
+import { SKILL_ICON, TOKEN_COLOR } from '../format';
+import type { Theme } from '../three/theme';
+import { el } from './dom';
+import { backdrop } from './voyage';
+import { wordmark } from './wordmark';
+
+/** The four explorers as 3D portraits on a clear ground, rendered by tools/blender/voyage/portraits.py. */
+const portraits = import.meta.glob<string>('../assets/crew/*.webp', { eager: true, query: '?url', import: 'default' });
+
+export const portrait = (token: TokenId): HTMLElement =>
+  el('img', { class: 'crew-card__pic', src: portraits[`../assets/crew/${token}.webp`], alt: '', width: 440, height: 400 });
+
+/** One player's card: the explorer, whatever names them, their skill, and a foot with the seat's controls or state. */
+export function crewCard(token: TokenId, seat: number, name: HTMLElement, foot: HTMLElement): HTMLElement {
+  const skill = SKILL_TEXT[SKILL_OF[token]];
+  return el(
+    'div',
+    { class: 'crew-card', style: `--pc:${TOKEN_COLOR[token]}` },
+    el('div', { class: 'crew-card__art', 'aria-hidden': 'true' }, portrait(token), el('b', { class: 'crew-card__seat' }, `P${seat}`)),
+    el(
+      'div',
+      { class: 'crew-card__body' },
+      name,
+      el('p', { class: 'crew-card__skill' }, el('b', {}, `${SKILL_ICON[SKILL_OF[token]]} ${skill.title}`), el('span', {}, skill.text)),
+      foot,
+    ),
+  );
+}
+
+/** The page the setup screen and the lobby share: an island to sail to, a way back, and the game's name. */
+export function crewPage(theme: Theme, back: HTMLElement, ...content: (HTMLElement | null)[]): HTMLElement {
+  return el(
+    'main',
+    { class: 'screen play' },
+    el('div', { class: 'play__bg', 'aria-hidden': 'true' }, backdrop(theme)),
+    el('div', { class: 'play__page' }, el('header', { class: 'play__top' }, back, wordmark('sm')), ...content),
+  );
+}

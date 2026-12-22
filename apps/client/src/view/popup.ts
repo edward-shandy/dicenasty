@@ -1,6 +1,6 @@
-import { ECONOMY, FORTUNE_TEXT, WORLD_TEXT, GROUPS, isCountry, isProperty, levelCost, netWorth, playerById, propertyTile, rentFor, round10, tileAt } from '@dicenasty/engine';
+import { ECONOMY, FORTUNE_TEXT, WORLD_TEXT, GROUPS, isCountry, isProperty, levelCost, netWorth, playerById, propertyTile, rentFor, round10, tileAt, wondersOwned } from '@dicenasty/engine';
 import type { ActiveWorldEvent, BuildOption, FortuneCardId, GameState, Level, PendingDecision, PlayerId } from '@dicenasty/engine';
-import { CARD_TINT, LEVEL_ICON, LEVEL_NAME, TOKEN_EMOJI, WIN_TEXT, WORLD_ICON, money, tileColor, worldTitle } from '../format';
+import { CARD_TINT, LEVEL_ICON, LEVEL_NAME, TOKEN_EMOJI, TOURISM_NAME, WIN_TEXT, WORLD_ICON, money, tileColor, worldTitle } from '../format';
 import { el, sleep } from './dom';
 import { FLAG_URL } from './flags';
 import { LANDMARKS, landmarkUrl } from './landmarks';
@@ -49,10 +49,28 @@ function sceneArt(tile: number): HTMLElement {
   const url = landmarkUrl(t.id);
   return el(
     'div',
-    { class: 'scene-art' },
+    // The small picture shows (blurred by its size) until the full one has arrived.
+    { class: 'scene-art', style: url ? `background-image:url("${landmarkUrl(t.id, true)}")` : undefined },
     url ? el('img', { class: 'scene-art__img', src: url, alt: `${landmark.name}, ${landmark.place}` }) : null,
     isCountry(t) ? el('div', { class: 'scene-art__stamp' }, el('img', { src: FLAG_URL[t.flag], alt: `Flag of ${t.name}` })) : null,
-    landmark ? el('span', { class: 'scene-art__caption' }, `${landmark.name} · ${landmark.place}`) : null,
+    landmark ? el('span', { class: 'scene-art__caption' }, el('b', {}, landmark.name), el('span', {}, landmark.place)) : null,
+  );
+}
+
+/** The four steps to a Tourism Monopoly with the rent each one brings; `held` marks how far a player is. */
+function tourism(held: number): HTMLElement {
+  return el(
+    'ol',
+    { class: 'tourism', 'aria-label': `Tourism: ${held} of 4 Wonders` },
+    ...[1, 2, 3, 4].map((n) =>
+      el(
+        'li',
+        { class: ['tourism__step', n < held && 'is-done', n === held && 'is-now'], 'aria-current': n === held ? 'step' : undefined },
+        el('span', { class: 'tourism__stars', 'aria-hidden': 'true' }, n === 4 ? '👑' : '★'.repeat(n)),
+        el('b', {}, TOURISM_NAME[n]),
+        el('span', { class: 'num' }, n === 4 ? 'You win!' : money(ECONOMY.wonderRent[n])),
+      ),
+    ),
   );
 }
 
@@ -121,7 +139,7 @@ export class Popups {
       const owner = prop ? playerById(state, prop.owner) : null;
       const rows = isCountry(tile)
         ? ([0, 1, 2, 3, 4] as Level[]).map((l) => [LEVEL_NAME[l], money(levelCost(tile, l)), money(round10(tile.price * ECONOMY.rentRate[l])), prop?.level === l] as const)
-        : [1, 2, 3, 4].map((n) => [`${n} Wonder${n > 1 ? 's' : ''}`, '', money(ECONOMY.wonderRent[n]), false] as const);
+        : [];
       const country = isCountry(tile);
       const table = el(
         'table',
@@ -132,7 +150,7 @@ export class Popups {
       const mates = isCountry(tile) ? GROUPS[tile.group].filter((i) => i !== index).map((i) => tileAt(i).name) : [];
       const note = isCountry(tile)
         ? `Own ${mates.join(' and ')} as well and rent doubles.`
-        : 'Wonders can\'t be built on or taken over; rent grows with every Wonder the owner holds.';
+        : 'Every Wonder you add makes all of yours grow, on the board and in rent. Own all four and you win on the spot.';
       spec = {
         label: `${tile.name} details`,
         sceneColor: tileColor(index),
@@ -141,7 +159,7 @@ export class Popups {
         ribbon: tile.name,
         title: owner ? `Owned by ${owner.name}` : 'For sale',
         sub: owner && isCountry(tile) ? `${LEVEL_NAME[prop!.level]}${prop!.festival ? ` · festival ×${2 ** prop!.festival}` : ''}` : undefined,
-        body: [table, el('p', { class: 'postcard__note' }, note)],
+        body: [country ? table : tourism(owner ? wondersOwned(state, owner.id) : 0), el('p', { class: 'postcard__note' }, note)],
         actions: [close],
         className: 'postcard--detail',
       };
@@ -170,20 +188,29 @@ export class Popups {
   }
 
   private build(spec: CardSpec): HTMLElement {
+    const sight = spec.art.classList.contains('scene-art');
     return el(
       'div',
-      { class: ['postcard', spec.className], role: 'dialog', 'aria-modal': 'true', 'aria-label': spec.label },
+      { class: ['postcard', sight && 'postcard--sight', spec.className], role: 'dialog', 'aria-modal': 'true', 'aria-label': spec.label },
       el(
         'div',
-        { class: 'postcard__scene', style: `--group:${spec.sceneColor}` },
-        spec.art,
-        spec.postmark ? el('div', { class: 'postmark' }, el('span', {}, spec.postmark[0]), el('strong', { class: 'num' }, spec.postmark[1])) : null,
+        { class: 'postcard__look' },
+        el(
+          'div',
+          { class: 'postcard__scene', style: `--group:${spec.sceneColor}` },
+          spec.art,
+          spec.postmark ? el('div', { class: 'postmark' }, el('span', {}, spec.postmark[0]), el('strong', { class: 'num' }, spec.postmark[1])) : null,
+        ),
+        el('div', { class: 'ribbon' }, spec.ribbon),
       ),
-      el('div', { class: 'ribbon' }, spec.ribbon),
-      el('h2', { class: 'postcard__title num' }, spec.title),
-      spec.sub ? el('p', { class: 'postcard__sub' }, spec.sub) : null,
-      ...(spec.body ?? []),
-      el('div', { class: 'postcard__actions' }, ...spec.actions),
+      el(
+        'div',
+        { class: 'postcard__info' },
+        el('h2', { class: 'postcard__title num' }, spec.title),
+        spec.sub ? el('p', { class: 'postcard__sub' }, spec.sub) : null,
+        ...(spec.body ?? []),
+        el('div', { class: 'postcard__actions' }, ...spec.actions),
+      ),
     );
   }
 
@@ -229,8 +256,8 @@ export class Popups {
         postmark: ['Land price', money(tile.price)],
         ribbon: tile.name,
         title: '',
-        sub: isCountry(tile) ? `${me.name}, pick how much to build right away.` : `${me.name}, Wonders can't be built on or taken over.`,
-        body: [p.options.length > 1 ? pick.node : el('span'), facts],
+        sub: isCountry(tile) ? `${me.name}, pick how much to build right away.` : `${me.name}, nobody can take a Wonder over. Collect all four to win.`,
+        body: [isCountry(tile) ? (p.options.length > 1 ? pick.node : el('span')) : tourism(wondersOwned(state, me.id) + 1), facts],
         actions: [button('BUY', '', () => onBuy(pick.selected().level)), button('PASS', 'coral', onPass)],
       },
       onPass,

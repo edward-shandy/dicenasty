@@ -1,4 +1,4 @@
-import { RuleError, botAction, createGame, defaultAction, step } from '@dicenasty/engine';
+import { RuleError, botAction, createGame, defaultAction, isCountry, ownsGroup, step, tileAt } from '@dicenasty/engine';
 import type { Action, GameEvent, GameState, PendingDecision, PlayerId, TokenId } from '@dicenasty/engine';
 import { NAME_MAX, SEAT_IDS, SEAT_TOKENS, TOKEN_NAME } from './protocol.js';
 import type { ClientMessage, RoomView, ServerMessage } from './protocol.js';
@@ -32,7 +32,9 @@ function eventMs(e: GameEvent): number {
     case 'ROLLED':
       return 1_400;
     case 'MOVED':
-      return e.via === 'roll' ? 200 + ((e.to - e.from + 32) % 32) * 220 : 1_200;
+      return e.via === 'roll' ? 950 + ((e.to - e.from + 32) % 32) * 220 : 1_200;
+    case 'SALARY':
+      return 850;
     case 'FORTUNE':
       return 1_600;
     case 'BANKRUPT':
@@ -40,6 +42,7 @@ function eventMs(e: GameEvent): number {
     case 'WORLD_EVENT':
       return 2_200;
     case 'RENT_PAID':
+      return 900;
     case 'TAKEOVER':
     case 'TAKEOVER_BLOCKED':
     case 'DEAL':
@@ -61,7 +64,21 @@ function eventMs(e: GameEvent): number {
   }
 }
 
-export const animationMs = (events: GameEvent[]): number => 300 + events.reduce((sum, e) => sum + eventMs(e), 0);
+/** How long clients celebrate a colour set, or a Wonder that makes the others grow. */
+const SET_MS = 4_200;
+const WONDER_MS = 700;
+
+function purchaseMs(e: GameEvent, before: GameState, after: GameState): number {
+  if (e.type !== 'BOUGHT' && e.type !== 'TAKEOVER' && e.type !== 'DEAL') return 0;
+  const tile = tileAt(e.tile);
+  if (tile.kind === 'wonder') return WONDER_MS;
+  const owner = after.properties[e.tile]?.owner;
+  if (!isCountry(tile) || !owner) return 0;
+  return ownsGroup(after, owner, tile.group) && !ownsGroup(before, owner, tile.group) ? SET_MS : 0;
+}
+
+export const animationMs = (before: GameState, after: GameState): number =>
+  300 + after.events.reduce((sum, e) => sum + eventMs(e) + purchaseMs(e, before, after), 0);
 
 export interface SeatData {
   id: PlayerId;
@@ -282,16 +299,17 @@ export class RoomCore {
 
   private apply(action: Action, now: number, fail: (message: string) => Out[]): Out[] {
     const d = this.data;
+    const before = d.game!;
     let next: GameState;
     try {
-      next = step(d.game!, action);
+      next = step(before, action);
     } catch (err) {
       if (err instanceof RuleError) return fail("That move isn't allowed right now");
       throw err;
     }
     d.game = next;
     d.version++;
-    d.busyUntil = now + animationMs(next.events);
+    d.busyUntil = now + animationMs(before, next);
     if (next.winner) {
       d.phase = 'over';
       d.deadline = d.wakeAt = null;
