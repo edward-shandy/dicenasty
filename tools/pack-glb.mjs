@@ -10,8 +10,8 @@ import { join } from 'node:path';
 import { MeshoptEncoder as M } from 'meshoptimizer';
 
 const [from, to, ...only] = process.argv.slice(2);
-/** 14 bits over an island about 3 units wide is a step of 0.0002, far below a pixel. */
-const POSITION_BITS = 14;
+/** 12 bits over an island about 3 units wide is a step of 0.0007, still far below a pixel. */
+const POSITION_BITS = 12;
 const EXT = 'EXT_meshopt_compression';
 const ARRAY = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
 const WIDTH = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };

@@ -57,3 +57,5 @@ export function inward(rect: TileRect): { x: number; z: number } {
       return { x: -Math.sign(rect.x), z: -Math.sign(rect.z) };
   }
 }
+
+export const SEA_Y = -0.45;

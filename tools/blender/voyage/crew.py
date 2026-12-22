@@ -358,7 +358,7 @@ def turtle():
     link(t, b.outputs[0], pr.inputs["Normal"])
     link(t, pr.outputs[0], N(t, "OutputMaterial").inputs[0])
     add(s.o, ball((0, 0.15, 0.46), (0.43, 0.27, 0.47), n=48), m)
-    add(s.o, tube([(math.cos(a) * 0.405, 0.06, 0.46 + math.sin(a) * 0.445) for a in np.linspace(0, math.tau, 49)], [0.052] * 49, 12), bit("rim", "#f0cf7a", 0.45, coat=0.3))
+    add(s.o, tube([(math.cos(a) * 0.425, 0.04, 0.46 + math.sin(a) * 0.465) for a in np.linspace(0, math.tau, 49)], [0.052] * 49, 12), bit("rim", "#f0cf7a", 0.45, coat=0.3))
     return s.o
 
 

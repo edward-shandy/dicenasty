@@ -21,12 +21,53 @@ export const installed = (): boolean =>
 const supported = (): boolean => Boolean(doc.fullscreenEnabled ?? doc.webkitFullscreenEnabled);
 const phone = (): boolean => matchMedia('(pointer: coarse)').matches;
 
-/** Whether the menu should offer a Full screen item at all. */
+/** Whether to offer a Full screen button at all. */
 export const fullscreenOffered = (): boolean => !installed() && (supported() || phone());
+/** Whether that button really hides the browser bars; on an iPhone it can only explain the Home Screen route. */
+export const fullscreenWorks = supported;
 
-export function onFullscreenChange(run: () => void): void {
-  document.addEventListener('fullscreenchange', run);
-  document.addEventListener('webkitfullscreenchange', run);
+/** Chrome's own install prompt, kept for when the player asks for it. Android and desktop Chrome and Edge have one. */
+type InstallPrompt = Event & { prompt(): Promise<void>; userChoice: Promise<{ outcome: string }> };
+let prompt: InstallPrompt | null = null;
+const installListeners = new Set<() => void>();
+
+if (typeof window !== 'undefined') {
+  addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    prompt = e as InstallPrompt;
+    for (const run of installListeners) run();
+  });
+  addEventListener('appinstalled', () => {
+    prompt = null;
+    for (const run of installListeners) run();
+  });
+}
+
+/** Whether the game can still go on this device's Home Screen (or, on a computer, among its apps). */
+export const installOffered = (): boolean => !installed() && (prompt !== null || phone());
+export const installLabel = (): string => (phone() ? 'Add to Home Screen' : 'Install app');
+/** Tells when `installOffered` may have changed; returns a function that stops it. */
+export function onInstallChange(run: () => void): () => void {
+  installListeners.add(run);
+  return () => installListeners.delete(run);
+}
+
+/** Opens the browser's install prompt, or explains the steps where the browser has none. */
+export async function install(): Promise<void> {
+  if (!prompt) return showHomeScreenTip();
+  const asked = prompt;
+  // A prompt works only once; the browser sends a new one if the player says no.
+  prompt = null;
+  await asked.prompt();
+  await asked.userChoice;
+  for (const run of installListeners) run();
+}
+
+/** Returns a function that stops listening. */
+export function onFullscreenChange(run: () => void): () => void {
+  const events = ['fullscreenchange', 'webkitfullscreenchange'];
+  for (const e of events) document.addEventListener(e, run);
+  return () => events.forEach((e) => document.removeEventListener(e, run));
 }
 
 /** Toggles full screen, or explains the Home Screen route where the browser can't do it. */
@@ -48,9 +89,15 @@ const SHARE_ICON =
 const ADD_ICON =
   '<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="5" width="22" height="22" rx="6" fill="none" stroke="#1d2b4f" stroke-width="2.8"/><path d="M16 11v10M11 16h10" stroke="#1d2b4f" stroke-width="2.8" stroke-linecap="round"/></svg>';
 
+const DOTS_ICON =
+  '<svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="7" r="2.8" fill="#1d2b4f"/><circle cx="16" cy="16" r="2.8" fill="#1d2b4f"/><circle cx="16" cy="25" r="2.8" fill="#1d2b4f"/></svg>';
+
+/** iPads call themselves Macs, but no Mac has a touch screen. */
+const apple = (): boolean => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+
 function showHomeScreenTip(): void {
   document.querySelector('.modal--fs')?.remove();
-  const step = (icon: HTMLElement, text: string) => el('li', {}, icon, el('b', {}, text));
+  const step = (icon: HTMLElement, text: string, note?: string) => el('li', {}, icon, el('b', {}, text), note ? el('small', {}, note) : null);
   const svgIcon = (markup: string) => {
     const span = el('span', { class: 'fs-tip__icon' });
     span.innerHTML = markup;
@@ -63,15 +110,15 @@ function showHomeScreenTip(): void {
     el(
       'div',
       { class: 'postcard fs-tip', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'fs-title' },
-      el('div', { class: 'ribbon', id: 'fs-title' }, 'Play full screen'),
+      el('div', { class: 'ribbon', id: 'fs-title' }, 'Play it like an app'),
       el(
         'ol',
         { class: 'fs-tip__steps' },
-        step(svgIcon(SHARE_ICON), 'Tap Share'),
-        step(svgIcon(ADD_ICON), 'Add to Home Screen'),
+        apple() ? step(svgIcon(SHARE_ICON), 'Tap Share', 'On newer iPhones it is in the menu beside the address') : step(svgIcon(DOTS_ICON), 'Open the browser menu'),
+        step(svgIcon(ADD_ICON), 'Add to Home Screen', apple() ? 'Behind “View More” if you can\'t see it' : 'Or “Install app”'),
         step(el('span', { class: 'fs-tip__icon' }, el('img', { src: '/apple-touch-icon.png', alt: '' })), 'Open it from your Home Screen'),
       ),
-      el('p', { class: 'postcard__sub' }, 'It opens like an app: no address bar, no tabs.'),
+      el('p', { class: 'postcard__sub' }, 'It then opens full screen: no address bar, no tabs, more board.'),
       el('div', { class: 'postcard__actions' }, close),
     ),
   );

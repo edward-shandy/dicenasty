@@ -1,4 +1,4 @@
-import { RuleError, botAction, createGame, defaultAction, step } from '@dicenasty/engine';
+import { RuleError, botAction, createGame, defaultAction, isCountry, ownsGroup, step, tileAt } from '@dicenasty/engine';
 import type { Action, GameEvent, GameState, PendingDecision, PlayerId, TokenId } from '@dicenasty/engine';
 import { NAME_MAX, SEAT_IDS, SEAT_TOKENS, TOKEN_NAME } from './protocol.js';
 import type { ClientMessage, RoomView, ServerMessage } from './protocol.js';
@@ -11,6 +11,9 @@ export const OPENING_MS = 4_000;
 
 /** How long a dropped player's turn waits for them before the autopilot takes over. */
 export const GRACE_MS = 10_000;
+
+/** Decisions in a row a connected player lets run out before the server plays for them until they are back. */
+export const MISSES_TO_AUTO = 2;
 
 /** Time a connected player gets for each kind of decision before the server plays the default. */
 export const TURN_MS: Record<PendingDecision['type'], number> = {
@@ -32,7 +35,9 @@ function eventMs(e: GameEvent): number {
     case 'ROLLED':
       return 1_400;
     case 'MOVED':
-      return e.via === 'roll' ? 200 + ((e.to - e.from + 32) % 32) * 220 : 1_200;
+      return e.via === 'roll' ? 950 + ((e.to - e.from + 32) % 32) * 220 : 1_200;
+    case 'SALARY':
+      return 850;
     case 'FORTUNE':
       return 1_600;
     case 'BANKRUPT':
@@ -40,6 +45,7 @@ function eventMs(e: GameEvent): number {
     case 'WORLD_EVENT':
       return 2_200;
     case 'RENT_PAID':
+      return 900;
     case 'TAKEOVER':
     case 'TAKEOVER_BLOCKED':
     case 'DEAL':
@@ -61,7 +67,21 @@ function eventMs(e: GameEvent): number {
   }
 }
 
-export const animationMs = (events: GameEvent[]): number => 300 + events.reduce((sum, e) => sum + eventMs(e), 0);
+/** How long clients celebrate a colour set, or a Wonder that makes the others grow. */
+const SET_MS = 4_200;
+const WONDER_MS = 700;
+
+function purchaseMs(e: GameEvent, before: GameState, after: GameState): number {
+  if (e.type !== 'BOUGHT' && e.type !== 'TAKEOVER' && e.type !== 'DEAL') return 0;
+  const tile = tileAt(e.tile);
+  if (tile.kind === 'wonder') return WONDER_MS;
+  const owner = after.properties[e.tile]?.owner;
+  if (!isCountry(tile) || !owner) return 0;
+  return ownsGroup(after, owner, tile.group) && !ownsGroup(before, owner, tile.group) ? SET_MS : 0;
+}
+
+export const animationMs = (before: GameState, after: GameState): number =>
+  300 + after.events.reduce((sum, e) => sum + eventMs(e) + purchaseMs(e, before, after), 0);
 
 export interface SeatData {
   id: PlayerId;
@@ -72,6 +92,10 @@ export interface SeatData {
   connected: boolean;
   /** When the tab dropped, or null while connected. */
   goneAt: number | null;
+  /** On auto play: the server moves for them until they take the seat back. Missing in rooms saved before this existed. */
+  auto?: boolean;
+  /** Decisions in a row that ran out of time. */
+  missed?: number;
 }
 
 /** Everything a room needs to survive a restart; kept in Durable Object storage as is. */
@@ -148,6 +172,7 @@ export class RoomCore {
         name: s.name,
         kind: d.phase !== 'lobby' && d.bots.includes(s.id) ? 'bot' : s.cid ? 'human' : 'open',
         connected: s.connected,
+        auto: !!s.auto,
       })),
     };
   }
@@ -231,6 +256,8 @@ export class RoomCore {
         d.bots = [];
         d.deadline = d.wakeAt = null;
         for (const s of d.seats) {
+          s.auto = false;
+          s.missed = 0;
           if (!s.connected) {
             s.cid = null;
             s.name = TOKEN_NAME[s.token];
@@ -244,8 +271,17 @@ export class RoomCore {
         if (game.pending.playerId !== seat.id || d.bots.includes(seat.id)) return fail("It isn't your turn");
         const action = msg.action;
         if (!action || action.playerId !== seat.id) return fail("That move isn't allowed right now");
-        return this.apply(action, now, fail);
+        const back = !!seat.auto;
+        const outs = this.apply(action, now, fail);
+        if (outs[0]?.msg.t === 'error') return outs;
+        // Someone who moves is clearly here.
+        seat.auto = false;
+        seat.missed = 0;
+        return back ? [this.roomOut(), ...outs] : outs;
       }
+      case 'auto':
+        if (!seat || d.phase !== 'playing' || d.bots.includes(seat.id)) return [];
+        return this.setAuto(seat, msg.on === true, now);
       default:
         return [];
     }
@@ -257,19 +293,43 @@ export class RoomCore {
     const game = d.game;
     if (d.phase !== 'playing' || !game?.pending || d.wakeAt === null || now < d.wakeAt) return [];
     const id = game.pending.playerId;
-    const away = d.bots.includes(id) || !this.seatById(id).connected;
+    const seat = this.seatById(id);
+    let away = d.bots.includes(id) || !seat.connected || !!seat.auto;
     if (!away && (d.deadline === null || now < d.deadline)) {
       d.wakeAt = d.deadline;
       return [];
     }
+    const outs: Out[] = [];
+    if (!away) {
+      seat.missed = (seat.missed ?? 0) + 1;
+      if (seat.missed >= MISSES_TO_AUTO) {
+        away = seat.auto = true;
+        outs.push(this.roomOut());
+      }
+    }
     // Absent players get the bot's judgement; a present player who ran out of time gets the safe default.
-    return this.apply(away ? botAction(game) : defaultAction(game), now, () => []);
+    return [...outs, ...this.apply(away ? botAction(game) : defaultAction(game), now, () => [])];
+  }
+
+  /** Auto play on or off. Taking the seat back mid-decision starts that decision's clock afresh. */
+  private setAuto(seat: SeatData, on: boolean, now: number): Out[] {
+    const d = this.data;
+    seat.missed = 0;
+    if (!!seat.auto === on) return [];
+    seat.auto = on;
+    if (d.game?.pending?.playerId !== seat.id) return [this.roomOut()];
+    this.schedule(d.busyUntil, now);
+    return [this.roomOut(), { to: '*', msg: this.stateMsg(now, true) }];
   }
 
   private start(now: number): Out[] {
     const d = this.data;
     const seats = d.seats.slice(0, d.seatCount);
     d.bots = seats.filter((s) => !s.cid).map((s) => s.id);
+    for (const s of seats) {
+      s.auto = false;
+      s.missed = 0;
+    }
     for (const s of seats) if (!s.cid) s.name = `${TOKEN_NAME[s.token]} Bot`;
     const seed = Math.floor(Math.random() * 2 ** 31);
     d.game = createGame({ seed, players: seats.map(({ id, name, token }) => ({ id, name, token })) });
@@ -282,16 +342,17 @@ export class RoomCore {
 
   private apply(action: Action, now: number, fail: (message: string) => Out[]): Out[] {
     const d = this.data;
+    const before = d.game!;
     let next: GameState;
     try {
-      next = step(d.game!, action);
+      next = step(before, action);
     } catch (err) {
       if (err instanceof RuleError) return fail("That move isn't allowed right now");
       throw err;
     }
     d.game = next;
     d.version++;
-    d.busyUntil = now + animationMs(next.events);
+    d.busyUntil = now + animationMs(before, next);
     if (next.winner) {
       d.phase = 'over';
       d.deadline = d.wakeAt = null;
@@ -305,7 +366,7 @@ export class RoomCore {
     return this.data.seats.find((s) => s.id === id)!;
   }
 
-  /** Sets the timer for a new decision: bots and long-gone players move quickly, others get the full time. */
+  /** Sets the timer for a new decision: bots, players on auto and long-gone players move quickly, others get the full time. */
   private schedule(from: number, now: number): void {
     const d = this.data;
     const pending = d.game?.pending;
@@ -315,7 +376,7 @@ export class RoomCore {
     }
     const start = Math.max(from, now);
     const seat = this.seatById(pending.playerId);
-    if (d.bots.includes(seat.id) || (!seat.connected && now - (seat.goneAt ?? now) >= GRACE_MS)) {
+    if (d.bots.includes(seat.id) || seat.auto || (!seat.connected && now - (seat.goneAt ?? now) >= GRACE_MS)) {
       d.deadline = null;
       d.wakeAt = start + BOT_THINK_MS;
       return;

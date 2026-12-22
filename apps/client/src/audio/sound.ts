@@ -4,6 +4,8 @@
  * bass and shaker, scheduled a little ahead of time so it stays in step even when the page is busy.
  */
 
+import { Ambience, type Place } from './ambience';
+
 const MUTE_KEY = 'dicenasty:muted';
 const MUSIC_KEY = 'dicenasty:music-off';
 const SFX_KEY = 'dicenasty:sfx-off';
@@ -14,8 +16,9 @@ const BAR = 16;
 const LOOKAHEAD = 0.12;
 const MUSIC_LEVEL = 0.2;
 const SFX_LEVEL = 0.55;
+const SEA_LEVEL = 0.45;
 
-export type Effect = 'click' | 'dice' | 'hop' | 'coin' | 'buy' | 'rent' | 'takeover' | 'fortune' | 'festival' | 'bankrupt' | 'turn' | 'win' | 'stranded' | 'fly';
+export type Effect = 'click' | 'dice' | 'hop' | 'coin' | 'buy' | 'rent' | 'takeover' | 'fortune' | 'festival' | 'bankrupt' | 'turn' | 'win' | 'stranded' | 'fly' | 'target' | 'salary' | 'set';
 
 const midi = (n: number): number => 440 * 2 ** ((n - 69) / 12);
 const read = (key: string): boolean => {
@@ -60,6 +63,10 @@ export class Sound {
   private master!: GainNode;
   private musicBus!: GainNode;
   private sfxBus!: GainNode;
+  /** The sea and the shore; it follows the sound effects switch, but fades like music. */
+  private seaBus!: GainNode;
+  private place: Place | null = null;
+  private ambience: Ambience | null = null;
   private noise!: AudioBuffer;
   private step = 0;
   private nextTime = 0;
@@ -81,7 +88,12 @@ export class Sound {
     };
     addEventListener('pointerdown', unlock, true);
     addEventListener('keydown', unlock, true);
-    document.addEventListener('visibilitychange', () => this.apply());
+    document.addEventListener('visibilitychange', () => {
+      // Out of sight the audio stops for good, not just silent: it would keep the phone's processor awake.
+      if (document.hidden) void this.ctx?.suspend();
+      else if (this.ctx?.state === 'suspended') void this.ctx.resume();
+      this.apply();
+    });
   }
 
   get muted(): boolean {
@@ -133,14 +145,28 @@ export class Sound {
       this.musicBus.gain.value = 0;
       this.musicBus.connect(this.master);
       this.sfxBus.connect(this.master);
+      this.seaBus = ctx.createGain();
+      this.seaBus.gain.value = 0;
+      this.seaBus.connect(this.master);
       this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
       const data = this.noise.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
       this.nextTime = ctx.currentTime + 0.1;
       window.setInterval(() => this.schedule(), 25);
+      this.setPlace(this.place);
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
     this.apply();
+  }
+
+  /** The match's world and hour, or null when no match is on. */
+  setPlace(place: Place | null): void {
+    this.place = place;
+    this.ambience?.stop();
+    this.ambience = null;
+    if (!place || !this.ctx) return;
+    this.ambience = new Ambience(this.ctx, this.seaBus, place);
+    this.ambience.live(() => this.ctx?.state === 'running' && !this._muted && this._sfx && !document.hidden);
   }
 
   /** Fades the buses to match the switches; hidden pages go quiet. */
@@ -151,12 +177,14 @@ export class Sound {
     const now = ctx.currentTime;
     this.musicBus.gain.setTargetAtTime(audible && this._music ? MUSIC_LEVEL : 0, now, 0.25);
     this.sfxBus.gain.setTargetAtTime(audible && this._sfx ? SFX_LEVEL : 0, now, 0.02);
+    this.seaBus.gain.setTargetAtTime(audible && this._sfx ? SEA_LEVEL : 0, now, 0.4);
   }
 
   // ---------------------------------------------------------------- music
 
   private schedule(): void {
     const ctx = this.ctx!;
+    if (document.hidden) return;
     if (this.musicBus.gain.value < 0.001 && !(this._music && !this._muted)) {
       // Silent: keep the clock moving without scheduling notes.
       this.nextTime = Math.max(this.nextTime, ctx.currentTime + 0.05);
@@ -279,6 +307,19 @@ export class Sound {
       case 'coin':
         notes([83, 88], 0.07, (f, at) => this.tone(out, f, at, 0.18, 'square', 0.07, 0.003));
         return;
+      case 'target':
+        notes([76, 83], 0.08, (f, at) => this.marimba(out, f, at, 0.26));
+        return;
+      case 'salary':
+        // A purse emptied onto the table: a rising run with coins ringing over it.
+        notes([72, 76, 79, 84, 88], 0.06, (f, at) => this.steel(out, f, at, 0.28));
+        for (let i = 0; i < 9; i++) this.tone(out, midi(91 + ((i * 5) % 9)), t + 0.12 + i * 0.065, 0.12, 'square', 0.035, 0.002);
+        return;
+      case 'set':
+        notes([60, 67, 72, 76, 79, 84], 0.09, (f, at) => this.steel(out, f, at, 0.45));
+        notes([60, 64, 67, 72], 0.0, (f, at) => this.tone(out, f, at + 0.54, 1.1, 'triangle', 0.13, 0.02));
+        this.hat(out, t + 0.54, 0.45, 0.6, 5_000);
+        return;
       case 'buy':
         notes([72, 76, 79, 84], 0.07, (f, at) => this.steel(out, f, at, 0.3));
         return;
@@ -313,6 +354,28 @@ export class Sound {
         notes([48, 55, 60], 0.0, (f, at) => this.tone(out, f, at + 0.66, 1.4, 'triangle', 0.15, 0.02));
         return;
     }
+  }
+
+  /** A wave breaking on the board: soft noise that opens up and rolls away, quieter than anything a player does. */
+  splash(power: number): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || this._muted || !this._sfx) return;
+    const t = ctx.currentTime;
+    const source = ctx.createBufferSource();
+    source.buffer = this.noise;
+    source.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(350, t);
+    filter.frequency.exponentialRampToValueAtTime(1_900, t + 0.22);
+    filter.frequency.exponentialRampToValueAtTime(300, t + 1.7);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.085 * power, t + 0.2);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.8);
+    source.connect(filter).connect(gain).connect(this.sfxBus);
+    source.start(t);
+    source.stop(t + 1.9);
   }
 }
 

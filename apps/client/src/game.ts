@@ -1,14 +1,17 @@
 import { wordmark } from './view/wordmark';
-import { RuleError, SKILL_TEXT, WORLD_TEXT, botAction, createGame, investedValue, playerById, step } from '@dicenasty/engine';
+import { BOARD, ECONOMY, RuleError, SKILL_TEXT, WONDER_TILES, WORLD_TEXT, botAction, createGame, investedValue, playerById, step, rentFor, wondersOwned } from '@dicenasty/engine';
 import { savedRules } from './view/setup';
 import type { Action, GameEvent, GameState, PlayerId } from '@dicenasty/engine';
 import { sound } from './audio/sound';
-import { SKILL_ICON, describe, money, tileName } from './format';
+import { SKILL_ICON, TOKEN_COLOR, TOURISM_NAME, describe, money, tileName } from './format';
+import { AutoPanel, IdleWatch } from './view/auto';
 import { BoardView } from './view/board';
 import { RollControl } from './view/dice';
 import { el, sleep } from './view/dom';
 import type { BoardRenderer } from './view/renderer';
 import { PlayersView, type Seat } from './view/hud';
+import { preloadLandmark } from './view/landmarks';
+import { landingOn, moneyPin, rentPin, rentTimes, setBanner, setBroken, setCompleted, targetPin, type ColourSet } from './view/moments';
 import { Popups } from './view/popup';
 import { tips, type TipId } from './view/tips';
 import type { StateMessage } from './net/online';
@@ -19,6 +22,8 @@ export interface OnlineLink {
   you: PlayerId | null;
   initial: GameState;
   send(action: Action): void;
+  /** Asks the server to play this seat, or to hand it back. */
+  setAuto(on: boolean): void;
   onAgain(): void;
   onLeave(): void;
 }
@@ -44,11 +49,14 @@ const TIP_FOR: Partial<Record<NonNullable<GameState['pending']>['type'], TipId>>
 export class Game {
   state: GameState;
   private busy = false;
+  /** Set when the player leaves: nothing may play, sound or move on after that. */
+  private gone = false;
   private readonly board: BoardRenderer;
   private readonly roll = new RollControl();
   private readonly top = el('div', { class: 'hud__top' });
   private readonly bottom = el('div', { class: 'hud__bottom' });
   private readonly resizeObserver = new ResizeObserver(() => this.updateInsets());
+  private readonly pinObserver = new ResizeObserver(() => this.pinControls());
   private readonly players: PlayersView;
   private readonly popups: Popups;
   private readonly prompt = el('div', { class: 'prompt', 'aria-live': 'polite' });
@@ -57,6 +65,10 @@ export class Game {
   private readonly toasts = el('div', { class: 'toasts', 'aria-live': 'polite' });
   /** Online: a move was sent and the server's answer hasn't arrived yet. */
   private waiting = false;
+  /** The board before the move being shown, to tell what changed. */
+  private before!: GameState;
+  /** This move's salary was already paid out as the token passed START. */
+  private salaryShown = false;
   private readonly inbox: StateMessage[] = [];
   private draining = false;
   private version = 0;
@@ -64,6 +76,23 @@ export class Game {
   private deadline: number | null = null;
   private readonly timer = el('span', { class: 'prompt__timer num', 'aria-hidden': 'true' });
   private timerLoop = 0;
+  /** Whose Fortune card is open. */
+  private reading: PlayerId | null = null;
+  /** Seats auto play has taken over; their person takes them back with a button. */
+  private readonly onAuto = new Set<PlayerId>();
+  private readonly idle = new IdleWatch();
+  private readonly listeners = new AbortController();
+  private readonly autoPanel = new AutoPanel((id) => this.requestAuto(id, false));
+  /** Auto play as the menu shows it: one switch for everyone who plays at this screen. */
+  readonly auto = ((game: Game) => ({
+    get on(): boolean {
+      return game.here.some((s) => game.onAuto.has(s.id));
+    },
+    set(on: boolean): void {
+      for (const s of game.here) game.requestAuto(s.id, on);
+    },
+    onChange: () => {},
+  }))(this);
 
   constructor(
     host: HTMLElement,
@@ -80,22 +109,23 @@ export class Game {
     this.popups = new Popups(host);
     this.roll.onRoll = (aim) => this.act(aim ? { type: 'ROLL', playerId: this.decider, aim } : { type: 'ROLL', playerId: this.decider });
 
+    this.idle.listen(this.listeners.signal);
     if (make3D) {
       const board = make3D();
       this.board = board;
       this.top.append(this.prompt);
-      this.bottom.append(this.roll.el, this.actions);
+      this.bottom.append(this.roll.el, this.actions, this.autoPanel.card);
       this.log.classList.add('hud__log');
-      host.replaceChildren(el('main', { class: 'stage' }, board.el), el('div', { class: 'hud' }, this.players.el, this.top, this.bottom, this.log), this.toasts);
+      host.replaceChildren(el('main', { class: 'stage' }, board.el), el('div', { class: 'hud' }, this.players.el, this.top, this.bottom, this.log), this.toasts, this.autoPanel.warning);
       this.resizeObserver.observe(document.documentElement);
       this.resizeObserver.observe(this.players.el);
       board.onLayout = () => this.pinControls();
-      new ResizeObserver(() => this.pinControls()).observe(this.bottom);
+      this.pinObserver.observe(this.bottom);
     } else {
       const board = new BoardView();
       this.board = board;
-      board.center.append(Object.assign(wordmark('sm', 'h2'), { className: 'wordmark wordmark--sm center__logo' }), this.prompt, board.dice.el, this.roll.el, this.actions, this.log);
-      host.replaceChildren(el('main', { class: 'table' }, this.players.el, board.el), this.toasts);
+      board.center.append(Object.assign(wordmark('sm', 'h2'), { className: 'wordmark wordmark--sm center__logo' }), this.prompt, board.dice.el, this.roll.el, this.autoPanel.card, this.actions, this.log);
+      host.replaceChildren(el('main', { class: 'table' }, this.players.el, board.el), this.toasts, this.autoPanel.warning);
     }
     this.board.onTileClick = (tile) => this.act({ type: 'PICK_TILE', playerId: this.decider, tile });
     this.board.onTileInspect = (tile) => {
@@ -113,13 +143,66 @@ export class Game {
     return this.online ? id === this.online.you : !this.seat(id).bot;
   }
 
-  /** Stops the render loop and observers; call before replacing this game. */
+  /** The people playing at this screen. */
+  private get here(): Seat[] {
+    return this.seats.filter((s) => this.isLocalHuman(s.id));
+  }
+
+  /** Someone here turns auto play on or off; online the server decides and answers with the new seats. */
+  private requestAuto(id: PlayerId, on: boolean): void {
+    if (this.online) this.online.setAuto(on);
+    else this.setAuto(id, on);
+  }
+
+  /** A seat goes on auto play or comes back. If it is that seat's turn, the bot or the person carries on from here. */
+  setAuto(id: PlayerId, on: boolean): void {
+    if (this.gone || this.onAuto.has(id) === on) return;
+    if (on) this.onAuto.add(id);
+    else this.onAuto.delete(id);
+    this.players.setAuto(id, on);
+    this.auto.onChange();
+    if (!this.isLocalHuman(id)) return;
+    this.autoPanel.show(this.here.filter((s) => this.onAuto.has(s.id)), this.here.length === 1);
+    this.autoPanel.warn(null);
+    if (on) {
+      tips.hide();
+      this.popups.dismiss?.();
+    }
+    this.toast(on ? `🤖 Auto play is on${this.here.length > 1 ? ` for ${this.seat(id).name}` : ''}` : `👋 Welcome back${this.here.length > 1 ? `, ${this.seat(id).name}` : ''}!`);
+    if (this.busy || this.waiting || this.state.pending?.playerId !== id) return;
+    this.popups.close();
+    this.render();
+    void this.next();
+  }
+
+  /** Alone against bots or sharing a screen, nobody else keeps the time, so a long silence starts auto play here. */
+  private watchIdle(): void {
+    const pending = this.state.pending;
+    const asked = !!this.popups.dismiss || (!this.busy && !!pending && !this.state.winner && this.isLocalHuman(pending.playerId) && !this.onAuto.has(pending.playerId));
+    // With the page in the background the game itself stands still, so the wait does too.
+    if (this.online || !asked || document.hidden) {
+      this.idle.touch(performance.now());
+      this.autoPanel.warn(null);
+      return;
+    }
+    const left = this.idle.check(performance.now());
+    if (left === 'auto') this.setAuto(this.reading ?? pending!.playerId, true);
+    else this.autoPanel.warn(left === 'play' ? null : left);
+  }
+
+  /** Ends the game for good: the bots, the animations still running, the render loop and the observers. */
   dispose(): void {
+    this.gone = true;
+    this.listeners.abort();
+    this.autoPanel.warn(null);
+    this.inbox.length = 0;
     tips.hide();
     clearInterval(this.timerLoop);
+    this.roll.dispose();
     this.popups.close();
     this.popups.closeDetail();
     this.resizeObserver.disconnect();
+    this.pinObserver.disconnect();
     this.board.dispose?.();
   }
 
@@ -196,7 +279,10 @@ export class Game {
 
   start(): void {
     this.addLog(this.online ? 'Online game started' : `Game started · seed ${this.seed}`);
-    this.timerLoop = window.setInterval(() => this.tickTimer(), 250);
+    this.timerLoop = window.setInterval(() => {
+      this.tickTimer();
+      this.watchIdle();
+    }, 250);
     this.render();
     this.updateInsets();
     this.prompt.replaceChildren();
@@ -208,7 +294,7 @@ export class Game {
     this.busy = true;
     await this.board.opened;
     // Online, the first state from the server is already waiting and starts the turn itself.
-    if (this.draining) return;
+    if (this.draining || this.gone) return;
     this.busy = false;
     void this.next();
   }
@@ -228,9 +314,11 @@ export class Game {
 
   /** Shows whatever the current decision needs: roll button, popup, tile picker, or a bot move. */
   private async next(): Promise<void> {
+    if (this.gone) return;
     const s = this.state;
     this.actions.replaceChildren();
     if (s.winner) {
+      this.autoPanel.show([], true);
       this.prompt.replaceChildren(el('span', { class: 'prompt__ribbon' }, `${playerById(s, s.winner.playerId).name} wins!`));
       this.roll.setEnabled(false);
       sound.play('win');
@@ -252,10 +340,16 @@ export class Game {
         this.setPrompt(seat.bot ? `${me.name} is thinking…` : `Waiting for ${me.name}…`);
         return;
       }
-    } else if (seat.bot) {
+      if (this.onAuto.has(p.playerId)) {
+        this.roll.setEnabled(false);
+        this.setPrompt(`Auto play is thinking for ${me.name}…`);
+        return;
+      }
+    } else if (seat.bot || this.onAuto.has(p.playerId)) {
       this.roll.setEnabled(false);
       await sleep(BOT_THINK_MS);
-      if (this.state === s) void this.act(botAction(s, seat.level));
+      // The person may have come back while the bot was thinking.
+      if (this.state === s && !this.gone && (seat.bot || this.onAuto.has(p.playerId))) void this.act(botAction(s, seat.level));
       return;
     }
 
@@ -331,7 +425,7 @@ export class Game {
 
   /** Applies an action, animates what happened, then moves on to the next decision. */
   async act(action: Action): Promise<void> {
-    if (this.busy || this.waiting) return;
+    if (this.busy || this.waiting || this.gone) return;
     tips.hide();
     if (this.online) {
       this.waiting = true;
@@ -357,7 +451,8 @@ export class Game {
     this.actions.replaceChildren();
     this.state = next;
     this.board.render(prev);
-    await this.play(next);
+    await this.play(next, prev);
+    if (this.gone) return;
     this.render();
     this.busy = false;
     void this.next();
@@ -365,6 +460,7 @@ export class Game {
 
   /** Online: queues a state from the server and plays the queue in order. */
   receive(msg: StateMessage): void {
+    if (this.gone) return;
     if (!msg.sync && msg.version <= this.version) return;
     this.inbox.push(msg);
     if (!this.draining) void this.drain();
@@ -382,7 +478,7 @@ export class Game {
     this.draining = true;
     this.busy = true;
     await this.board.opened;
-    while (this.inbox.length) {
+    while (this.inbox.length && !this.gone) {
       const msg = this.inbox.shift()!;
       this.popups.close();
       this.roll.setEnabled(false);
@@ -394,7 +490,8 @@ export class Game {
       if (msg.sync) this.render();
       else {
         this.board.render(prev);
-        await this.play(msg.state);
+        await this.play(msg.state, prev);
+        if (this.gone) return;
         this.render();
       }
     }
@@ -417,8 +514,10 @@ export class Game {
     this.timer.classList.toggle('is-low', left <= 5);
   }
 
-  private async play(next: GameState): Promise<void> {
+  private async play(next: GameState, before: GameState): Promise<void> {
     let shown = false;
+    this.before = before;
+    this.salaryShown = false;
     const showState = () => {
       if (shown) return;
       shown = true;
@@ -429,6 +528,7 @@ export class Game {
       const line = describe(event, next);
       if (line) this.addLog(line);
       await this.animate(event, next, showState);
+      if (this.gone) return;
     }
     showState();
   }
@@ -440,19 +540,21 @@ export class Game {
         this.setPrompt(`${name(e.playerId)} rolls${e.roll.aim ? ` (aiming ${e.roll.aim})` : ''}…`);
         sound.play('dice');
         return this.board.rollDice(e.roll.dice);
-      case 'MOVED':
+      case 'MOVED': {
+        const tile = BOARD[e.to];
+        if ('id' in tile) preloadLandmark(tile.id);
         if (e.via !== 'roll') sound.play('fly');
-        return e.via === 'roll' ? this.board.walk(e.playerId, e.to) : this.board.fly(e.playerId, e.to);
+        return e.via === 'roll' ? this.walk(e, next) : this.board.fly(e.playerId, e.to);
+      }
       case 'TURN_STARTED':
         return;
     }
     showState();
     switch (e.type) {
       case 'SALARY':
-        sound.play('coin');
-        this.players.floatCash(e.playerId, e.amount);
-        this.board.coins('bank', e.playerId);
-        return sleep(200);
+        if (!this.salaryShown) return this.paySalary(e.playerId, e.amount, playerById(next, e.playerId).position);
+        this.salaryShown = false;
+        return;
       case 'CASH':
         this.players.floatCash(e.playerId, e.amount);
         return sleep(300);
@@ -462,16 +564,19 @@ export class Game {
         this.board.flash(e.tile);
         this.players.floatCash(e.playerId, -e.cost);
         if (e.cost) this.board.coins(e.playerId, 'bank');
-        return sleep(450);
+        if (WONDER_TILES.includes(e.tile)) return this.showTourism(e.playerId, next);
+        await sleep(450);
+        return this.checkSets(e.tile, next);
       case 'RENT_PAID':
-        if (this.isLocalHuman(e.playerId)) tips.show('rent');
+        if (this.isLocalHuman(e.playerId) && !this.onAuto.has(e.playerId)) tips.show('rent');
         sound.play('rent');
         this.board.flash(e.tile);
         this.board.coins(e.playerId, e.ownerId);
         this.players.floatCash(e.playerId, -e.amount);
         this.players.floatCash(e.ownerId, e.amount);
         this.toast(`${name(e.playerId)} paid ${money(e.amount)} rent to ${name(e.ownerId)}`);
-        return sleep(700);
+        this.showPin(e.tile, moneyPin(-e.amount, 'Rent', rentTimes(this.before, e.tile)), 1_300);
+        return sleep(900);
       case 'TAKEOVER':
         sound.play('takeover');
         this.board.flash(e.tile);
@@ -479,7 +584,8 @@ export class Game {
         this.players.floatCash(e.playerId, -e.cost);
         this.players.floatCash(e.fromId, e.cost);
         this.toast(`${name(e.playerId)} took over ${tileName(e.tile)}!`);
-        return sleep(700);
+        await sleep(700);
+        return this.checkSets(e.tile, next);
       case 'TAKEOVER_BLOCKED':
         this.toast(`🛡️ ${name(e.ownerId)}'s shield blocked the takeover`);
         return sleep(700);
@@ -490,7 +596,8 @@ export class Game {
         this.players.floatCash(e.playerId, -e.cost);
         this.players.floatCash(e.fromId, e.cost);
         this.toast(`🤝 ${name(e.playerId)} bought ${tileName(e.tile)} in a Trade Deal`);
-        return sleep(700);
+        await sleep(700);
+        return this.checkSets(e.tile, next);
       case 'DEMOLISHED':
         sound.play('takeover');
         this.board.flash(e.tile);
@@ -533,9 +640,13 @@ export class Game {
       case 'FORTUNE': {
         sound.play('fortune');
         // Online games can't wait on one player's click, so the card always closes on its own there.
-        const card = this.popups.fortune(e.card, name(e.playerId), !!this.online || this.seat(e.playerId).bot);
-        if (this.isLocalHuman(e.playerId)) tips.show('fortune');
-        return card;
+        const alone = !!this.online || this.seat(e.playerId).bot || this.onAuto.has(e.playerId);
+        const card = this.popups.fortune(e.card, name(e.playerId), alone);
+        if (this.isLocalHuman(e.playerId) && !this.onAuto.has(e.playerId)) tips.show('fortune');
+        this.reading = e.playerId;
+        await card;
+        this.reading = null;
+        return;
       }
       case 'TAX_PAID':
         sound.play('rent');
@@ -564,6 +675,96 @@ export class Game {
       default:
         return;
     }
+  }
+
+  /** Shows where the roll leads, then walks there; salary is paid as the token passes START, not at the end. */
+  private async walk(e: Extract<GameEvent, { type: 'MOVED' }>, next: GameState): Promise<void> {
+    const steps = (e.to - e.from + BOARD.length) % BOARD.length;
+    const landing = landingOn(this.before, e.playerId, e.to);
+    const unpin = this.board.pin(e.to, targetPin(steps, e.to, landing));
+    const path = Array.from({ length: steps - 1 }, (_, i) => (e.from + i + 1) % BOARD.length);
+    this.board.target(e.to, landing.tone === 'rent' ? '#ff4d4f' : '#ffc61a', path);
+    sound.play('target');
+    await sleep(this.isLocalHuman(e.playerId) ? 750 : 500);
+    const salary = next.events.find((x) => x.type === 'SALARY' && x.playerId === e.playerId);
+    const onStart =
+      e.passedStart && salary?.type === 'SALARY'
+        ? () => {
+            this.salaryShown = true;
+            return this.paySalary(e.playerId, salary.amount, 0);
+          }
+        : undefined;
+    if (!this.gone) await this.board.walk(e.playerId, e.to, onStart);
+    unpin();
+    this.board.target(null);
+  }
+
+  /** START pays out: light, a fountain of coins and the amount, right where the player stands. */
+  private async paySalary(id: PlayerId, amount: number, tile: number): Promise<void> {
+    sound.play('salary');
+    this.board.flash(tile);
+    this.board.beam(tile, '#ffd34d');
+    this.board.fountain(tile, id);
+    this.showPin(tile, moneyPin(amount, amount > ECONOMY.salary ? 'Gold Rush salary' : 'Salary', amount / ECONOMY.salary), 1_500);
+    this.players.floatCash(id, amount);
+    this.players.setCash(id, playerById(this.before, id).cash + amount);
+    await sleep(850);
+  }
+
+  private showPin(tile: number, node: HTMLElement, ms: number): void {
+    const unpin = this.board.pin(tile, node);
+    void sleep(ms).then(unpin);
+  }
+
+  /** After a country changes hands: someone may have completed a colour set, or lost one. */
+  private async checkSets(tile: number, next: GameState): Promise<void> {
+    const loser = setBroken(this.before, next, tile);
+    if (loser) this.toast(`💔 ${playerById(next, loser).name} lost a colour set: rent there is back to normal`);
+    const set = setCompleted(this.before, next, tile);
+    if (set) await this.celebrateSet(next.properties[tile].owner, set, next);
+  }
+
+  /** One player holds a whole colour: its tiles light up in turn, the new rents show, and the banner lands. */
+  private async celebrateSet(id: PlayerId, set: ColourSet, next: GameState): Promise<void> {
+    const player = playerById(next, id);
+    const color = TOKEN_COLOR[player.token];
+    this.setPrompt(`${player.name} has a colour monopoly!`);
+    sound.play('set');
+    // On a phone the tiles are too close together for all the rents at once, so each takes its turn.
+    const small = matchMedia('(max-width: 820px), (max-height: 430px)').matches;
+    for (const tile of set.tiles) {
+      if (this.gone) return;
+      this.board.beam(tile, color);
+      this.board.confetti(tile);
+      const rent = rentFor(next, tile);
+      this.showPin(tile, rentPin(rent / ECONOMY.groupRentMultiplier, rent), small ? 640 : 2_900);
+      await sleep(small ? 640 : 230);
+    }
+    const banner = setBanner(next, id, set);
+    this.toasts.after(banner);
+    await sleep(2_300);
+    banner.classList.add('is-leaving');
+    void sleep(300).then(() => banner.remove());
+  }
+
+  /** A bought Wonder builds up all of its owner's: they light up together, and the fourth gets a party. */
+  private async showTourism(id: PlayerId, next: GameState): Promise<void> {
+    const held = wondersOwned(next, id);
+    const name = playerById(next, id).name;
+    const mine = WONDER_TILES.filter((t) => next.properties[t]?.owner === id);
+    if (held < 4) {
+      if (held > 1) for (const t of mine) this.board.flash(t);
+      this.toast(`${'★'.repeat(held)} ${TOURISM_NAME[held]}: ${name}'s Wonders now charge ${money(ECONOMY.wonderRent[held])}`);
+      return sleep(held > 1 ? 1_100 : 700);
+    }
+    this.setPrompt(`${name} has a ${TOURISM_NAME[4]}!`);
+    sound.play('festival');
+    for (const t of mine) {
+      if (this.gone) return;
+      this.board.confetti(t);
+      await sleep(420);
+    }
+    await sleep(1_500);
   }
 
   private setPrompt(text: string): void {

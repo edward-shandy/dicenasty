@@ -1,3 +1,4 @@
+import { rentTimes } from '../view/moments';
 import { rentFor, tileAt } from '@dicenasty/engine';
 import type { GameState } from '@dicenasty/engine';
 import { CORNER_ICON, TOKEN_COLOR, WONDER_ICON, money } from '../format';
@@ -54,14 +55,18 @@ export class TileLabels {
       label.root.classList.toggle('is-dim', pickable.size > 0 && !pickable.has(index));
       if (!label.price) return;
       const prop = state.properties[index];
+      // The monument itself takes the place of its little picture.
+      label.root.classList.toggle('is-built', !!prop && tileAt(index).kind === 'wonder');
       const owner = prop ? state.players.find((p) => p.id === prop.owner) : undefined;
       const tile = tileAt(index);
       const value = prop ? rentFor(state, index) : 'price' in tile ? tile.price : 0;
-      const key = `${value}|${owner?.token ?? ''}|${prop?.festival ?? 0}`;
+      const times = rentTimes(state, index);
+      const key = `${value}|${owner?.token ?? ''}|${times}`;
       if (key === label.key) return;
       label.key = key;
-      label.price.textContent = money(value) + (prop?.festival ? ` ×${2 ** prop.festival}` : '');
-      label.price.style.color = owner ? TOKEN_COLOR[owner.token] : '';
+      label.price.replaceChildren(money(value), ...(times > 1 ? [el('b', {}, `×${times}`)] : []));
+      label.price.classList.toggle('is-rent', !!owner);
+      if (owner) label.price.style.setProperty('--owner', TOKEN_COLOR[owner.token]);
     });
   }
 

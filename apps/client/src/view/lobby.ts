@@ -1,7 +1,6 @@
-import { wordmark } from './wordmark';
 import type { PlayerId } from '@dicenasty/engine';
 import type { RoomView } from '@dicenasty/room';
-import { TOKEN_COLOR, TOKEN_EMOJI } from '../format';
+import { crewCard, crewPage } from './crew';
 import { el } from './dom';
 
 export interface LobbyActions {
@@ -13,8 +12,9 @@ export interface LobbyActions {
 
 /** Waiting room: the code to share, who has joined, and the host's seat count and Start button. */
 export class Lobby {
-  private readonly seatsEl = el('div', { class: 'seats' });
-  private readonly controls = el('div', { class: 'lobby__controls' });
+  private readonly seatsEl = el('div', { class: 'crew' });
+  private readonly controls = el('div', { class: 'play__go lobby__controls' });
+  private readonly count = el('div', { class: 'play__rule' });
   private readonly status = el('p', { class: 'lobby__status', 'aria-live': 'polite' });
   private readonly link = el('p', { class: 'lobby__link', hidden: true }, 'Reconnecting…');
   private readonly nameInput: HTMLInputElement;
@@ -25,7 +25,7 @@ export class Lobby {
     readonly code: string,
     private readonly actions: LobbyActions,
   ) {
-    this.nameInput = el('input', { type: 'text', maxlength: 12, 'aria-label': 'Your name' });
+    this.nameInput = el('input', { class: 'crew-card__name', type: 'text', maxlength: 12, 'aria-label': 'Your name', autocomplete: 'nickname', spellcheck: 'false' });
     this.nameInput.addEventListener('change', () => actions.rename(this.nameInput.value.trim()));
     this.nameInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') this.nameInput.blur();
@@ -46,30 +46,24 @@ export class Lobby {
       copy.textContent = 'Link copied!';
       setTimeout(() => (copy.textContent = label), 1_600);
     });
-    const leave = el('button', { class: 'btn btn--small btn--ghost', type: 'button' }, 'Leave room');
+    const leave = el('button', { class: 'btn btn--small btn--ghost play__back', type: 'button' }, '← Leave');
     leave.addEventListener('click', () => actions.leave());
 
     host.replaceChildren(
-      el(
-        'main',
-        { class: 'screen' },
+      crewPage(
+        'nusantara',
+        'day',
+        leave,
         el(
           'div',
-          { class: 'postcard setup lobby' },
-          wordmark('md'),
-          el(
-            'div',
-            { class: 'lobby__code' },
-            el('span', { class: 'lobby__label' }, 'Room code'),
-            el('div', { class: 'lobby__letters', 'aria-label': `Room code ${code.split('').join(' ')}` }, ...code.split('').map((c) => el('b', { 'aria-hidden': 'true' }, c))),
-            copy,
-          ),
-          this.link,
-          this.seatsEl,
-          this.controls,
-          this.status,
-          leave,
+          { class: 'lobby__code' },
+          el('span', { class: 'lobby__label' }, 'Room code'),
+          el('div', { class: 'lobby__letters', 'aria-label': `Room code ${code.split('').join(' ')}` }, ...code.split('').map((c) => el('b', { 'aria-hidden': 'true' }, c))),
+          copy,
         ),
+        this.link,
+        this.seatsEl,
+        el('div', { class: 'play__dock play__dock--lobby' }, this.count, this.status, this.controls),
       ),
     );
   }
@@ -93,19 +87,14 @@ export class Lobby {
           isYou ? el('span', { class: 'chip chip--you' }, 'YOU') : null,
           seat.kind === 'human' && !seat.connected ? el('span', { class: 'chip' }, 'offline') : null,
         ];
-        const label =
-          seat.kind === 'human'
-            ? isYou
-              ? this.nameInput
-              : el('span', { class: 'seat__name' }, seat.name)
-            : el('span', { class: 'seat__name seat__name--open' }, inGame ? 'Open · a bot plays if nobody joins' : 'Not playing');
-        return el(
-          'div',
-          { class: ['seat', 'seat--lobby', !inGame && 'is-off', isYou && 'is-you'], style: `--pc:${TOKEN_COLOR[seat.token]}` },
-          el('div', { class: 'player__avatar', 'aria-hidden': 'true' }, TOKEN_EMOJI[seat.token]),
-          label,
-          el('div', { class: 'seat__chips' }, ...chips),
-        );
+        const human = seat.kind === 'human';
+        const label = isYou ? this.nameInput : el('p', { class: ['crew-card__name', !human && 'crew-card__name--open'] }, human ? seat.name : inGame ? 'Open seat' : 'Not playing');
+        if (!human && inGame) chips.push(el('span', { class: 'chip' }, 'A bot fills in'));
+        const card = crewCard(seat.token, i + 1, label, el('div', { class: 'crew-card__chips' }, ...chips));
+        card.classList.toggle('is-off', !inGame);
+        card.classList.toggle('is-open', inGame && !human);
+        card.classList.toggle('is-you', isYou);
+        return card;
       }),
     );
 
@@ -118,17 +107,16 @@ export class Lobby {
         b.addEventListener('click', () => this.actions.setSeats(n));
         return b;
       });
-      const start = el('button', { class: 'btn setup__start', type: 'button' }, 'START GAME');
+      const start = el('button', { class: 'btn play__start', type: 'button' }, 'START GAME');
       start.addEventListener('click', () => {
         start.disabled = true;
         this.actions.start();
       });
-      this.controls.replaceChildren(
-        el('div', { class: 'lobby__count' }, el('span', {}, 'Players'), el('div', { class: 'segmented', role: 'group', 'aria-label': 'Number of players' }, ...counts)),
-        start,
-      );
+      this.count.replaceChildren(el('b', {}, 'Players'), el('div', { class: 'segmented', role: 'group', 'aria-label': 'Number of players' }, ...counts));
+      this.controls.replaceChildren(start);
       this.status.textContent = 'Share the code, then start when everyone is in.';
     } else {
+      this.count.replaceChildren();
       this.controls.replaceChildren();
       const hostName = room.seats.find((s) => s.id === room.host)?.name;
       this.status.textContent = you ? `Waiting for ${hostName ?? 'the host'} to start…` : 'The room is full, so you are watching.';

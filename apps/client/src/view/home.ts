@@ -3,6 +3,8 @@ import { BOARD, isCountry } from '@dicenasty/engine';
 import { TOKEN_EMOJI } from '../format';
 import { el } from './dom';
 import { FLAG_URL } from './flags';
+import { fullscreenOffered, fullscreenWorks, install, installLabel, installOffered, isFullscreen, onFullscreenChange, onInstallChange, toggleFullscreen } from './fullscreen';
+import { ICON } from './icons';
 import { LANDMARKS, landmarkUrl } from './landmarks';
 
 export interface HomeActions {
@@ -19,7 +21,7 @@ function postcard(id: string, i: number): HTMLElement {
   return el(
     'figure',
     { class: 'home-card', style: `--tilt:${i % 2 ? 3 : -3}deg`, 'aria-hidden': 'true' },
-    el('img', { src: landmarkUrl(id), alt: '', loading: 'lazy' }),
+    el('img', { src: landmarkUrl(id, true), alt: '', loading: 'lazy' }),
     flag ? el('img', { class: 'home-card__stamp', src: flag, alt: '' }) : el('span', { class: 'home-card__stamp home-card__stamp--wonder' }, '★'),
     el('figcaption', {}, mark.place),
   );
@@ -29,6 +31,34 @@ function postcard(id: string, i: number): HTMLElement {
 function belt(ids: string[], reverse: boolean): HTMLElement {
   const cards = [...ids, ...ids].map((id, i) => postcard(id, i));
   return el('div', { class: ['home__belt', reverse && 'home__belt--reverse'] }, el('div', { class: 'home__track' }, ...cards));
+}
+
+/** Full screen and Add to Home Screen, each shown only where it does something. */
+function screenButtons(): HTMLElement[] {
+  const chip = (icon: string, run: () => void) => {
+    const label = el('span');
+    const mark = el('span', { class: 'home-chip__icon' });
+    mark.innerHTML = icon;
+    const b = el('button', { class: 'home-chip', type: 'button' }, mark, label);
+    b.addEventListener('click', run);
+    return { b, label };
+  };
+  const full = chip(ICON.expand, () => void toggleFullscreen());
+  const add = chip(ICON.phone, () => void install());
+  const sync = () => {
+    // Home has been replaced by another screen.
+    if (!full.b.isConnected && started) return stop();
+    full.b.hidden = !fullscreenOffered() || !fullscreenWorks();
+    full.label.textContent = isFullscreen() ? 'Exit full screen' : 'Full screen';
+    add.b.hidden = !installOffered();
+    add.label.textContent = installLabel();
+  };
+  let started = false;
+  const offs = [onInstallChange(sync), onFullscreenChange(sync)];
+  const stop = () => offs.forEach((off) => off());
+  sync();
+  started = true;
+  return [full.b, add.b];
 }
 
 const die = (face: number): HTMLElement =>
@@ -41,7 +71,8 @@ export function renderHome(host: HTMLElement, actions: HomeActions): void {
 
   const play = el('button', { class: 'btn home__btn', type: 'button' }, 'PLAY', el('small', {}, 'on this device · with bots or friends'));
   const online = el('button', { class: 'btn btn--gold home__btn', type: 'button' }, 'PLAY ONLINE', el('small', {}, 'create or join a room'));
-  const help = el('button', { class: 'btn btn--small btn--ghost home__help', type: 'button' }, 'How to play');
+  const help = el('button', { class: 'home-chip', type: 'button' }, el('span', { class: 'home-chip__icon' }), el('span', {}, 'How to play'));
+  help.firstElementChild!.innerHTML = ICON.help;
   play.addEventListener('click', actions.play);
   online.addEventListener('click', actions.online);
   help.addEventListener('click', actions.help);
@@ -63,7 +94,7 @@ export function renderHome(host: HTMLElement, actions: HomeActions): void {
         wordmark('xl'),
         el('p', { class: 'home__tag' }, 'Roll the dice. Rule the board.'),
         el('div', { class: 'home__actions' }, play, online),
-        help,
+        el('div', { class: 'home__more' }, help, ...screenButtons()),
       ),
       el('div', { class: 'home__sea', 'aria-hidden': 'true' }, el('div', { class: 'home__wave home__wave--back' }), ...boats, el('div', { class: 'home__wave home__wave--front' })),
       el('p', { class: 'home__foot' }, '20 countries · 4 Wonders · 2–4 players'),

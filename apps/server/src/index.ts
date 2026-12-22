@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { CID_PATTERN, CLOSE_NOT_FOUND, CLOSE_REPLACED, CODE_ALPHABET, CODE_PATTERN, RoomCore } from '@dicenasty/room';
+import { CID_PATTERN, CLOSE_NOT_FOUND, CLOSE_REPLACED, CODE_ALPHABET, CODE_PATTERN, PING, PONG, RoomCore } from '@dicenasty/room';
 import type { ClientMessage, Out, RoomData } from '@dicenasty/room';
 
 interface Env {
@@ -23,6 +23,7 @@ export class Room extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING, PONG));
     ctx.blockConcurrencyWhile(async () => {
       const data = await ctx.storage.get<RoomData>('room');
       if (!data) return;

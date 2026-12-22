@@ -1,33 +1,47 @@
 /**
- * Travel-poster illustrations of each country's best-known sight, drawn as SVG so they match the game's
- * cartoon look (photos clash with it) and ship without image files. Each is a 560x220 scene; the drawings
- * live in view/art, one file per region, on a shared kit of sky, haze, water and shading helpers.
+ * The picture of each country's best-known sight and of every Wonder, for the Buy popup and the home-screen postcards.
+ * They are our own Blender renders (tools/blender/landmarks).
  */
-
-import { AMERICAS } from './art/americas';
-import { ASIA } from './art/asia';
-import { EUROPE } from './art/europe';
-import { SOUTH } from './art/south';
-
 export interface Landmark {
   name: string;
   place: string;
-  svg: string;
 }
 
-const ALL: Record<string, Landmark> = { ...EUROPE, ...ASIA, ...AMERICAS, ...SOUTH };
+/** In the order of the home-screen postcard belts. */
+export const LANDMARKS: Record<string, Landmark> = {
+  france: { name: 'Eiffel Tower', place: 'Paris' },
+  indonesia: { name: 'Monas', place: 'Jakarta' },
+  japan: { name: 'Mount Fuji', place: 'Honshu' },
+  'south-korea': { name: 'N Seoul Tower', place: 'Seoul' },
+  'united-kingdom': { name: 'Big Ben', place: 'London' },
+  germany: { name: 'Brandenburg Gate', place: 'Berlin' },
+  netherlands: { name: 'Windmills & tulips', place: 'Kinderdijk' },
+  switzerland: { name: 'Matterhorn', place: 'Zermatt' },
+  italy: { name: 'Leaning Tower', place: 'Pisa' },
+  spain: { name: 'Sagrada Família', place: 'Barcelona' },
+  'south-africa': { name: 'Table Mountain', place: 'Cape Town' },
+  brazil: { name: 'Christ the Redeemer', place: 'Rio de Janeiro' },
+  argentina: { name: 'Iguazú Falls', place: 'Misiones' },
+  mexico: { name: 'Chichén Itzá', place: 'Yucatán' },
+  turkey: { name: 'Hagia Sophia', place: 'Istanbul' },
+  india: { name: 'Taj Mahal', place: 'Agra' },
+  philippines: { name: 'Mayon Volcano', place: 'Albay' },
+  vietnam: { name: 'Hạ Long Bay', place: 'Quảng Ninh' },
+  'united-states': { name: 'Golden Gate Bridge', place: 'San Francisco' },
+  australia: { name: 'Sydney Opera House', place: 'Sydney' },
+  pyramids: { name: 'Pyramids of Giza', place: 'Egypt' },
+  'machu-picchu': { name: 'Machu Picchu', place: 'Peru' },
+  'great-wall': { name: 'Great Wall', place: 'China' },
+  moai: { name: 'Moai Statues', place: 'Easter Island' },
+};
 
-// Fixed order, so the home-screen postcard belts stay the same as before.
-const ORDER = [
-  'france', 'indonesia', 'japan', 'south-korea', 'united-kingdom', 'germany', 'netherlands', 'switzerland', 'italy', 'spain',
-  'south-africa', 'brazil', 'argentina', 'mexico', 'turkey', 'india', 'philippines', 'vietnam', 'united-states', 'australia',
-  'pyramids', 'machu-picchu', 'great-wall', 'moai',
-];
+const files = import.meta.glob<string>(['../assets/landmarks/*.webp', '../assets/landmarks/small/*.webp'], { eager: true, query: '?url', import: 'default' });
 
-export const LANDMARKS: Record<string, Landmark> = Object.fromEntries(ORDER.map((id) => [id, ALL[id]]));
+/** The popup picture of a landmark (or the small one for the home cards), or null for tiles without one. */
+export const landmarkUrl = (id: string, small = false): string | null => files[`../assets/landmarks/${small ? 'small/' : ''}${id}.webp`] ?? null;
 
-/** A data URL for the landmark scene, or null for tiles without one. */
-export function landmarkUrl(id: string): string | null {
-  const l = LANDMARKS[id];
-  return l ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(l.svg)}` : null;
+/** Starts loading a tile's picture, so it is there when the popup opens. */
+export function preloadLandmark(id: string): void {
+  const url = landmarkUrl(id);
+  if (url) new Image().src = url;
 }

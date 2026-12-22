@@ -49,6 +49,7 @@ export class PlayersView {
         'section',
         { class: ['player', seat.you && 'is-you'], style: `--pc:${TOKEN_COLOR[p.token]}`, 'aria-label': seat.you ? `${p.name} (you)` : p.name },
         el('span', { class: 'player__turn' }, 'TURN'),
+        el('span', { class: 'player__auto' }, 'AUTO'),
         el('div', { class: 'player__avatar' }, el('span', { 'aria-hidden': 'true' }, TOKEN_EMOJI[p.token]), el('b', { class: 'player__seat num', 'aria-hidden': 'true' }, `P${seatIndex + 1}`), perk),
         el(
           'div',
@@ -93,6 +94,20 @@ export class PlayersView {
 
   setPresence(id: PlayerId, connected: boolean): void {
     this.cards.get(id)?.root.classList.toggle('is-offline', !connected);
+  }
+
+  setAuto(id: PlayerId, on: boolean): void {
+    this.cards.get(id)?.root.classList.toggle('is-auto', on);
+  }
+
+  /** Shows an amount before the rest of the state is due, such as salary collected halfway through a walk. */
+  setCash(playerId: PlayerId, cash: number): void {
+    const card = this.cards.get(playerId);
+    if (!card) return;
+    card.cash.textContent = money(cash);
+    card.cash.classList.remove('is-gain');
+    void card.cash.offsetWidth;
+    card.cash.classList.add('is-gain');
   }
 
   floatCash(playerId: PlayerId, delta: number): void {

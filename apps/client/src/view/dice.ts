@@ -99,6 +99,7 @@ export function aimAt(ms: number): Parity | undefined {
  * letting go while it points at ODD or EVEN aims the roll.
  */
 export class RollControl {
+  private readonly over = new AbortController();
   readonly el: HTMLElement;
   readonly button: HTMLButtonElement;
   private readonly dial: SVGSVGElement;
@@ -204,7 +205,13 @@ export class RollControl {
       e.preventDefault();
       this.focus();
       this.press();
-    });
+    }, { signal: this.over.signal });
+    this.setEnabled(false);
+  }
+
+  /** Stops listening to the space bar; without this the page would hold on to every finished game. */
+  dispose(): void {
+    this.over.abort();
     this.setEnabled(false);
   }
 
