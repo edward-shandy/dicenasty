@@ -1,5 +1,6 @@
 import { LoadingManager } from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { reportDownload } from './downloads';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 declare const __MODELS_VERSION__: string;
@@ -14,4 +15,4 @@ manager.setURLModifier((url) => (url.startsWith(MODELS) && !url.includes('?') ? 
 const loader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder);
 
 /** Loads a model from `public/models`; they are all packed by tools/pack-glb.mjs. */
-export const loadGLB = (path: string): Promise<GLTF> => loader.loadAsync(modelUrl(path));
+export const loadGLB = (path: string): Promise<GLTF> => loader.loadAsync(modelUrl(path), (e) => reportDownload(path, e.loaded));

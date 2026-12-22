@@ -18,6 +18,7 @@ import { renderHome } from './view/home';
 import { Lobby } from './view/lobby';
 import { Menu } from './view/menu';
 import { renderSetup, savedName } from './view/setup';
+import { Voyage, preloadPicture } from './view/voyage';
 
 const host = document.getElementById('app')!;
 document.documentElement.style.setProperty('--hop', `${Math.round(150 / SPEED)}ms`);
@@ -39,25 +40,39 @@ const themeOf = (seed: number): Theme => themeParam ?? themeFor(seed);
 /** How late the opening shot may start in an online match before it would run into the first turn. */
 const INTRO_GRACE_MS = 3_000;
 
+/** How long to wait for the main island before starting without it. Online the turn clock is already running. */
+const PATIENCE_MS = 6_000;
+const PATIENCE_ONLINE_MS = 2_500;
+
+/** The loading screen, while there is one. */
+let voyage: Voyage | null = null;
+
 /** Three.js and the models download only for a 3D game, so the home screen and the 2D board stay light. */
-async function loadBoard3D(seed: number, playIntro: () => boolean): Promise<(() => BoardRenderer) | null> {
+async function loadBoard3D(seed: number, patience: number, playIntro: () => boolean): Promise<(() => BoardRenderer) | null> {
   if (view !== '3d') return null;
-  document.documentElement.classList.add('is-loading');
+  const theme = themeOf(seed);
+  voyage?.end();
+  const trip = (voyage = new Voyage(theme));
   try {
-    const theme = themeOf(seed);
-    const [{ Board3D }, { preloadKit }, { preloadWorld }] = await Promise.all([import('./three/board3d'), import('./three/kit'), import('./three/world')]);
-    await Promise.all([preloadKit(), preloadWorld(theme)]);
+    const [{ Board3D }, { loadMatch }] = await Promise.all([import('./three/board3d'), import('./three/stages')]);
+    trip.codeIsHere();
+    const { land, first } = loadMatch(theme);
+    await land;
+    // On a slow connection the match starts anyway, and the islands rise from the sea when they arrive.
+    await Promise.race([first, trip.impatience(patience)]);
     return () => new Board3D({ theme, intro: playIntro() });
-  } finally {
-    document.documentElement.classList.remove('is-loading');
+  } catch (err) {
+    console.warn('The 3D board failed to load; playing on the flat one', err);
+    return null;
   }
 }
 
 /** Starts the downloads while the player is still in the setup screen or the lobby; online the world is only known once the match starts. */
 function warmUp(seed?: number): void {
   if (view !== '3d') return;
-  void Promise.all([import('./three/board3d'), import('./three/kit'), import('./three/world')])
-    .then(([, { preloadKit }, { preloadProps, preloadWorld }]) => Promise.all([preloadKit(), seed === undefined ? preloadProps() : preloadWorld(themeOf(seed))]))
+  if (seed !== undefined) preloadPicture(themeOf(seed));
+  void Promise.all([import('./three/stages'), import('./three/board3d')])
+    .then(([{ loadMatch }]) => loadMatch(seed === undefined ? null : themeOf(seed)))
     .catch(() => {});
 }
 
@@ -75,16 +90,18 @@ function setRoomParam(code: string | null): void {
 
 async function startGame(seats: Seat[], seed = randomSeed()): Promise<void> {
   current?.dispose();
-  const make3D = await loadBoard3D(seed, () => true);
+  const make3D = await loadBoard3D(seed, PATIENCE_MS, () => true);
   const game = new Game(host, seats, seed, make3D, (s, sd) => void startGame(s, sd), showSetup);
   current = game;
   expose(game);
   menu.setContext({ board: game.boardView, leave: { label: 'Leave game', run: () => showHome() } });
   game.start();
+  voyage?.end();
 }
 
 /** Drops whatever game or room is running and clears the room from the address bar. */
 function leaveAll(): void {
+  voyage?.end();
   current?.dispose();
   current = null;
   room?.close();
@@ -157,7 +174,7 @@ function joinRoom(code: string, name: string): void {
     // Coming straight from the lobby means the match just began; anyone joining later goes straight to the board.
     const fresh = !!lobby;
     lobby = null;
-    const make3D = await loadBoard3D(first.state.seed, () => fresh && performance.now() - first.receivedAt < INTRO_GRACE_MS);
+    const make3D = await loadBoard3D(first.state.seed, PATIENCE_ONLINE_MS, () => fresh && performance.now() - first.receivedAt < INTRO_GRACE_MS);
     const seats: Seat[] = first.state.players.map((p) => {
       const seat = lastRoom?.seats.find((s) => s.id === p.id);
       return { id: p.id, name: p.name, token: p.token, bot: seat?.kind === 'bot', you: p.id === you };
@@ -173,6 +190,7 @@ function joinRoom(code: string, name: string): void {
     expose(g);
     menu.setContext({ board: g.boardView, leave: { label: 'Leave room', run: leave } });
     g.start();
+    voyage?.end();
     if (lastRoom) for (const s of lastRoom.seats) g.setPresence(s.id, s.kind !== 'human' || s.connected);
     return g;
   };
