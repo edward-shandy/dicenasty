@@ -77,6 +77,16 @@ export class TileFace {
     ctx.fillStyle = CARD_TINT[tile.kind] ?? CREAM;
     roundRect(ctx, 0, 0, W, H, unit * 0.08);
     ctx.fill();
+    if (tile.kind === 'country') {
+      // The whole card takes its group colour, deepest at the strip, so sets read from across the board.
+      const row = rect.side === 'bottom' || rect.side === 'top';
+      const g = ctx.createLinearGradient(0, 0, row ? 0 : W, row ? H : 0);
+      g.addColorStop(0, tileColor(rect.index) + 'e0');
+      g.addColorStop(0.5, tileColor(rect.index) + '66');
+      g.addColorStop(1, tileColor(rect.index) + '40');
+      ctx.fillStyle = g;
+      ctx.fill();
+    }
     if (tile.kind === 'wonder') {
       ctx.fillStyle = tileColor(rect.index) + '40';
       ctx.fill();

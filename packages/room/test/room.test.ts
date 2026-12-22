@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOT_THINK_MS, GRACE_MS, RoomCore, TURN_MS } from '../src/room';
+import { BOT_THINK_MS, GRACE_MS, OPENING_MS, RoomCore, TURN_MS } from '../src/room';
 import type { Out, ServerMessage } from '../src';
 
 const A = 'client-aaaa';
@@ -90,6 +90,13 @@ describe('game', () => {
     expect(state.sync).toBe(false);
     expect(state.version).toBe(2);
     expect(outs.every((o) => o.to === '*')).toBe(true);
+  });
+
+  it('leaves time for the opening shot before the first turn starts counting', () => {
+    const room = started();
+    const from = room.data.busyUntil - OPENING_MS;
+    expect(room.data.deadline).toBe(from + OPENING_MS + TURN_MS.ROLL);
+    expect(room.tick(from + OPENING_MS)).toEqual([]);
   });
 
   it('plays the default move when a connected player runs out of time', () => {

@@ -184,28 +184,3 @@ export function token(id: TokenId): THREE.Group {
   g.add(sprite);
   return g;
 }
-
-const BOATS: KitModel[] = ['pirate/ship-small', 'pirate/ship-medium', 'pirate/boat-row-small'];
-const BOAT_SIZE = [1.1, 1.4, 0.5];
-
-/** A boat sailing around the board, bow along +x. */
-export function boat(color: string, variant = 0): THREE.Group {
-  const i = variant % BOATS.length;
-  const model = kit(BOATS[i], BOAT_SIZE[i]);
-  if (model) {
-    const g = new THREE.Group();
-    // Kit ships face +z; turn them to sail along +x like the hand-built boat.
-    model.rotation.y = Math.PI / 2;
-    model.position.y = -0.08;
-    g.add(model);
-    return g;
-  }
-  const g = new THREE.Group();
-  g.add(mesh(new THREE.BoxGeometry(0.7, 0.14, 0.26), mat('#ffffff'), 0, 0.05, 0));
-  g.add(mesh(new THREE.BoxGeometry(0.72, 0.04, 0.27), mat(color), 0, 0.0, 0));
-  g.add(mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.7, 5), mat('#8a6a3a'), 0, 0.45, 0));
-  const sail = mesh(new THREE.ConeGeometry(0.24, 0.6, 3), mat('#fffdf5'), 0.06, 0.45, 0);
-  sail.scale.z = 0.12;
-  g.add(sail);
-  return g;
-}

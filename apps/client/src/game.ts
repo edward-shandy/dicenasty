@@ -200,6 +200,16 @@ export class Game {
     this.render();
     this.updateInsets();
     this.prompt.replaceChildren();
+    void this.open();
+  }
+
+  /** Holds the first turn until the opening shot reaches the board. */
+  private async open(): Promise<void> {
+    this.busy = true;
+    await this.board.opened;
+    // Online, the first state from the server is already waiting and starts the turn itself.
+    if (this.draining) return;
+    this.busy = false;
     void this.next();
   }
 
@@ -371,6 +381,7 @@ export class Game {
   private async drain(): Promise<void> {
     this.draining = true;
     this.busy = true;
+    await this.board.opened;
     while (this.inbox.length) {
       const msg = this.inbox.shift()!;
       this.popups.close();

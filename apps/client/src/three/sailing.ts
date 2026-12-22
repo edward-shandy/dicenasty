@@ -1,15 +1,13 @@
 import * as THREE from 'three';
-import { waveHeight } from './water';
+import { setWake, waveHeight } from './water';
 
 /** Something boats steer around: a circle (island) or the board's square. */
 export type Obstacle = { kind: 'circle'; x: number; z: number; r: number } | { kind: 'square'; half: number };
 
 const SEA_MIN = 7.5;
 const SEA_MAX = 17;
-const CRUISE = 0.75;
-const MAX_TURN = 0.55;
-const WAKE_EVERY = 0.12;
-const WAKE_LIFE = 2.2;
+const CRUISE = 0.5;
+const MAX_TURN = 0.22;
 
 interface Sailor {
   group: THREE.Group;
@@ -18,17 +16,13 @@ interface Sailor {
   speed: number;
   target: THREE.Vector2;
   retarget: number;
-  wakeTimer: number;
   size: number;
   /** Low-passed steering direction, so a sudden push doesn't swing the bow back and forth. */
   steer: THREE.Vector2;
   /** Smoothed turn rate (rad/s), used for banking. */
   yawRate: number;
-}
-
-interface Foam {
-  mesh: THREE.Mesh;
-  age: number;
+  /** Heave, pitch and roll with their rates: the hull answers the waves with inertia and damping. */
+  ride: { y: number; vy: number; pitch: number; vp: number; roll: number; vr: number };
 }
 
 /** Vector from the nearest point of a centred square to `p`; zero inside the square. */
@@ -38,45 +32,23 @@ function squareAway(p: THREE.Vector2, half: number): THREE.Vector2 {
   return away.lengthSq() > 1e-9 ? away : p.clone().normalize().multiplyScalar(1e-3);
 }
 
-const ringTexture = (() => {
-  let tex: THREE.CanvasTexture | null = null;
-  return () => {
-    if (tex) return tex;
-    const c = document.createElement('canvas');
-    c.width = c.height = 64;
-    const ctx = c.getContext('2d')!;
-    const g = ctx.createRadialGradient(32, 32, 6, 32, 32, 31);
-    g.addColorStop(0, 'rgba(255,255,255,0)');
-    g.addColorStop(0.6, 'rgba(255,255,255,0.9)');
-    g.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 64, 64);
-    tex = new THREE.CanvasTexture(c);
-    return tex;
-  };
-})();
-
 /**
  * Boats that steer like little ships: they wander between random spots at sea, turn with a limited rate,
  * slow down in tight turns, keep clear of islands, the board and each other, ride the same waves the
- * water shader draws, and leave a fading foam wake.
+ * water shader draws, and leave a Kelvin wake.
  */
 export class Fleet {
   private readonly sailors: Sailor[] = [];
-  private readonly foam: Foam[] = [];
-  private readonly foamGeo = new THREE.PlaneGeometry(1, 1);
 
-  constructor(
-    private readonly scene: THREE.Scene,
-    private readonly obstacles: Obstacle[],
-  ) {}
+  /** `obstacles` can be replaced when the islands move; boats caught inside one are pushed back out to sea. */
+  constructor(public obstacles: Obstacle[]) {}
 
   add(group: THREE.Group, angle: number, size: number): void {
     const r = (SEA_MIN + SEA_MAX) / 2;
     const pos = new THREE.Vector2(Math.cos(angle) * r, Math.sin(angle) * r);
     const heading = angle + Math.PI / 2;
     const steer = new THREE.Vector2(Math.cos(heading), Math.sin(heading));
-    const sailor: Sailor = { group, pos, heading, speed: CRUISE, target: pos.clone(), retarget: 0, wakeTimer: 0, size, steer, yawRate: 0 };
+    const sailor: Sailor = { group, pos, heading, speed: CRUISE, target: pos.clone(), retarget: 0, size, steer, yawRate: 0, ride: { y: 0, vy: 0, pitch: 0, vp: 0, roll: 0, vr: 0 } };
     this.keepOut(sailor);
     this.pickTarget(sailor);
     this.sailors.push(sailor);
@@ -156,7 +128,7 @@ export class Fleet {
 
   update(dt: number, time: number): void {
     dt = Math.min(dt, 0.1);
-    for (const s of this.sailors) {
+    for (const [i, s] of this.sailors.entries()) {
       s.retarget -= dt;
       const toTarget = s.target.clone().sub(s.pos);
       if (toTarget.length() < 1.5 || s.retarget <= 0) this.pickTarget(s);
@@ -175,51 +147,34 @@ export class Fleet {
       s.pos.add(new THREE.Vector2(Math.cos(s.heading), Math.sin(s.heading)).multiplyScalar(s.speed * dt));
       this.keepOut(s);
 
-      // Buoyancy: sit on the wave surface and tilt with its slope, plus a bank into the turn.
+      // Buoyancy: the hull averages the water along its length, then heaves, pitches and rolls like a damped spring.
       const g = s.group;
-      const y = waveHeight(s.pos.x, s.pos.y, time);
-      const ahead = 0.4 * s.size;
       const fx = Math.cos(s.heading);
       const fz = Math.sin(s.heading);
-      const pitchSlope = (waveHeight(s.pos.x + fx * ahead, s.pos.y + fz * ahead, time) - waveHeight(s.pos.x - fx * ahead, s.pos.y - fz * ahead, time)) / (2 * ahead);
-      const side = 0.25 * s.size;
-      const rollSlope = (waveHeight(s.pos.x - fz * side, s.pos.y + fx * side, time) - waveHeight(s.pos.x + fz * side, s.pos.y - fx * side, time)) / (2 * side);
-      g.position.set(s.pos.x, -0.45 + y, s.pos.y);
+      const ahead = 0.42 * s.size;
+      const side = 0.2 * s.size;
+      const at = (a: number, b: number): number => waveHeight(s.pos.x + fx * a - fz * b, s.pos.y + fz * a + fx * b, time);
+      const bow = at(ahead, 0);
+      const stern = at(-ahead, 0);
+      const right = at(0, side);
+      const left = at(0, -side);
+      const mean = (bow + stern + right + left + at(0, 0) * 2) / 6;
+      const q = s.ride;
+      // Small hulls bob quickly, long ones are slow and steady.
+      const w = 3.4 / Math.sqrt(s.size);
+      const step = (target: number, x: number, v: number, freq: number, damp: number): [number, number] => {
+        const nv = v + ((target - x) * freq * freq - 2 * damp * freq * v) * dt;
+        return [x + nv * dt, nv];
+      };
+      [q.y, q.vy] = step(mean, q.y, q.vy, w, 0.55);
+      [q.pitch, q.vp] = step(Math.atan((bow - stern) / (2 * ahead)), q.pitch, q.vp, w * 1.1, 0.4);
+      [q.roll, q.vr] = step(Math.atan((left - right) / (2 * side)) - THREE.MathUtils.clamp(s.yawRate * 0.35, -0.12, 0.12), q.roll, q.vr, w * 0.9, 0.22);
+      g.position.set(s.pos.x, -0.45 + q.y, s.pos.y);
       g.rotation.set(0, 0, 0);
       g.rotateY(-s.heading);
-      g.rotateZ(Math.atan(pitchSlope) * 0.6);
-      g.rotateX(Math.atan(rollSlope) * 0.6 - THREE.MathUtils.clamp(s.yawRate * 0.2, -0.12, 0.12));
-
-      s.wakeTimer -= dt;
-      if (s.wakeTimer <= 0 && s.speed > 0.2) {
-        s.wakeTimer = WAKE_EVERY;
-        this.spawnFoam(s.pos.x - fx * s.size * 0.5, s.pos.y - fz * s.size * 0.5, s.size * 0.35, time);
-      }
+      g.rotateZ(q.pitch);
+      g.rotateX(q.roll);
+      setWake(i, s.pos.x, s.pos.y, s.heading, s.speed, s.size, s.yawRate);
     }
-
-    for (let i = this.foam.length - 1; i >= 0; i--) {
-      const f = this.foam[i];
-      f.age += dt;
-      const k = f.age / WAKE_LIFE;
-      if (k >= 1) {
-        this.scene.remove(f.mesh);
-        this.foam.splice(i, 1);
-        continue;
-      }
-      const base = f.mesh.userData.size as number;
-      f.mesh.scale.setScalar(base * (1 + k * 2.5));
-      (f.mesh.material as THREE.MeshBasicMaterial).opacity = 0.55 * (1 - k);
-      f.mesh.position.y = -0.43 + waveHeight(f.mesh.position.x, f.mesh.position.z, time);
-    }
-  }
-
-  private spawnFoam(x: number, z: number, size: number, time: number): void {
-    const m = new THREE.Mesh(this.foamGeo, new THREE.MeshBasicMaterial({ map: ringTexture(), transparent: true, depthWrite: false, opacity: 0.55 }));
-    m.rotation.x = -Math.PI / 2;
-    m.position.set(x, -0.43 + waveHeight(x, z, time), z);
-    m.userData.size = size;
-    m.scale.setScalar(size);
-    this.scene.add(m);
-    this.foam.push({ mesh: m, age: 0 });
   }
 }

@@ -6,6 +6,9 @@ import type { ClientMessage, RoomView, ServerMessage } from './protocol.js';
 /** Pause before a bot (or an absent player) moves, after the clients finish animating. */
 export const BOT_THINK_MS = 700;
 
+/** Time for the opening shot at the start of a match, before the first turn's clock starts. */
+export const OPENING_MS = 4_000;
+
 /** How long a dropped player's turn waits for them before the autopilot takes over. */
 export const GRACE_MS = 10_000;
 
@@ -272,7 +275,7 @@ export class RoomCore {
     d.game = createGame({ seed, players: seats.map(({ id, name, token }) => ({ id, name, token })) });
     d.phase = 'playing';
     d.version++;
-    d.busyUntil = now + 1_500;
+    d.busyUntil = now + OPENING_MS;
     this.schedule(d.busyUntil, now);
     return [this.roomOut(), { to: '*', msg: this.stateMsg(now, true) }];
   }
