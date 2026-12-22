@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { loadGLB, modelUrl } from './loader';
 import type { Theme } from './theme';
 
 /** Models built in Blender by tools/blender/world: shared props, plus `<theme>`, `<theme>_a` and `<theme>_b` islands. */
@@ -374,16 +374,26 @@ function material(name: string): THREE.MeshStandardMaterial {
 }
 
 const islandsOf = (theme: Theme): IslandName[] => [theme, `${theme}_a`, `${theme}_b`];
-const base = (): string => `${import.meta.env.BASE_URL}models/world/`;
+
+/** The packed models store vertex colours as 8-bit sRGB, which keeps dark tones smooth; the renderer wants linear light. */
+const TO_LINEAR = Uint16Array.from({ length: 256 }, (_, i) => Math.round(new THREE.Color().setRGB(i / 255, 0, 0, THREE.SRGBColorSpace).r * 65535));
+function linearColors(geometry: THREE.BufferGeometry): void {
+  const packed = geometry.getAttribute('color');
+  if (!packed) return;
+  const source = packed.array as Uint8Array;
+  // The fourth value marks what a surface is (window, water…) and isn't a colour.
+  const linear = Uint16Array.from(source, (x, i) => (i % 4 === 3 ? x * 257 : TO_LINEAR[x]));
+  geometry.setAttribute('color', new THREE.BufferAttribute(linear, 4, true));
+}
 
 /** Downloads under way, so a match that starts during the warm-up joins them instead of asking again. */
 const pending = new Map<string, Promise<void>>();
 
-function loadOnce<T>(file: string, done: boolean, load: (url: string) => Promise<T>, keep: (value: T) => void): Promise<void> {
+function loadOnce<T>(file: string, done: boolean, load: (file: string) => Promise<T>, keep: (value: T) => void): Promise<void> {
   if (done) return Promise.resolve();
   let job = pending.get(file);
   if (!job) {
-    job = load(base() + file)
+    job = load(file)
       .then(keep, (err) => console.warn(`World file ${file} failed to load`, err))
       .finally(() => pending.delete(file));
     pending.set(file, job);
@@ -395,10 +405,12 @@ const loadModel = (name: PropName | IslandName): Promise<void> =>
   loadOnce(
     `${name}.glb`,
     models.has(name),
-    (url) => new GLTFLoader().loadAsync(url),
+    (file) => loadGLB(`world/${file}`),
     ({ scene }) => {
       scene.traverse((o) => {
-        if (o instanceof THREE.Mesh) o.material = material((o.material as THREE.Material).name);
+        if (!(o instanceof THREE.Mesh)) return;
+        o.material = material((o.material as THREE.Material).name);
+        linearColors(o.geometry as THREE.BufferGeometry);
       });
       models.set(name, scene);
     },
@@ -408,8 +420,8 @@ const loadHeights = (name: IslandName): Promise<void> =>
   loadOnce(
     `${name}.json`,
     heights.has(name),
-    async (url) => {
-      const res = await fetch(url);
+    async (file) => {
+      const res = await fetch(modelUrl(`world/${file}`));
       if (!res.ok) throw new Error(String(res.status));
       return (await res.json()) as HeightMap;
     },
@@ -509,6 +521,8 @@ export class World {
   private readonly plane = prop('plane');
   private readonly planePath: THREE.CatmullRomCurve3;
   private readonly trail: THREE.Sprite[] = [];
+  /** The farthest islet, left out on slow devices. */
+  private far: THREE.Object3D | null = null;
   /** Centre of the main island, for the opening shot. */
   readonly hero: THREE.Vector3;
   private readonly cloudMaterial: THREE.MeshStandardMaterial;
@@ -533,6 +547,7 @@ export class World {
         else if (o.name.startsWith('spin_')) this.spins.push({ o, axis: 'z', speed: 0.9 + (this.spins.length % 2) * 0.35 });
       });
       this.group.add(g);
+      if (p.part === 'b') this.far = g;
       this.obstacles.push({ x: g.position.x, z: g.position.z, r: heights.get(p.model)!.half * p.scale * 0.8 });
       if (theme === 'alpine' && !p.part)
         for (const phase of [0, 1]) {
@@ -692,6 +707,13 @@ export class World {
     this.puff.dispose();
     this.cloudMaterial.dispose();
     for (const s of [...this.trail, ...this.smoke.map((p) => p.s)]) s.material.dispose();
+  }
+
+  /** For slow devices: fewer things to draw, starting with the ones farthest from the board. */
+  setLite(): void {
+    if (this.far) this.far.visible = false;
+    for (const s of this.trail) s.removeFromParent();
+    this.clouds.slice(1).forEach((c) => (c.o.visible = false));
   }
 
   setMood(mood: Mood): void {

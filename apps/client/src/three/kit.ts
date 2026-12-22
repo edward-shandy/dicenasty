@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { loadGLB } from './loader';
 
 /** Kenney CC0 models used by the board, as `<kit>/<model>` paths under `public/models`. */
 export const KIT_MODELS = [
@@ -26,24 +27,45 @@ export function preloadKit(): Promise<void> {
 }
 
 async function loadAll(): Promise<void> {
-  const loader = new GLTFLoader();
-  const base = `${import.meta.env.BASE_URL}models/`;
   await Promise.all(
     KIT_MODELS.map(async (name) => {
       try {
-        const gltf = await loader.loadAsync(`${base}${name}.glb`);
-        gltf.scene.traverse((o) => {
-          if (o instanceof THREE.Mesh) {
-            o.castShadow = true;
-            o.receiveShadow = true;
-          }
-        });
-        loaded.set(name, gltf.scene);
+        const gltf = await loadGLB(`${name}.glb`);
+        loaded.set(name, joinByMaterial(gltf.scene));
       } catch (err) {
         console.warn(`Model ${name} failed to load`, err);
       }
     }),
   );
+}
+
+/** One mesh per material: a Wonder is made of dozens of small parts, and each would cost a phone two draw calls a frame. */
+function joinByMaterial(root: THREE.Object3D): THREE.Group {
+  root.updateMatrixWorld(true);
+  const parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const material = o.material as THREE.Material;
+    const source = o.geometry as THREE.BufferGeometry;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setIndex(source.index);
+    for (const [name, width] of [['position', 3], ['normal', 3], ['uv', 2]] as const) {
+      const from = source.getAttribute(name);
+      const to = new THREE.BufferAttribute(new Float32Array(from ? from.count * width : source.getAttribute('position').count * width), width);
+      // The packed files store some values as small integers; read them back as plain numbers.
+      if (from) for (let i = 0; i < from.count; i++) for (let c = 0; c < width; c++) to.setComponent(i, c, from.getComponent(i, c));
+      geometry.setAttribute(name, to);
+    }
+    parts.set(material, [...(parts.get(material) ?? []), geometry.applyMatrix4(o.matrixWorld)]);
+  });
+  const group = new THREE.Group();
+  for (const [material, geometries] of parts) {
+    const mesh = new THREE.Mesh(mergeGeometries(geometries), material);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+  return group;
 }
 
 /**
