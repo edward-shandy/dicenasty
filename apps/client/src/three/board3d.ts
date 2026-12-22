@@ -7,11 +7,14 @@ import { el, reducedMotion, scaled, sleep } from '../view/dom';
 import type { BoardRenderer, Purse } from '../view/renderer';
 import { BOARD_SIZE, CORNER, GAP, TILE_HEIGHT, TILE_RECTS } from './layout';
 import type { TileRect } from './layout';
+import { kitCount } from './kit';
+import { loadMatch } from './stages';
 import { World, prop, toWorld, type Mood } from './world';
 import type { Theme } from './theme';
 import { TileLabels } from './labels';
 import { GOLD, building, mat, token, wonder } from './models';
 import { LOT, TileFace, dieFaceTextures, loadFlag } from './textures';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Fleet, type Obstacle } from './sailing';
@@ -26,6 +29,18 @@ export interface BoardOptions {
 /** The opening shot, in ms: how long it rests on the island, then how long it takes to pull back. */
 const INTRO_HOLD = 900;
 const INTRO_PULL = 2_100;
+
+/** Low-power mode: remembered for the visit once a match has needed it. In development, ?lite forces it. */
+const LITE_KEY = 'dicenasty:lite';
+const LITE_RATIO = 1.5;
+function startLite(): boolean {
+  if (import.meta.env.DEV && new URLSearchParams(location.search).has('lite')) return true;
+  try {
+    return sessionStorage.getItem(LITE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 /** Upright screens keep their free sea above and below the board, so the islands sit there instead of at the sides. */
 const isTall = (): boolean => innerWidth < innerHeight;
@@ -208,13 +223,19 @@ export class Board3D implements BoardRenderer {
   private readonly t0 = performance.now();
   /** Frame-time watch for `adaptQuality`, same rule as Chef Intern. */
   private quality = { average: 1 / 60, slowFor: 0, settling: 2, ratio: 1 };
+  private lite = false;
+  private gone = false;
+  /** Kit models that were here when the buildings on the board were made. */
+  private kitShown = kitCount();
+  private readonly wonders: THREE.Group[] = [];
+  private sun!: THREE.DirectionalLight;
 
   constructor({ theme, intro }: BoardOptions) {
     this.theme = theme;
     this.world = new World(theme, this.tall);
     this.opened = new Promise((resolve) => (this.markOpened = resolve));
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.quality.ratio = Math.min(devicePixelRatio, 2);
+    this.quality.ratio = Math.min(devicePixelRatio, startLite() ? LITE_RATIO : 2);
     this.renderer.setPixelRatio(this.quality.ratio);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -235,6 +256,7 @@ export class Board3D implements BoardRenderer {
     this.buildBoard();
     this.buildScenery();
     this.buildDice();
+    if (startLite()) this.goLite();
     this.turnRing = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.035, 8, 32), mat(GOLD, { emissive: '#ffb627' }));
     this.turnRing.rotation.x = -Math.PI / 2;
     this.scene.add(this.turnRing);
@@ -271,7 +293,10 @@ export class Board3D implements BoardRenderer {
     const flags = BOARD.filter(isCountry).map((t) => loadFlag(t.flag));
     void Promise.all([document.fonts.ready, ...flags]).then(() => this.repaintFaces());
 
-    if (intro && !reducedMotion()) {
+    // Whatever was still downloading when the match began joins it now.
+    void loadMatch(theme).rest.then(() => this.completeScene());
+
+    if (intro && this.world.hasHero && !reducedMotion()) {
       this.introAt = performance.now();
       document.documentElement.classList.add('intro');
       // A background tab draws no frames, so a timer makes sure the match starts anyway.
@@ -287,6 +312,7 @@ export class Board3D implements BoardRenderer {
   }
 
   dispose(): void {
+    this.gone = true;
     clearTimeout(this.introTimer);
     document.documentElement.classList.remove('intro');
     this.renderer.setAnimationLoop(null);
@@ -318,6 +344,7 @@ export class Board3D implements BoardRenderer {
     fill.position.copy(toWorld(9, 3, 5));
     this.scene.add(fill);
     sun.castShadow = true;
+    this.sun = sun;
     sun.shadow.mapSize.set(2048, 2048);
     const c = sun.shadow.camera;
     c.left = c.bottom = -8.6;
@@ -349,14 +376,9 @@ export class Board3D implements BoardRenderer {
     shade.receiveShadow = true;
     this.scene.add(shade);
 
-    const side = mat('#ead2a0');
+    const slabs: THREE.BufferGeometry[] = [];
     for (const rect of TILE_RECTS) {
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(rect.w, TILE_HEIGHT, rect.d), side);
-      slab.position.set(rect.x, TILE_HEIGHT / 2, rect.z);
-      slab.castShadow = true;
-      slab.receiveShadow = true;
-      slab.userData.index = rect.index;
-      this.scene.add(slab);
+      slabs.push(new THREE.BoxGeometry(rect.w, TILE_HEIGHT, rect.d).translate(rect.x, TILE_HEIGHT / 2, rect.z));
 
       const face = new TileFace(rect);
       // The face lights itself a little through its own texture so small print stays crisp.
@@ -372,15 +394,44 @@ export class Board3D implements BoardRenderer {
       this.faces.push(face);
       this.faceMeshes.push(top);
 
-      const tile = tileAt(rect.index);
-      if (tile.kind === 'wonder') {
-        const model = wonder(tile.id);
-        model.position.copy(this.lotPosition(rect));
-        // Face the wonder toward the viewer's corner of the board.
-        model.rotation.y = Math.PI / 4;
-        this.scene.add(model);
-      }
     }
+    this.placeWonders();
+    const base = new THREE.Mesh(mergeGeometries(slabs), mat('#ead2a0'));
+    base.castShadow = base.receiveShadow = true;
+    this.scene.add(base);
+  }
+
+  private placeWonders(): void {
+    for (const old of this.wonders.splice(0)) this.scene.remove(old);
+    for (const rect of TILE_RECTS) {
+      const tile = tileAt(rect.index);
+      if (tile.kind !== 'wonder') continue;
+      const model = wonder(tile.id);
+      model.position.copy(this.lotPosition(rect));
+      // Face the wonder toward the viewer's corner of the board.
+      model.rotation.y = Math.PI / 4;
+      this.scene.add(model);
+      this.wonders.push(model);
+    }
+  }
+
+  /** Runs when every download has ended: swaps stand-in buildings for the real ones and forgets islands that never came. */
+  private completeScene(): void {
+    if (this.gone) return;
+    if (kitCount() > this.kitShown) {
+      this.kitShown = kitCount();
+      this.placeWonders();
+      for (const { group } of this.buildings.values()) this.scene.remove(group);
+      this.buildings.clear();
+      if (this.state) this.renderBuildings(this.state);
+    }
+    if (this.world.incomplete) this.rebuildWorld();
+  }
+
+  private rebuildWorld(): void {
+    this.world.dispose();
+    this.world = new World(this.theme, this.tall);
+    this.placeWorld();
   }
 
   private buildScenery(): void {
@@ -750,6 +801,7 @@ export class Board3D implements BoardRenderer {
   /** Puts the islands in the scene and tells the sea and the boats where the land is. */
   private placeWorld(): void {
     this.world.setMood(this.mood);
+    if (this.lite) this.world.setLite();
     this.scene.add(this.world.group);
     this.fleet.obstacles = [{ kind: 'square', half: BOARD_SIZE / 2 + 0.9 }, ...this.world.obstacles.map((o): Obstacle => ({ kind: 'circle', ...o }))];
     this.water.setLand((x, z) => this.world.heightAt(x, z), toWorld(-0.62, 0.34, 0.86));
@@ -765,9 +817,7 @@ export class Board3D implements BoardRenderer {
     if (isTall() === this.tall) return;
     // The phone was turned: lay the islands out again for the other shape of screen.
     this.tall = isTall();
-    this.world.dispose();
-    this.world = new World(this.theme, this.tall);
-    this.placeWorld();
+    this.rebuildWorld();
   }
 
   /** Finds the closest camera distance at which the whole board fits the free area, then centres it there. */
@@ -902,7 +952,22 @@ export class Board3D implements BoardRenderer {
     return { x: ((p.x + 1) / 2) * this.el.clientWidth, y: ((1 - p.y) / 2) * this.el.clientHeight };
   }
 
-  /** A phone that stays under ~42 fps for two seconds renders at a lower pixel ratio, a quarter step at a time. */
+  /** Swaps the costly parts of the scene for cheaper ones, for the rest of the visit. */
+  private goLite(): void {
+    this.lite = true;
+    try {
+      sessionStorage.setItem(LITE_KEY, '1');
+    } catch {
+      // Private browsing: the next match just measures again.
+    }
+    this.water.setLite();
+    this.world.setLite();
+    this.sun.shadow.mapSize.set(1024, 1024);
+    this.sun.shadow.map?.dispose();
+    this.sun.shadow.map = null;
+  }
+
+  /** A device that stays under ~42 fps for two seconds gets a step less to draw. */
   private adaptQuality(dt: number): void {
     const q = this.quality;
     if (dt > 0.25 || document.hidden) return;
@@ -912,11 +977,14 @@ export class Board3D implements BoardRenderer {
     }
     q.average += (dt - q.average) * 0.05;
     q.slowFor = q.average > 1 / 42 ? q.slowFor + dt : 0;
-    if (q.slowFor < 2 || q.ratio <= 1) return;
+    if (q.slowFor < 2 || (this.lite && q.ratio <= 1)) return;
+    // First give up a little sharpness, then the costly details, then the rest of the sharpness. Very slow devices skip ahead.
+    const drop = !this.lite && (q.average > 1 / 26 || q.ratio <= LITE_RATIO);
     q.slowFor = 0;
     q.average = 1 / 60;
     q.settling = 1;
-    q.ratio = Math.max(1, q.ratio - 0.25);
+    if (drop) this.goLite();
+    q.ratio = drop ? Math.min(q.ratio, LITE_RATIO) : Math.max(1, q.ratio - 0.25);
     this.renderer.setPixelRatio(q.ratio);
     this.resize();
   }

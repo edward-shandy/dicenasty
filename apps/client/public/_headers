@@ -1,0 +1,6 @@
+# Read by Cloudflare. Both folders are safe to keep for good: Vite puts a hash in every name under /assets,
+# and the game asks for /models with ?v=<hash of the folder> (see vite.config.ts).
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+/models/*
+  Cache-Control: public, max-age=31536000, immutable

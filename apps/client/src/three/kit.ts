@@ -1,49 +1,83 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { finishDownload } from './downloads';
+import { loadGLB } from './loader';
 
-/** Kenney CC0 models used by the board, as `<kit>/<model>` paths under `public/models`. */
-export const KIT_MODELS = [
+/** Kenney CC0 buildings, as `<kit>/<model>` paths under `public/models`. */
+export const BUILDINGS = [
   'suburban/building-type-f',
   'suburban/building-type-r',
   'commercial/building-l',
   'commercial/building-skyscraper-a',
+] as const;
+
+/** Built in Blender by tools/blender/wonders.py. */
+export const WONDERS = [
   'wonders/pyramids',
   'wonders/machu-picchu',
   'wonders/great-wall',
   'wonders/moai',
 ] as const;
 
-export type KitModel = (typeof KIT_MODELS)[number];
+export type KitModel = (typeof BUILDINGS | typeof WONDERS)[number];
 
 const loaded = new Map<string, THREE.Object3D>();
 
-let loading: Promise<void> | null = null;
+const jobs = new Map<KitModel, Promise<void>>();
 
-/** Loads every kit model once; a model that fails to load falls back to the hand-built one. */
-export function preloadKit(): Promise<void> {
-  loading ??= loadAll();
-  return loading;
-}
-
-async function loadAll(): Promise<void> {
-  const loader = new GLTFLoader();
-  const base = `${import.meta.env.BASE_URL}models/`;
+/** Loads each model once; until it's here, or when it fails, the board uses the hand-built one. */
+export async function preloadKit(names: readonly KitModel[]): Promise<void> {
   await Promise.all(
-    KIT_MODELS.map(async (name) => {
-      try {
-        const gltf = await loader.loadAsync(`${base}${name}.glb`);
-        gltf.scene.traverse((o) => {
-          if (o instanceof THREE.Mesh) {
-            o.castShadow = true;
-            o.receiveShadow = true;
-          }
-        });
-        loaded.set(name, gltf.scene);
-      } catch (err) {
-        console.warn(`Model ${name} failed to load`, err);
-      }
+    names.map((name) => {
+      let job = jobs.get(name);
+      if (!job) jobs.set(name, (job = load(name)));
+      return job;
     }),
   );
+}
+
+async function load(name: KitModel): Promise<void> {
+  try {
+    const gltf = await loadGLB(`${name}.glb`);
+    loaded.set(name, joinByMaterial(gltf.scene));
+  } catch (err) {
+    console.warn(`Model ${name} failed to load`, err);
+    // The next match may have better luck.
+    jobs.delete(name);
+  }
+  finishDownload(`${name}.glb`);
+}
+
+/** How many of the models are here; the board redraws its buildings when this has grown. */
+export const kitCount = (): number => loaded.size;
+
+/** One mesh per material: a Wonder is made of dozens of small parts, and each would cost a phone two draw calls a frame. */
+function joinByMaterial(root: THREE.Object3D): THREE.Group {
+  root.updateMatrixWorld(true);
+  const parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    const material = o.material as THREE.Material;
+    const source = o.geometry as THREE.BufferGeometry;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setIndex(source.index);
+    for (const [name, width] of [['position', 3], ['normal', 3], ['uv', 2]] as const) {
+      const from = source.getAttribute(name);
+      const to = new THREE.BufferAttribute(new Float32Array(from ? from.count * width : source.getAttribute('position').count * width), width);
+      // The packed files store some values as small integers; read them back as plain numbers.
+      if (from) for (let i = 0; i < from.count; i++) for (let c = 0; c < width; c++) to.setComponent(i, c, from.getComponent(i, c));
+      geometry.setAttribute(name, to);
+    }
+    parts.set(material, [...(parts.get(material) ?? []), geometry.applyMatrix4(o.matrixWorld)]);
+  });
+  const group = new THREE.Group();
+  for (const [material, geometries] of parts) {
+    const mesh = new THREE.Mesh(mergeGeometries(geometries), material);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+  return group;
 }
 
 /**

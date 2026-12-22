@@ -343,7 +343,11 @@ const OPTICS = /* glsl */ `
 
   uniform float uReef; uniform float uGlitter; uniform float uSheen;
   vec3 seaBed(vec2 p, float h) {
-    float n = noise(p * 0.9) * 0.6 + noise(p * 2.7) * 0.4;
+    #ifdef LITE
+      float n = noise(p * 1.2);
+    #else
+      float n = noise(p * 0.9) * 0.6 + noise(p * 2.7) * 0.4;
+    #endif
     vec3 sand = vec3(0.86, 0.80, 0.64) * (0.95 + 0.04 * n);
     sand *= 0.95 + 0.05 * sin(dot(p, vec2(9.0, 16.0)) + n * 7.0);
     if (h > 2.2) return sand;
@@ -377,7 +381,11 @@ const OPTICS = /* glsl */ `
     vec3 m = normalize(uGlint + view);
     float d = max(dot(n, m), 0.001);
     float tan2 = (1.0 - d * d) / (d * d);
-    float spark = smoothstep(0.35, 0.9, noise(p * 34.0 + slope * 26.0 + uTime * 0.7));
+    #ifdef LITE
+      float spark = texture2D(uFoam, p * 1.7 + slope).g * 0.7;
+    #else
+      float spark = smoothstep(0.35, 0.9, noise(p * 34.0 + slope * 26.0 + uTime * 0.7));
+    #endif
     c += uGlintColor * exp(-tan2 / 0.0028) * (0.06 + 0.46 * spark) * uGlitter * lit;
     vec3 white = mix(vec3(0.62, 0.74, 0.84), vec3(0.97, 0.99, 1.0), mix(0.35, 1.0, lit)) * uSunColor;
     return mix(c, white, clamp(foam, 0.0, 1.0));
@@ -451,6 +459,7 @@ const fragment = /* glsl */ `
     float y = abs(Y);
     if (X < 0.0 || X > 9.0 || y > X * 0.42 + 0.3) return vec3(0.0);
     vec3 o = vec3(0.0);
+    #ifndef LITE
     float q = X * X - 8.0 * y * y;
     float edge = smoothstep(-0.02, 0.12, q / (X * X + 0.02));
     float k0 = ${GRAVITY.toFixed(2)} / (v * v);
@@ -465,6 +474,7 @@ const fragment = /* glsl */ `
       vec2 dir = vec2(1.0, t) / sec;
       o.xy += -a * k * sin(phase) * vec2(-dir.x * pose.z - dir.y * sign(Y) * pose.w, -dir.x * pose.w + dir.y * sign(Y) * pose.z);
     }
+    #endif
     // Churned water straight behind the hull and foam peeling off the bow along the wedge.
     float trail = smoothstep(0.10 * move.y + X * 0.045, 0.02, y) * exp(-X * 0.42) * smoothstep(0.25 * move.y, 0.6 * move.y, X);
     float arm = exp(-pow((y - X * 0.3) / (0.03 + X * 0.03), 2.0)) * exp(-X * 1.1);
@@ -533,6 +543,8 @@ export interface Water {
   /** Bakes the sea fields from a land-height function (world x, z to height above sea level, -Infinity for open sea). */
   setLand: (height: (x: number, z: number) => number, sun: THREE.Vector3) => void;
   setMood: (mood: 'day' | 'sunset' | 'night') => void;
+  /** For slow devices, and for good: a coarser mesh, simpler shading and boat wakes of foam only. */
+  setLite: () => void;
 }
 
 export function createWater(poolSize: number): Water {
@@ -546,12 +558,14 @@ export function createWater(poolSize: number): Water {
     uniforms: { ...optics, uReef: { value: 0.36 }, uGlitter: { value: 1 }, uField: { value: tex }, uDir: { value: DIR }, uBoat: { value: boatPose }, uMotion: { value: boatMotion }, uHalf: { value: BOARD_SIZE / 2 + 0.62 } },
   });
   // Fine cells around the board, stretching out to the horizon.
-  const N = 200;
-  const geo = new THREE.PlaneGeometry(2, 2, N, N);
-  const pos = geo.attributes.position;
-  const warp = (u: number): number => u * 17.5 + Math.sign(u) * Math.abs(u) ** 6 * 72;
-  for (let i = 0; i < pos.count; i++) pos.setXYZ(i, warp(pos.getX(i)), warp(pos.getY(i)), 0);
-  const mesh = new THREE.Mesh(geo, material);
+  const grid = (n: number): THREE.PlaneGeometry => {
+    const geo = new THREE.PlaneGeometry(2, 2, n, n);
+    const pos = geo.attributes.position;
+    const warp = (u: number): number => u * 17.5 + Math.sign(u) * Math.abs(u) ** 6 * 72;
+    for (let i = 0; i < pos.count; i++) pos.setXYZ(i, warp(pos.getX(i)), warp(pos.getY(i)), 0);
+    return geo;
+  };
+  const mesh = new THREE.Mesh(grid(200), material);
   mesh.rotation.set(-Math.PI / 2, 0, Math.PI / 4);
   mesh.position.y = SEA_Y;
   mesh.frustumCulled = false;
@@ -580,13 +594,27 @@ export function createWater(poolSize: number): Water {
   lagoon.rotation.x = -Math.PI / 2;
   lagoon.position.y = 0.005;
 
+  let lite = false;
+  let frame = 0;
   return {
     mesh,
     lagoon,
     update: (t, renderer) => {
       optics.uTime.value = t;
-      chop.render(renderer, t);
-      ripple.render(renderer, t);
+      // Each frame redraws both wave textures, or one of the two in turn on slow devices.
+      frame++;
+      if (!lite || frame % 2) chop.render(renderer, t);
+      if (!lite || frame % 2 === 0) ripple.render(renderer, t);
+    },
+    setLite: () => {
+      if (lite) return;
+      lite = true;
+      for (const m of [material, pool]) {
+        m.defines.LITE = '';
+        m.needsUpdate = true;
+      }
+      mesh.geometry.dispose();
+      mesh.geometry = grid(110);
     },
     setMood: (mood) => {
       if (mood === 'day') return;

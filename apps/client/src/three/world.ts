@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { finishDownload } from './downloads';
+import { loadGLB, modelUrl } from './loader';
 import type { Theme } from './theme';
 
 /** Models built in Blender by tools/blender/world: shared props, plus `<theme>`, `<theme>_a` and `<theme>_b` islands. */
@@ -374,64 +375,113 @@ function material(name: string): THREE.MeshStandardMaterial {
 }
 
 const islandsOf = (theme: Theme): IslandName[] => [theme, `${theme}_a`, `${theme}_b`];
-const base = (): string => `${import.meta.env.BASE_URL}models/world/`;
+
+/** The packed models store vertex colours as 8-bit sRGB, which keeps dark tones smooth; the renderer wants linear light. */
+const TO_LINEAR = Uint16Array.from({ length: 256 }, (_, i) => Math.round(new THREE.Color().setRGB(i / 255, 0, 0, THREE.SRGBColorSpace).r * 65535));
+function linearColors(geometry: THREE.BufferGeometry): void {
+  const packed = geometry.getAttribute('color');
+  if (!packed) return;
+  const source = packed.array as Uint8Array;
+  // The fourth value marks what a surface is (window, water…) and isn't a colour.
+  const linear = Uint16Array.from(source, (x, i) => (i % 4 === 3 ? x * 257 : TO_LINEAR[x]));
+  geometry.setAttribute('color', new THREE.BufferAttribute(linear, 4, true));
+}
 
 /** Downloads under way, so a match that starts during the warm-up joins them instead of asking again. */
 const pending = new Map<string, Promise<void>>();
 
-function loadOnce<T>(file: string, done: boolean, load: (url: string) => Promise<T>, keep: (value: T) => void): Promise<void> {
+function loadOnce<T>(file: string, done: boolean, load: (file: string) => Promise<T>, keep: (value: T) => void): Promise<void> {
   if (done) return Promise.resolve();
   let job = pending.get(file);
   if (!job) {
-    job = load(base() + file)
+    job = load(file)
       .then(keep, (err) => console.warn(`World file ${file} failed to load`, err))
-      .finally(() => pending.delete(file));
+      .finally(() => {
+        pending.delete(file);
+        finishDownload(`world/${file}`);
+      });
     pending.set(file, job);
   }
   return job;
 }
 
-const loadModel = (name: PropName | IslandName): Promise<void> =>
+export const loadModel = (name: PropName | IslandName): Promise<void> =>
   loadOnce(
     `${name}.glb`,
     models.has(name),
-    (url) => new GLTFLoader().loadAsync(url),
+    (file) => loadGLB(`world/${file}`),
     ({ scene }) => {
       scene.traverse((o) => {
-        if (o instanceof THREE.Mesh) o.material = material((o.material as THREE.Material).name);
+        if (!(o instanceof THREE.Mesh)) return;
+        o.material = material((o.material as THREE.Material).name);
+        linearColors(o.geometry as THREE.BufferGeometry);
       });
+      // The player may have moved on to another world while this was on its way.
+      if (!expected.has(name)) return;
       models.set(name, scene);
+      for (const arrive of waiting.get(name) ?? []) arrive(scene);
+      waiting.delete(name);
     },
-  );
+  ).then(() => void (models.has(name) || expected.delete(name)));
 
-const loadHeights = (name: IslandName): Promise<void> =>
+export const loadHeights = (name: IslandName): Promise<void> =>
   loadOnce(
     `${name}.json`,
     heights.has(name),
-    async (url) => {
-      const res = await fetch(url);
+    async (file) => {
+      const res = await fetch(modelUrl(`world/${file}`));
       if (!res.ok) throw new Error(String(res.status));
       return (await res.json()) as HeightMap;
     },
     (map) => heights.set(name, map),
   );
 
-/** Downloads the boats, clouds and other models every theme uses. */
-export async function preloadProps(): Promise<void> {
-  await Promise.all(PROPS.map(loadModel));
+/** Models that are here or still to come. One that fails is taken off, so the match goes on without it. */
+const expected = new Set<string>(PROPS);
+/** Empty places in the scene to fill when their model gets here. */
+const waiting = new Map<string, ((model: THREE.Group) => void)[]>();
+/** Late models on their way in: islands rise from the sea, the rest pops up. */
+const arrivals: { o: THREE.Object3D; from: number; rise: boolean }[] = [];
+const RISE = 2.6;
+const POP = 0.7;
+
+/** Makes room for a theme. Only one is kept in memory; a rematch in another world replaces it. */
+export function expectWorld(theme: Theme): void {
+  const keep = new Set<string>([...PROPS, ...islandsOf(theme)]);
+  for (const names of [models, waiting, expected]) for (const name of names.keys()) if (!keep.has(name)) names.delete(name);
+  for (const name of keep) expected.add(name);
 }
 
-/** Downloads the shared props and one theme's islands. Anything that fails is left out, so the match can still be played. */
-export async function preloadWorld(theme: Theme): Promise<void> {
-  const islands = islandsOf(theme);
-  // Only one theme is kept in memory; a rematch in another world replaces it.
-  const keep = new Set<string>([...PROPS, ...islands]);
-  for (const name of models.keys()) if (!keep.has(name)) models.delete(name);
-  await Promise.all([preloadProps(), ...islands.map(loadModel), ...islands.map(loadHeights)]);
+/** A copy of a model. When it's still downloading, an empty group that fills itself later; `dress` runs once the model is in it. */
+export function prop(name: PropName | IslandName, dress: (model: THREE.Group) => void = () => {}): THREE.Group {
+  const here = models.get(name);
+  if (here) {
+    const model = here.clone(true);
+    dress(model);
+    return model;
+  }
+  const place = new THREE.Group();
+  const arrive = (source: THREE.Group): void => {
+    const model = source.clone(true);
+    place.add(model);
+    dress(model);
+    arrivals.push({ o: model, from: -1, rise: heights.has(name as IslandName) });
+  };
+  waiting.set(name, [...(waiting.get(name) ?? []), arrive]);
+  return place;
 }
 
-/** A copy of a loaded model, or an empty group when it isn't available. */
-export const prop = (name: PropName | IslandName): THREE.Group => models.get(name)?.clone(true) ?? new THREE.Group();
+function moveArrivals(t: number): void {
+  for (let i = arrivals.length - 1; i >= 0; i--) {
+    const a = arrivals[i];
+    if (a.from < 0) a.from = t;
+    const k = Math.min(1, (t - a.from) / (a.rise ? RISE : POP));
+    const eased = 1 - (1 - k) ** 3;
+    if (a.rise) a.o.position.y = (eased - 1) * 2.5;
+    else a.o.scale.setScalar(Math.max(0.01, eased + Math.sin(Math.PI * k) * 0.12));
+    if (k === 1) arrivals.splice(i, 1);
+  }
+}
 
 /** Screen-aligned placement: s is right on screen, d is toward the camera (board corners sit at |s| + |d| ≈ 7.3). */
 interface Placement {
@@ -509,6 +559,10 @@ export class World {
   private readonly plane = prop('plane');
   private readonly planePath: THREE.CatmullRomCurve3;
   private readonly trail: THREE.Sprite[] = [];
+  /** The farthest islet, left out on slow devices. */
+  private far: THREE.Object3D | null = null;
+  /** Whether the main island is here already; without it there is no opening shot. */
+  readonly hasHero: boolean;
   /** Centre of the main island, for the opening shot. */
   readonly hero: THREE.Vector3;
   private readonly cloudMaterial: THREE.MeshStandardMaterial;
@@ -519,44 +573,28 @@ export class World {
     // Without its height map an island would sit in deep water, so both have to be there.
     this.spots = LAYOUTS[theme][tall ? 'tall' : 'wide']
       .map((p) => ({ ...p, model: (p.part ? `${theme}_${p.part}` : theme) as IslandName }))
-      .filter((p) => models.has(p.model) && heights.has(p.model));
+      .filter((p) => expected.has(p.model) && heights.has(p.model));
+    this.hasHero = models.has(theme) && heights.has(theme);
     this.hero = this.spots.length ? toWorld(this.spots[0].s, this.spots[0].d + 0.8) : new THREE.Vector3();
     const puff = this.puff;
     for (const p of this.spots) {
-      const g = prop(p.model);
+      const g = new THREE.Group();
       g.position.copy(toWorld(p.s, p.d, SEA));
       g.rotation.y = Math.PI / 4 + (p.turn ?? 0);
       g.scale.setScalar(p.scale);
-      g.traverse((o) => {
-        if (o instanceof THREE.Mesh) o.matrixAutoUpdate = true;
-        if (o.name.startsWith('spin_y')) this.spins.push({ o, axis: 'y', speed: 1.1 });
-        else if (o.name.startsWith('spin_')) this.spins.push({ o, axis: 'z', speed: 0.9 + (this.spins.length % 2) * 0.35 });
-      });
+      g.updateMatrixWorld(true);
+      g.add(prop(p.model, (model) => this.dress(theme, p, g, model)));
       this.group.add(g);
+      if (p.part === 'b') this.far = g;
       this.obstacles.push({ x: g.position.x, z: g.position.z, r: heights.get(p.model)!.half * p.scale * 0.8 });
-      if (theme === 'alpine' && !p.part)
-        for (const phase of [0, 1]) {
-          const o = prop('gondola');
-          g.add(o);
-          const side = phase ? 0.03 : -0.03;
-          this.cabins.push({ o, a: new THREE.Vector3(-1.3 + side, 0.425, 0.35), b: new THREE.Vector3(-0.72 + side, 1.277, -0.62), phase });
-        }
-      if (theme === 'volcano' && !p.part) {
-        g.updateMatrixWorld(true);
-        const from = g.localToWorld(new THREE.Vector3(0.05, 1.3, -0.55));
-        for (let i = 0; i < 11; i++) {
-          const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puff, transparent: true, depthWrite: false, color: '#cfc6cb' }));
-          this.group.add(s);
-          this.smoke.push({ s, from, phase: i / 11, size: p.scale });
-        }
-      }
     }
     this.cloudMaterial = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, emissive: '#cfe4f7', emissiveIntensity: 0.42, transparent: true, opacity: 0.93 });
     for (const [s, d, y, k] of [[-7.8, -19, 2.2, 1.0], [-15.5, -10, 2.6, 1.0], [16, -11, 2.6, 1.1]] as const) {
-      const o = prop('cloud');
-      o.traverse((m) => {
-        if (m instanceof THREE.Mesh) m.material = this.cloudMaterial;
-      });
+      const o = prop('cloud', (model) =>
+        model.traverse((m) => {
+          if (m instanceof THREE.Mesh) m.material = this.cloudMaterial;
+        }),
+      );
       o.scale.set(k, k * 0.8, k);
       o.rotation.y = Math.PI / 4;
       this.group.add(o);
@@ -596,6 +634,34 @@ export class World {
     }
   }
 
+  /** Sets an island's own things going once its model is here: windmills, the cable car, the volcano's smoke. */
+  private dress(theme: Theme, p: Placement, g: THREE.Group, model: THREE.Group): void {
+    model.traverse((o) => {
+      if (o.name.startsWith('spin_y')) this.spins.push({ o, axis: 'y', speed: 1.1 });
+      else if (o.name.startsWith('spin_')) this.spins.push({ o, axis: 'z', speed: 0.9 + (this.spins.length % 2) * 0.35 });
+    });
+    if (theme === 'alpine' && !p.part)
+      for (const phase of [0, 1]) {
+        const o = prop('gondola');
+        model.add(o);
+        const side = phase ? 0.03 : -0.03;
+        this.cabins.push({ o, a: new THREE.Vector3(-1.3 + side, 0.425, 0.35), b: new THREE.Vector3(-0.72 + side, 1.277, -0.62), phase });
+      }
+    if (theme === 'volcano' && !p.part) {
+      const from = g.localToWorld(new THREE.Vector3(0.05, 1.3, -0.55));
+      for (let i = 0; i < 11; i++) {
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.puff, transparent: true, depthWrite: false, color: '#cfc6cb' }));
+        this.group.add(s);
+        this.smoke.push({ s, from, phase: i / 11, size: p.scale });
+      }
+    }
+  }
+
+  /** Has a place for an island that could not be downloaded. */
+  get incomplete(): boolean {
+    return this.spots.some((p) => !expected.has(p.model));
+  }
+
   /** Ground height above the sea at a world point, for the water's depth map. */
   heightAt(x: number, z: number): number {
     let best = -Infinity;
@@ -624,6 +690,7 @@ export class World {
 
   update(t: number): void {
     time.value = t;
+    moveArrivals(t);
     for (const s of this.spins) s.o.rotation[s.axis] = t * s.speed;
     for (const p of this.smoke) {
       const k = (t * 0.085 + p.phase) % 1;
@@ -692,6 +759,13 @@ export class World {
     this.puff.dispose();
     this.cloudMaterial.dispose();
     for (const s of [...this.trail, ...this.smoke.map((p) => p.s)]) s.material.dispose();
+  }
+
+  /** For slow devices: fewer things to draw, starting with the ones farthest from the board. */
+  setLite(): void {
+    if (this.far) this.far.visible = false;
+    for (const s of this.trail) s.removeFromParent();
+    this.clouds.slice(1).forEach((c) => (c.o.visible = false));
   }
 
   setMood(mood: Mood): void {

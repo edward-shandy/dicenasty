@@ -458,6 +458,7 @@ def render(path, w=1120, h=440, samples=96, exposure=0.0, look="AgX - Punchy", s
     s.view_settings.look = look
     s.view_settings.exposure = exposure
     s.render.image_settings.file_format = "PNG"
+    s.render.image_settings.color_mode = "RGBA" if s.render.film_transparent else "RGB"
     s.render.filepath = path
     bpy.ops.render.render(write_still=True)
     grade(path)
@@ -484,7 +485,7 @@ def grade(path, contrast=1.24, sat=1.32, warm=0.035, pivot=0.5, lift=1.06):
     y, x = np.mgrid[0:h, 0:w]
     v = 1 - 0.16 * np.clip(((x / w - 0.5) ** 2 * 2.2 + (y / h - 0.5) ** 2 * 1.4), 0, 1)
     a[..., :3] = np.clip(c * v[..., None], 0, 1)
-    out = bpy.data.images.new("g", w, h)
+    out = bpy.data.images.new("g", w, h, alpha=True)
     out.pixels.foreach_set(a.ravel())
     out.filepath_raw, out.file_format = path, "PNG"
     out.save()

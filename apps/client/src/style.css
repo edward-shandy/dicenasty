@@ -3075,17 +3075,246 @@ body.has-board .rail {
 /* A hidden button must not catch the tap that skips the shot. */
 .intro .hud *, .intro .rail * { pointer-events: none; }
 
-/* Shown only when the match's models take a moment to download. */
-.is-loading body::after {
-  content: 'Setting sail…';
+/* ------------------------------------------------------------------ loading screen */
+
+/* The trip to the match's island. It waits a moment before showing, so a match that is ready opens straight away. */
+.voyage {
+  --p: 0;
+  --sky: #7db4e6;
+  --low: #e3f0f6;
+  --water: #2aa6c4;
+  --deep: #0b6c93;
   position: fixed;
   inset: 0;
-  z-index: 100;
-  display: grid;
-  place-items: center;
-  background: radial-gradient(circle at 50% 42%, var(--sea), var(--sea-deep));
+  z-index: 400;
+  container-type: size;
+  overflow: hidden;
+  background: linear-gradient(var(--sky), var(--low) 54%, var(--water) 54.2%, var(--deep));
+  color: #fff;
+  animation: loading-in 0.3s 0.3s both;
+}
+.voyage[data-theme='volcano'] { --sky: #5d8cb8; --low: #f0c8b0; --water: #2b8c96; --deep: #0a4c6b; }
+
+/* The scene always fills the screen; what doesn't fit falls off the side that matters least. */
+.voyage__stage {
+  --w: max(100cqw, 100cqh * 16 / 9);
+  position: absolute;
+  left: calc((100cqw - var(--w)) * 0.35);
+  top: calc((100cqh - var(--w) * 9 / 16) * 0.92);
+  width: var(--w);
+  aspect-ratio: 16 / 9;
+  opacity: 0;
+  /* Sailing closer, without pushing the boat's flag off the screen. */
+  transform: scale(calc(1.01 + var(--p) * 0.07));
+  transform-origin: 8% 60%;
+  transition: opacity 0.4s, transform 1.2s ease-out;
+}
+.voyage--painted .voyage__stage { opacity: 1; }
+.voyage__scene img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.voyage__boat {
+  position: absolute;
+  left: 0.5%;
+  top: 56.67%;
+  width: 51.44%;
+  transform-origin: 50% 82%;
+  animation: voyage-rock 4.6s ease-in-out infinite;
+}
+.voyage__boat img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+@keyframes voyage-rock {
+  0%, 100% { transform: translateY(-0.7%) rotate(-0.9deg); }
+  50% { transform: translateY(0.9%) rotate(0.8deg); }
+}
+/* Sunlight catching the tops of the waves. */
+.voyage__glint {
+  position: absolute;
+  left: calc(40% + var(--r) * 57%);
+  top: calc(63% + var(--i) * 3.4%);
+  width: clamp(14px, 2.4cqmax, 34px);
+  aspect-ratio: 1;
+  background: radial-gradient(closest-side, #fff, rgb(255 255 255 / 0.5) 12%, transparent 60%);
+  mask: conic-gradient(from -8deg, #000 16deg, transparent 0 82deg, #000 0 106deg, transparent 0 172deg, #000 0 196deg, transparent 0 262deg, #000 0 286deg, transparent 0 352deg, #000 0);
+  animation: voyage-glint 2.8s calc(var(--r) * -2.8s) ease-in-out infinite;
+}
+@keyframes voyage-glint {
+  0%, 55%, 100% { opacity: 0; transform: scale(0.3) rotate(0deg); }
+  76% { opacity: 1; transform: scale(1) rotate(30deg); }
+}
+
+/* What drifts through the air: petals, snow, embers, or sunlit pollen. */
+.voyage__air {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.voyage__mote {
+  --size: calc(8px + var(--r) * 10px);
+  position: absolute;
+  left: calc(var(--i) * 8% - 10%);
+  top: -30px;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(255 246 200 / 0.95) 20%, transparent);
+  animation: voyage-fall calc(9s + var(--r) * 8s) calc(var(--i) * -2.3s) linear infinite;
+}
+.voyage[data-theme='sakura'] .voyage__mote {
+  --size: calc(11px + var(--r) * 13px);
+  border-radius: 90% 0 90% 20%;
+  background: linear-gradient(135deg, #ffe3ee, #ff9fc4);
+}
+.voyage[data-theme='alpine'] .voyage__mote { --size: calc(9px + var(--r) * 11px); background: radial-gradient(closest-side, #fff 30%, transparent); }
+.voyage[data-theme='volcano'] .voyage__mote {
+  background: radial-gradient(closest-side, #fff0b0, #ff8a2b 55%, transparent);
+  animation-direction: reverse;
+}
+@keyframes voyage-fall {
+  from { transform: translate(0, 0) rotate(0deg); }
+  25% { transform: translate(6cqw, 26cqh) rotate(150deg); }
+  50% { transform: translate(8cqw, 53cqh) rotate(290deg); }
+  75% { transform: translate(15cqw, 79cqh) rotate(400deg); }
+  to { transform: translate(18cqw, calc(100cqh + 60px)) rotate(560deg); }
+}
+
+.voyage__head {
+  position: absolute;
+  top: max(6cqh, env(safe-area-inset-top));
+  left: max(4.5cqw, env(safe-area-inset-left));
+}
+.voyage__to {
+  display: inline-block;
+  margin: 0 0 0 4px;
+  padding: 3px 14px 4px;
+  border-radius: 99px;
+  background: var(--ink);
+  font-size: clamp(13px, 1.5cqmax, 19px);
+  font-weight: 900;
+}
+.voyage__name {
+  margin: 4px 0 0;
+  font: clamp(40px, 6.6cqmax, 104px) / 1 var(--font-display);
   color: var(--cream);
-  font: 28px var(--font-display);
-  animation: loading-in 0.25s 0.35s both;
+  -webkit-text-stroke: 0.15em var(--ink);
+  paint-order: stroke fill;
+  text-shadow: 0 0.075em 0 var(--ink);
+}
+.voyage__foot {
+  position: absolute;
+  right: max(4.5cqw, env(safe-area-inset-right));
+  bottom: max(6cqh, env(safe-area-inset-bottom));
+  width: 42cqw;
+  display: grid;
+  gap: 14px;
+}
+.voyage__progress {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.voyage__bar {
+  --h: clamp(20px, 2cqmax, 28px);
+  position: relative;
+  flex: 1;
+  height: var(--h);
+  border: 4px solid var(--ink);
+  border-radius: 99px;
+  background: rgb(9 38 66 / 0.55);
+  box-shadow: 0 4px 0 var(--ink);
+}
+.voyage__bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: max(var(--h) - 8px, var(--p) * 100%);
+  border-radius: 99px;
+  background: linear-gradient(rgb(255 255 255 / 0.65) 14%, transparent 44%), linear-gradient(#ffd84d, #f39a1b);
+  transition: width 0.5s ease-out;
+}
+/* A die rolls along the bar. */
+.voyage__bar b {
+  --d: calc(var(--h) * 1.5);
+  position: absolute;
+  top: 50%;
+  left: max(var(--h) - 8px, var(--p) * 100%);
+  width: var(--d);
+  height: var(--d);
+  margin: calc(var(--d) / -2);
+  border: 3px solid var(--ink);
+  border-radius: 28%;
+  background:
+    radial-gradient(circle, var(--coral) 0 13%, transparent 15%),
+    radial-gradient(circle at 25% 25%, var(--ink) 0 10%, transparent 12%),
+    radial-gradient(circle at 75% 75%, var(--ink) 0 10%, transparent 12%),
+    radial-gradient(circle at 25% 75%, var(--ink) 0 10%, transparent 12%),
+    radial-gradient(circle at 75% 25%, var(--ink) 0 10%, transparent 12%),
+    #fffaf0;
+  transform: rotate(calc(var(--p) * 1080deg));
+  transition: left 0.5s ease-out, transform 0.5s ease-out;
+}
+.voyage__percent {
+  min-width: 2.6em;
+  font: clamp(20px, 2.2cqmax, 32px) / 1 var(--font-display);
+  text-align: right;
+  -webkit-text-stroke: 5px var(--ink);
+  paint-order: stroke fill;
+}
+.voyage__tip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 3.4em;
+  margin: 0;
+  padding: 8px 16px 8px 8px;
+  border-radius: 16px;
+  background: rgb(14 33 66 / 0.78);
+  font-size: clamp(14px, 1.25cqmax, 18px);
+  font-weight: 800;
+  line-height: 1.35;
+  text-wrap: balance;
+}
+.voyage__tip b {
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: var(--gold);
+  color: var(--ink);
+  font: 1.05em / 1 var(--font-display);
+}
+/* There: the camera dives toward the island and the board takes over. */
+.voyage--there { opacity: 0; transition: opacity 0.5s 0.05s; pointer-events: none; }
+.voyage--there .voyage__stage { transform: translateX(-28%) scale(1.5); transition: transform 0.6s ease-in; }
+
+@media (max-aspect-ratio: 1/1) {
+  .voyage { background: linear-gradient(var(--sky), var(--low) 57%, var(--water) 57.2%, var(--deep)); }
+  .voyage__stage {
+    --w: max(100cqw, 100cqh * 9 / 17);
+    left: calc((100cqw - var(--w)) * 0.2);
+    top: calc((100cqh - var(--w) * 17 / 9));
+    aspect-ratio: 9 / 17;
+    transform-origin: 25% 55%;
+  }
+  .voyage--there .voyage__stage { transform: scale(1.5); }
+  .voyage__boat { left: 1.11%; top: 61.29%; width: 85.67%; }
+  .voyage__glint { left: calc(4% + var(--r) * 90%); top: calc(61% + var(--i) * 4%); }
+  .voyage__head { inset: max(7cqh, env(safe-area-inset-top) + 16px) 12px auto; text-align: center; }
+  .voyage__name { font-size: clamp(44px, 15cqw, 104px); }
+  .voyage__foot { inset: auto max(20px, 50cqw - 260px) max(4cqh, env(safe-area-inset-bottom) + 10px); width: auto; }
+}
+@media (max-height: 460px) {
+  .voyage__head { top: 14px; }
+  .voyage__name { font-size: 46px; }
+  .voyage__foot { bottom: max(14px, env(safe-area-inset-bottom)); gap: 10px; }
+  .voyage__tip { font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .voyage__boat, .voyage__glint { animation: none; }
+  .voyage__air { display: none; }
+  .voyage__stage, .voyage--there .voyage__stage { transform: none; }
+  .voyage__bar b { transform: none; }
 }
 @keyframes loading-in { from { opacity: 0; } }

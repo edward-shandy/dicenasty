@@ -36,6 +36,8 @@ Selesai di branch `m7-world-themes`.
 
 ## Fase 2: Ringan di HP
 
+Selesai di branch `m7-phone-performance`, kecuali langkah 4 (uji di HP asli). Hasil: satu tema sekitar 1 MB, dan semua model dalam satu match sekitar 1,5 MB.
+
 1. Kompres model dengan meshopt, lalu bandingkan tampilannya sebelum dan sesudah.
 2. Tambah mode hemat untuk perangkat lambat: riak dan jaring laut lebih kasar, tanpa pulau paling jauh. Ini melengkapi `adaptQuality`, yang sekarang hanya menurunkan resolusi.
 3. Pastikan Cloudflare benar-benar mengirim model dalam bentuk terkompresi dan tersimpan di cache.
