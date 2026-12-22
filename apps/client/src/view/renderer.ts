@@ -21,6 +21,8 @@ export interface BoardRenderer {
   setInsets?(insets: { top: number; right: number; bottom: number; left: number }): void;
   screenPoint?(x: number, y: number, z: number): { x: number; y: number };
   onLayout?: () => void;
+  /** Settles once the opening shot is over; the first turn waits for it. */
+  readonly opened?: Promise<void>;
   lagoonHalf?: number;
   /** Half the board's width in world units, edge to edge. */
   boardHalf?: number;

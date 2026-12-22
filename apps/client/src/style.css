@@ -3067,3 +3067,25 @@ body.has-board .rail {
     padding-top: max(10px, env(safe-area-inset-top));
   }
 }
+
+/* Opening shot of a match: the HUD fades in once the camera reaches the board. */
+.hud { transition: opacity 0.5s; }
+.rail { transition: opacity 0.5s; }
+.intro .hud, .intro .rail { opacity: 0; }
+/* A hidden button must not catch the tap that skips the shot. */
+.intro .hud *, .intro .rail * { pointer-events: none; }
+
+/* Shown only when the match's models take a moment to download. */
+.is-loading body::after {
+  content: 'Setting sail…';
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle at 50% 42%, var(--sea), var(--sea-deep));
+  color: var(--cream);
+  font: 28px var(--font-display);
+  animation: loading-in 0.25s 0.35s both;
+}
+@keyframes loading-in { from { opacity: 0; } }

@@ -6,6 +6,8 @@ import { sound } from './audio/sound';
 import { Game } from './game';
 import { OnlineRoom, createRoom } from './net/online';
 import type { StateMessage } from './net/online';
+import { THEMES, themeFor } from './three/theme';
+import type { Theme } from './three/theme';
 import { webglAvailable } from './three/webgl';
 import type { BoardRenderer } from './view/renderer';
 import { SPEED, el } from './view/dom';
@@ -30,14 +32,34 @@ const menu = new Menu();
 
 const randomSeed = (): number => Math.floor(Math.random() * 2 ** 31);
 
-/** Three.js only downloads once a 3D game starts, so the setup screen and the 2D board stay light. */
-const loadBoard3D = (): Promise<(() => BoardRenderer) | null> =>
-  view === '3d'
-    ? Promise.all([import('./three/board3d'), import('./three/kit')]).then(async ([{ Board3D }, { preloadKit }]) => {
-        await preloadKit();
-        return () => new Board3D();
-      })
-    : Promise.resolve(null);
+/** In development, ?theme=sakura shows one world whatever the seed. */
+const themeParam = import.meta.env.DEV ? THEMES.find((t) => t === params.get('theme')) : undefined;
+const themeOf = (seed: number): Theme => themeParam ?? themeFor(seed);
+
+/** How late the opening shot may start in an online match before it would run into the first turn. */
+const INTRO_GRACE_MS = 3_000;
+
+/** Three.js and the models download only for a 3D game, so the home screen and the 2D board stay light. */
+async function loadBoard3D(seed: number, playIntro: () => boolean): Promise<(() => BoardRenderer) | null> {
+  if (view !== '3d') return null;
+  document.documentElement.classList.add('is-loading');
+  try {
+    const theme = themeOf(seed);
+    const [{ Board3D }, { preloadKit }, { preloadWorld }] = await Promise.all([import('./three/board3d'), import('./three/kit'), import('./three/world')]);
+    await Promise.all([preloadKit(), preloadWorld(theme)]);
+    return () => new Board3D({ theme, intro: playIntro() });
+  } finally {
+    document.documentElement.classList.remove('is-loading');
+  }
+}
+
+/** Starts the downloads while the player is still in the setup screen or the lobby; online the world is only known once the match starts. */
+function warmUp(seed?: number): void {
+  if (view !== '3d') return;
+  void Promise.all([import('./three/board3d'), import('./three/kit'), import('./three/world')])
+    .then(([, { preloadKit }, { preloadProps, preloadWorld }]) => Promise.all([preloadKit(), seed === undefined ? preloadProps() : preloadWorld(themeOf(seed))]))
+    .catch(() => {});
+}
 
 const expose = (game: Game) => {
   if (import.meta.env.DEV) (window as unknown as { dicenasty: Game }).dicenasty = game;
@@ -53,7 +75,7 @@ function setRoomParam(code: string | null): void {
 
 async function startGame(seats: Seat[], seed = randomSeed()): Promise<void> {
   current?.dispose();
-  const make3D = await loadBoard3D();
+  const make3D = await loadBoard3D(seed, () => true);
   const game = new Game(host, seats, seed, make3D, (s, sd) => void startGame(s, sd), showSetup);
   current = game;
   expose(game);
@@ -83,7 +105,9 @@ function showHome(): void {
 function showSetup(previous: Seat[] | null = null, error?: string, online = false): void {
   leaveAll();
   menu.setContext({});
-  renderSetup(host, previous, (seats) => void startGame(seats, seedParam ? Number(seedParam) : undefined), {
+  const seed = seedParam ? Number(seedParam) : randomSeed();
+  warmUp(online || error ? undefined : seed);
+  renderSetup(host, previous, (seats) => void startGame(seats, seed), {
     create: (name) =>
       void createRoom()
         .then((code) => joinRoom(code, name))
@@ -116,6 +140,7 @@ function joinRoom(code: string, name: string): void {
       current = null;
       menu.setContext({ leave: { label: 'Leave room', run: leave } });
     }
+    warmUp();
     lobby ??= new Lobby(host, code, {
       rename: (n) => {
         localStorage.setItem('dicenasty:name', n);
@@ -129,8 +154,10 @@ function joinRoom(code: string, name: string): void {
   };
 
   const openGame = async (first: StateMessage): Promise<Game> => {
+    // Coming straight from the lobby means the match just began; anyone joining later goes straight to the board.
+    const fresh = !!lobby;
     lobby = null;
-    const make3D = await loadBoard3D();
+    const make3D = await loadBoard3D(first.state.seed, () => fresh && performance.now() - first.receivedAt < INTRO_GRACE_MS);
     const seats: Seat[] = first.state.players.map((p) => {
       const seat = lastRoom?.seats.find((s) => s.id === p.id);
       return { id: p.id, name: p.name, token: p.token, bot: seat?.kind === 'bot', you: p.id === you };

@@ -7,14 +7,28 @@ import { el, reducedMotion, scaled, sleep } from '../view/dom';
 import type { BoardRenderer, Purse } from '../view/renderer';
 import { BOARD_SIZE, CORNER, GAP, TILE_HEIGHT, TILE_RECTS } from './layout';
 import type { TileRect } from './layout';
-import { buildIsland, type Island, type IslandSpec } from './island';
+import { World, prop, toWorld, type Mood } from './world';
+import type { Theme } from './theme';
 import { TileLabels } from './labels';
-import { GOLD, boat, building, mat, token, wonder } from './models';
+import { GOLD, building, mat, token, wonder } from './models';
 import { LOT, TileFace, dieFaceTextures, loadFlag } from './textures';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Fleet, type Obstacle } from './sailing';
 import { createWater } from './water';
+
+export interface BoardOptions {
+  theme: Theme;
+  /** Open on the theme's island and pull back to the board; off when joining a match already under way. */
+  intro: boolean;
+}
+
+/** The opening shot, in ms: how long it rests on the island, then how long it takes to pull back. */
+const INTRO_HOLD = 900;
+const INTRO_PULL = 2_100;
+
+/** Upright screens keep their free sea above and below the board, so the islands sit there instead of at the sides. */
+const isTall = (): boolean => innerWidth < innerHeight;
 
 export interface Insets {
   top: number;
@@ -156,9 +170,13 @@ export class Board3D implements BoardRenderer {
   private readonly flashes = new Map<number, number>();
   private readonly raycaster = new THREE.Raycaster();
   private readonly turnRing: THREE.Mesh;
-  private readonly water = createWater();
+  private readonly water = createWater(BOARD_SIZE - CORNER * 2 - GAP * 2 + 0.1);
   private fleet!: Fleet;
-  private islands: Island[] = [];
+  private readonly theme: Theme;
+  private tall = isTall();
+  private world: World;
+  /** Development only, until the evening lights are finished: ?mood=sunset or ?mood=night. */
+  private readonly mood: Mood = import.meta.env.DEV ? ((new URLSearchParams(location.search).get('mood') ?? 'day') as Mood) : 'day';
   private lastFrame = performance.now();
   private pickable = new Set<number>();
   private readonly labels = new TileLabels();
@@ -173,6 +191,12 @@ export class Board3D implements BoardRenderer {
   private readonly focus = new THREE.Vector3();
   private readonly focusShown = new THREE.Vector3();
   private manualFocus = false;
+  /** Start time of the opening shot, 0 once it is over. */
+  private introAt = 0;
+  private introTimer = 0;
+  /** Settles when the opening shot is over, so nobody moves while the camera is still away from the board. */
+  readonly opened: Promise<void>;
+  private markOpened!: () => void;
   private lastCurrent = -1;
   /** Camera distance and view offset that frame the whole board, from `fitCamera`. */
   private fit = { dist: 30, dx: 0, dy: 0, w: 1, h: 1 };
@@ -185,13 +209,16 @@ export class Board3D implements BoardRenderer {
   /** Frame-time watch for `adaptQuality`, same rule as Chef Intern. */
   private quality = { average: 1 / 60, slowFor: 0, settling: 2, ratio: 1 };
 
-  constructor() {
+  constructor({ theme, intro }: BoardOptions) {
+    this.theme = theme;
+    this.world = new World(theme, this.tall);
+    this.opened = new Promise((resolve) => (this.markOpened = resolve));
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.quality.ratio = Math.min(devicePixelRatio, 2);
     this.renderer.setPixelRatio(this.quality.ratio);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 0.95;
     this.el = el('div', { class: 'stage3d' });
     this.renderer.domElement.setAttribute('aria-label', 'Game board');
@@ -244,10 +271,24 @@ export class Board3D implements BoardRenderer {
     const flags = BOARD.filter(isCountry).map((t) => loadFlag(t.flag));
     void Promise.all([document.fonts.ready, ...flags]).then(() => this.repaintFaces());
 
+    if (intro && !reducedMotion()) {
+      this.introAt = performance.now();
+      document.documentElement.classList.add('intro');
+      // A background tab draws no frames, so a timer makes sure the match starts anyway.
+      this.introTimer = window.setTimeout(() => this.endIntro(), INTRO_HOLD + INTRO_PULL + 100);
+      canvas.addEventListener('pointerdown', () => {
+        if (!this.introAt) return;
+        this.endIntro();
+        // The touch that skips the opening shouldn't also open the tile under it.
+        this.suppressClick = true;
+      });
+    } else this.markOpened();
     this.renderer.setAnimationLoop(() => this.frame());
   }
 
   dispose(): void {
+    clearTimeout(this.introTimer);
+    document.documentElement.classList.remove('intro');
     this.renderer.setAnimationLoop(null);
     this.renderer.dispose();
     this.renderer.forceContextLoss();
@@ -262,42 +303,51 @@ export class Board3D implements BoardRenderer {
   // ---------------------------------------------------------------- scene building
 
   private buildLights(): void {
-    this.scene.add(new THREE.HemisphereLight('#e8f7ff', '#e9c98f', 1.1));
-    const sun = new THREE.DirectionalLight('#fff0d8', 2.9);
-    // Light comes from the back-left of the diagonal view so buildings cast shadows toward the player.
-    sun.position.set(-7, 13, 2);
-    const fill = new THREE.DirectionalLight('#bfd4ff', 0.5);
-    fill.position.set(8, 6, 9);
+    const M = {
+      day: { sky: '#dff3ff', ground: '#f3cf96', hemi: 1.0, sun: '#ffe9c4', power: 2.75, fill: '#bcd6ff', fillPower: 0.55, exposure: 1.0 },
+      sunset: { sky: '#ffc9a8', ground: '#b9708c', hemi: 1.0, sun: '#ff9a4d', power: 3.6, fill: '#b48cff', fillPower: 0.8, exposure: 0.98 },
+      night: { sky: '#6f8fe0', ground: '#2b2f66', hemi: 0.42, sun: '#a9c4ff', power: 0.95, fill: '#ff9d5c', fillPower: 0.35, exposure: 1.0 },
+    }[this.mood];
+    this.renderer.toneMappingExposure = M.exposure;
+    if (this.mood === 'night') this.scene.environmentIntensity = 0.14;
+    this.scene.add(new THREE.HemisphereLight(M.sky, M.ground, M.hemi));
+    const sun = new THREE.DirectionalLight(M.sun, M.power);
+    // Front-left and high, matching the shadows baked into the islands: lit faces look at the player.
+    sun.position.copy(toWorld(-0.62, 0.34, 0.86).multiplyScalar(15));
+    const fill = new THREE.DirectionalLight(M.fill, M.fillPower);
+    fill.position.copy(toWorld(9, 3, 5));
     this.scene.add(fill);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
-    const s = sun.shadow.camera;
-    s.left = s.bottom = -9;
-    s.right = s.top = 9;
-    s.near = 1;
-    s.far = 40;
+    const c = sun.shadow.camera;
+    c.left = c.bottom = -8.6;
+    c.right = c.top = 8.6;
+    c.near = 1;
+    c.far = 40;
     sun.shadow.bias = -0.0004;
     sun.shadow.radius = 4;
     sun.shadow.normalBias = 0.02;
     this.scene.add(sun);
+    this.water.setMood(this.mood);
   }
 
   private buildBoard(): void {
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(BOARD_SIZE + 0.5, 0.36, BOARD_SIZE + 0.5), mat('#d7a85a'));
-    frame.position.y = -0.18;
-    frame.receiveShadow = true;
-    frame.castShadow = true;
+    const frame = prop('frame');
+    frame.traverse((o) => {
+      o.castShadow = o.receiveShadow = true;
+    });
     this.scene.add(frame);
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(BOARD_SIZE + 0.62, 0.12, BOARD_SIZE + 0.62), mat('#a8731c'));
-    trim.position.y = -0.32;
-    this.scene.add(trim);
-
+    this.scene.add(this.water.lagoon);
     const center = 7 + GAP * 6;
-    const lagoon = new THREE.Mesh(new THREE.PlaneGeometry(center, center), new THREE.MeshStandardMaterial({ map: centerTexture(), roughness: 0.6 }));
-    lagoon.rotation.x = -Math.PI / 2;
-    lagoon.position.y = 0.005;
-    lagoon.receiveShadow = true;
-    this.scene.add(lagoon);
+    const logo = new THREE.Mesh(new THREE.PlaneGeometry(center, center), new THREE.MeshBasicMaterial({ map: centerTexture(), transparent: true, toneMapped: false }));
+    logo.rotation.x = -Math.PI / 2;
+    logo.position.y = 0.008;
+    this.scene.add(logo);
+    const shade = new THREE.Mesh(new THREE.PlaneGeometry(center, center), new THREE.ShadowMaterial({ opacity: 0.24, color: '#06415c' }));
+    shade.rotation.x = -Math.PI / 2;
+    shade.position.y = 0.011;
+    shade.receiveShadow = true;
+    this.scene.add(shade);
 
     const side = mat('#ead2a0');
     for (const rect of TILE_RECTS) {
@@ -334,40 +384,15 @@ export class Board3D implements BoardRenderer {
   }
 
   private buildScenery(): void {
-    // An archipelago around the board: harbour towns framing the lower corners, villages, a resort, atolls and a
-    // mountain behind; extra islands far ahead and behind fill the taller view on phones.
-    const Q = Math.PI / 4;
-    const specs: IslandSpec[] = [
-      { x: -1.6, z: 10.6, r: 2.5, kind: 'harbour', seed: 11, facing: -Q + 0.3 },
-      { x: 10.6, z: -1.6, r: 2.5, kind: 'harbour', seed: 23, facing: 3 * Q - 0.3 },
-      { x: -10, z: -1.4, r: 2.3, kind: 'village', seed: 37, facing: 0.35 },
-      { x: -1.4, z: -10, r: 2.1, kind: 'resort', seed: 41, facing: Math.PI / 2 - 0.35 },
-      { x: -11, z: -11, r: 3.1, kind: 'mountain', seed: 53, facing: Q },
-      { x: -9.4, z: 6.4, r: 1.5, kind: 'atoll', seed: 67, facing: Q },
-      { x: 6.4, z: -9.4, r: 1.6, kind: 'jungle', seed: 71, facing: Q },
-      { x: 3.6, z: -15, r: 2.1, kind: 'village', seed: 83, facing: Math.PI / 2 },
-      { x: -15, z: 3.6, r: 2.1, kind: 'jungle', seed: 97, facing: 0 },
-      { x: 10.8, z: 10.8, r: 2.4, kind: 'resort', seed: 101, facing: -3 * Q },
-      { x: -20, z: -17, r: 4, kind: 'mountain', seed: 113, facing: Q },
-      { x: -11, z: -25, r: 3, kind: 'jungle', seed: 127, facing: Q },
-      { x: -26, z: -7, r: 3, kind: 'village', seed: 131, facing: Q },
-    ];
-    this.islands = specs.map((spec) => buildIsland(spec));
-    const obstacles: Obstacle[] = [{ kind: 'square', half: BOARD_SIZE / 2 + 0.6 }];
-    for (const island of this.islands) {
-      this.scene.add(island.group);
-      obstacles.push({ kind: 'circle', x: island.group.position.x, z: island.group.position.z, r: island.reach + 0.3 });
-    }
-    this.water.setLand((x, z) => {
-      let h = -Infinity;
-      for (const island of this.islands) h = Math.max(h, island.heightAt(x, z));
-      return h;
-    });
-    this.fleet = new Fleet(this.scene, obstacles);
-    [1.1, 1.4, 0.5].forEach((size, i) => {
-      const b = boat('#ffffff', i);
-      this.scene.add(b);
-      this.fleet.add(b, -Math.PI * 0.75 + (i - 1) * 1.3, size);
+    this.fleet = new Fleet([]);
+    this.placeWorld();
+    ([['cruise', 1.0, 1.7, -2.36], ['yacht', 1.5, 1.0, -0.1], ['yacht', 1.35, 0.9, 1.75], ['yacht', 1.4, 0.9, 2.9]] as const).forEach(([name, scale, size, angle]) => {
+      const g = new THREE.Group();
+      const m = prop(name);
+      m.scale.setScalar(scale);
+      g.add(m);
+      this.scene.add(g);
+      this.fleet.add(g, angle, size);
     });
   }
 
@@ -512,7 +537,8 @@ export class Board3D implements BoardRenderer {
     const view = this.tokens.get(playerId);
     if (!view) return;
     this.shownAt.set(playerId, to);
-    const others = [...this.shownAt].filter(([id, p]) => p === to && !this.tokens.get(id)?.out).map(([id]) => id);
+    // The mover counts even when already marked out: a card can move someone to the rent that bankrupts them.
+    const others = [...this.shownAt].filter(([id, p]) => p === to && (id === playerId || !this.tokens.get(id)?.out)).map(([id]) => id);
     view.hop = {
       from: view.group.position.clone(),
       to: this.tokenSpot(to, others.indexOf(playerId), others.length),
@@ -721,6 +747,14 @@ export class Board3D implements BoardRenderer {
 
   // ---------------------------------------------------------------- camera & loop
 
+  /** Puts the islands in the scene and tells the sea and the boats where the land is. */
+  private placeWorld(): void {
+    this.world.setMood(this.mood);
+    this.scene.add(this.world.group);
+    this.fleet.obstacles = [{ kind: 'square', half: BOARD_SIZE / 2 + 0.9 }, ...this.world.obstacles.map((o): Obstacle => ({ kind: 'circle', ...o }))];
+    this.water.setLand((x, z) => this.world.heightAt(x, z), toWorld(-0.62, 0.34, 0.86));
+  }
+
   private resize(): void {
     const w = this.el.clientWidth;
     const h = this.el.clientHeight;
@@ -728,6 +762,12 @@ export class Board3D implements BoardRenderer {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.fitCamera(w, h);
+    if (isTall() === this.tall) return;
+    // The phone was turned: lay the islands out again for the other shape of screen.
+    this.tall = isTall();
+    this.world.dispose();
+    this.world = new World(this.theme, this.tall);
+    this.placeWorld();
   }
 
   /** Finds the closest camera distance at which the whole board fits the free area, then centres it there. */
@@ -735,7 +775,7 @@ export class Board3D implements BoardRenderer {
     const { top, right, bottom, left } = this.insets;
     const freeW = Math.max(120, w - left - right);
     const freeH = Math.max(120, h - top - bottom);
-    const half = BOARD_SIZE / 2 + 0.3;
+    const half = BOARD_SIZE / 2 + 0.6;
     const corners = [
       new THREE.Vector3(-half, 0, -half),
       new THREE.Vector3(half, 0, -half),
@@ -745,7 +785,7 @@ export class Board3D implements BoardRenderer {
       new THREE.Vector3(half, 1, -half),
       new THREE.Vector3(-half, 1, half),
       // The frame's lower edge at the front corner, so START never touches the screen edge.
-      new THREE.Vector3(half, -0.45, half),
+      new THREE.Vector3(half, -0.62, half),
       new THREE.Vector3(half, 0.9, half),
     ];
     this.camera.clearViewOffset();
@@ -795,6 +835,8 @@ export class Board3D implements BoardRenderer {
     const k = THREE.MathUtils.clamp((this.zoomShown - 1) / 0.5, 0, 1);
     const target = this.focusShown.clone().multiplyScalar(k);
     const d = dist / this.zoomShown;
+    // A near plane that follows the distance keeps depth precise, so tile faces don't flicker on phones.
+    this.camera.near = d * 0.35;
     const flat = Math.cos(ELEVATION) * d;
     this.camera.clearViewOffset();
     this.camera.position.set(target.x + Math.sin(AZIMUTH) * flat, Math.sin(ELEVATION) * d, target.z + Math.cos(AZIMUTH) * flat);
@@ -809,7 +851,28 @@ export class Board3D implements BoardRenderer {
   }
 
   /** Eases zoom and focus toward their targets; moves the camera only while something changes. */
+  private endIntro(): void {
+    clearTimeout(this.introTimer);
+    this.introAt = 0;
+    this.zoomShown = this.zoomWanted = 1;
+    this.focusShown.set(0, 0, 0);
+    document.documentElement.classList.remove('intro');
+    // Labels measured during the close-up are sized for it; measure them again.
+    this.placeCamera(true);
+    this.markOpened();
+  }
+
   private easeCamera(): void {
+    if (this.introAt) {
+      // The match opens on the theme's island, then pulls back to the board. Any touch skips it.
+      const k = clamp01((performance.now() - this.introAt - INTRO_HOLD) / INTRO_PULL);
+      const e = k * k * k * (k * (k * 6 - 15) + 10);
+      this.focusShown.copy(this.world.hero).multiplyScalar(1 - e);
+      this.zoomShown = 1.5 + 0.35 * (1 - e) - 0.5 * THREE.MathUtils.smoothstep(e, 0.35, 1);
+      this.placeCamera(false);
+      if (k < 1) return;
+      this.endIntro();
+    }
     if (!this.manualFocus) {
       const s = this.state;
       const view = s && !s.winner ? this.tokens.get(s.players[s.current].id) : undefined;
@@ -862,11 +925,11 @@ export class Board3D implements BoardRenderer {
     const now = performance.now();
     const t = (now - this.t0) / 1000;
     this.easeCamera();
-    this.water.update(t);
+    this.water.update(t, this.renderer);
 
     this.adaptQuality((now - this.lastFrame) / 1000);
     this.fleet.update((now - this.lastFrame) / 1000, t);
-    for (const island of this.islands) island.update(t);
+    this.world.update(t);
     this.lastFrame = now;
 
     for (const view of this.tokens.values()) {
@@ -963,19 +1026,7 @@ function centerTexture(): THREE.CanvasTexture {
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d')!;
   const paint = () => {
-    const g = ctx.createRadialGradient(size / 2, size * 0.45, 40, size / 2, size / 2, size * 0.75);
-    g.addColorStop(0, '#7fdcea');
-    g.addColorStop(0.55, '#1fa3c9');
-    g.addColorStop(1, '#0b6d8f');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, size, size);
-    ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-    ctx.lineWidth = 3;
-    for (let r = 40; r < size; r += 46) {
-      ctx.beginPath();
-      ctx.arc(size * 0.3, size * 0.4, r, 0, Math.PI * 2);
-      ctx.stroke();
-    }
+    ctx.clearRect(0, 0, size, size);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.save();
@@ -987,7 +1038,11 @@ function centerTexture(): THREE.CanvasTexture {
     ctx.lineWidth = 26;
     ctx.strokeStyle = '#1d2b4f';
     ctx.strokeText('Dicenasty', 0, 0);
-    ctx.fillStyle = '#e0a93b';
+    const gold = ctx.createLinearGradient(0, -70, 0, 70);
+    gold.addColorStop(0, '#ffe680');
+    gold.addColorStop(0.5, '#ffbf2e');
+    gold.addColorStop(1, '#f08a1c');
+    ctx.fillStyle = gold;
     ctx.fillText('Dicenasty', 0, 0);
     ctx.restore();
     texture.needsUpdate = true;
