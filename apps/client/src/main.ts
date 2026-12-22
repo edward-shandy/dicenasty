@@ -6,8 +6,8 @@ import { sound } from './audio/sound';
 import { Game } from './game';
 import { OnlineRoom, createRoom } from './net/online';
 import type { StateMessage } from './net/online';
-import { THEMES, themeFor } from './three/theme';
-import type { Theme } from './three/theme';
+import { MOODS, THEMES, moodFor, themeFor } from './three/theme';
+import type { Mood, Theme } from './three/theme';
 import { webglAvailable } from './three/webgl';
 import type { BoardRenderer } from './view/renderer';
 import { SPEED, el } from './view/dom';
@@ -33,9 +33,11 @@ const menu = new Menu();
 
 const randomSeed = (): number => Math.floor(Math.random() * 2 ** 31);
 
-/** In development, ?theme=sakura shows one world whatever the seed. */
+/** In development, ?theme=sakura and ?mood=night show one world and hour whatever the seed. */
 const themeParam = import.meta.env.DEV ? THEMES.find((t) => t === params.get('theme')) : undefined;
 const themeOf = (seed: number): Theme => themeParam ?? themeFor(seed);
+const moodParam = import.meta.env.DEV ? MOODS.find((m) => m === params.get('mood')) : undefined;
+const moodOf = (seed: number): Mood => moodParam ?? moodFor(seed);
 
 /** How late the opening shot may start in an online match before it would run into the first turn. */
 const INTRO_GRACE_MS = 3_000;
@@ -59,7 +61,7 @@ async function loadBoard3D(seed: number, patience: number, least: number, playIn
   if (view !== '3d') return null;
   const theme = themeOf(seed);
   voyage?.end();
-  const trip = (voyage = new Voyage(theme, least));
+  const trip = (voyage = new Voyage(theme, moodOf(seed), least));
   try {
     const [{ Board3D }, { loadMatch }] = await Promise.all([import('./three/board3d'), import('./three/stages')]);
     trip.codeIsHere();
@@ -68,7 +70,7 @@ async function loadBoard3D(seed: number, patience: number, least: number, playIn
     // On a slow connection the match starts anyway, and the islands rise from the sea when they arrive.
     await Promise.race([first, trip.impatience(patience)]);
     await trip.arrive();
-    return () => new Board3D({ theme, intro: playIntro() });
+    return () => new Board3D({ theme, mood: moodOf(seed), intro: playIntro() });
   } catch (err) {
     console.warn('The 3D board failed to load; playing on the flat one', err);
     return null;
@@ -105,7 +107,7 @@ async function startGame(seats: Seat[], seed = randomSeed()): Promise<void> {
   const game = new Game(host, seats, seed, make3D, (s, sd) => void startGame(s, sd), showSetup);
   current = game;
   expose(game);
-  menu.setContext({ board: game.boardView, leave: { label: 'Leave game', run: () => showHome() } });
+  menu.setContext({ board: game.boardView, auto: game.auto, leave: { label: 'Leave game', run: () => showHome() } });
   game.start();
   voyage?.end();
 }
@@ -137,7 +139,7 @@ function showSetup(previous: Seat[] | null = null, error?: string, online = fals
   const seed = seedParam ? Number(seedParam) : randomSeed();
   warmUp(online || error ? undefined : seed);
   const theme = online || error || view !== '3d' ? null : themeOf(seed);
-  renderSetup(host, previous, theme, (seats) => void startGame(seats, seed), {
+  renderSetup(host, previous, theme, moodOf(seed), (seats) => void startGame(seats, seed), {
     create: (name) =>
       void createRoom()
         .then((code) => joinRoom(code, name))
@@ -183,6 +185,14 @@ function joinRoom(code: string, name: string): void {
     lobby.update(view, you);
   };
 
+  /** Who dropped out and who is on auto play. */
+  const showSeats = (g: Game, view: RoomView) => {
+    for (const s of view.seats) {
+      g.setPresence(s.id, s.kind !== 'human' || s.connected);
+      g.setAuto(s.id, s.kind === 'human' && !!s.auto);
+    }
+  };
+
   const openGame = async (first: StateMessage): Promise<Game> => {
     // Coming straight from the lobby means the match just began; anyone joining later goes straight to the board.
     const fresh = !!lobby;
@@ -197,15 +207,16 @@ function joinRoom(code: string, name: string): void {
       you,
       initial: first.state,
       send: (action) => net.send({ t: 'action', action }),
+      setAuto: (on) => net.send({ t: 'auto', on }),
       onAgain: () => net.send({ t: 'rematch' }),
       onLeave: leave,
     });
     current = g;
     expose(g);
-    menu.setContext({ board: g.boardView, leave: { label: 'Leave room', run: leave }, line: net });
+    menu.setContext({ board: g.boardView, auto: you ? g.auto : null, leave: { label: 'Leave room', run: leave }, line: net });
     g.start();
     voyage?.end();
-    if (lastRoom) for (const s of lastRoom.seats) g.setPresence(s.id, s.kind !== 'human' || s.connected);
+    if (lastRoom) showSeats(g, lastRoom);
     return g;
   };
 
@@ -213,7 +224,7 @@ function joinRoom(code: string, name: string): void {
   net.onRoom = (view) => {
     lastRoom = view;
     if (view.phase === 'lobby') showLobby(view);
-    else void game?.then((g) => view.seats.forEach((s) => g.setPresence(s.id, s.kind !== 'human' || s.connected)));
+    else void game?.then((g) => showSeats(g, view));
   };
   net.onState = (msg) => {
     game ??= openGame(msg);

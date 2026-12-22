@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GROUPS, createGame } from '@dicenasty/engine';
-import { BOT_THINK_MS, GRACE_MS, OPENING_MS, RoomCore, TURN_MS, animationMs } from '../src/room';
+import { BOT_THINK_MS, GRACE_MS, MISSES_TO_AUTO, OPENING_MS, RoomCore, TURN_MS, animationMs } from '../src/room';
 import type { Out, ServerMessage } from '../src';
 
 const A = 'client-aaaa';
@@ -178,5 +178,55 @@ describe('animation time', () => {
       animationMs(before, { ...before, properties: { ...before.properties, [last]: land }, events: [{ type: 'BOUGHT', playerId: 'p1', tile: last, level: 0, cost: 1_000 }] });
     expect(GROUPS[1]).toHaveLength(2);
     expect(buy({ ...game, properties: { [first]: land } }) - buy(game)).toBeGreaterThan(3_000);
+  });
+});
+
+describe('auto play', () => {
+  /** Lets time run until p1 has let `n` decisions expire; Budi's turns go to the server so they never block. */
+  function idle(n: number) {
+    const room = started();
+    room.message(B, { t: 'auto', on: true }, 1_000);
+    let outs: Out[] = [];
+    for (let i = 0; i < 400 && (room.data.seats[0].missed ?? 0) < n && !room.data.seats[0].auto; i++) outs = room.tick(room.data.wakeAt!);
+    return { room, outs };
+  }
+
+  it('takes over after two missed decisions in a row and tells everyone', () => {
+    expect(idle(1).room.view().seats[0].auto).toBe(false);
+    const { room, outs } = idle(MISSES_TO_AUTO);
+    expect(room.view().seats[0].auto).toBe(true);
+    expect(msgs(outs, 'room')).toHaveLength(1);
+    for (let i = 0; i < 400 && room.data.game!.pending!.playerId !== 'p1'; i++) room.tick(room.data.wakeAt!);
+    expect(room.data.deadline).toBeNull();
+    expect(room.data.wakeAt).toBe(room.data.busyUntil + BOT_THINK_MS);
+  });
+
+  it('forgets a missed decision once the player moves again', () => {
+    const { room } = idle(1);
+    for (let i = 0; i < 400 && room.data.game!.pending!.playerId !== 'p1'; i++) room.tick(room.data.wakeAt!);
+    const type = room.data.game!.pending!.type;
+    const action = type === 'ROLL' || type === 'STRANDED' || type === 'JET' ? 'ROLL' : 'PASS';
+    expect(msgs(room.message(A, { t: 'action', action: { type: action, playerId: 'p1' } }, room.data.busyUntil), 'error')).toHaveLength(0);
+    expect(room.data.seats[0].missed).toBe(0);
+  });
+
+  it('gives a fresh clock to a player who takes the seat back', () => {
+    const room = started();
+    room.message(A, { t: 'auto', on: true }, 6_000);
+    expect(room.data.wakeAt).toBe(6_000 + BOT_THINK_MS);
+    const outs = room.message(A, { t: 'auto', on: false }, 6_100);
+    expect(room.view().seats[0].auto).toBe(false);
+    expect(stateOf(outs)).toMatchObject({ sync: true, msLeft: TURN_MS.ROLL });
+    expect(room.tick(6_000 + BOT_THINK_MS)).toEqual([]);
+  });
+
+  it('starts the next match with nobody on auto, and ignores watchers', () => {
+    const room = started();
+    room.join(C, 'Citra', 1_500);
+    expect(room.message(C, { t: 'auto', on: true }, 1_500)).toEqual([]);
+    room.message(A, { t: 'auto', on: true }, 1_500);
+    room.data.phase = 'over';
+    room.message(A, { t: 'rematch' }, 2_000);
+    expect(room.view().seats.some((s) => s.auto)).toBe(false);
   });
 });

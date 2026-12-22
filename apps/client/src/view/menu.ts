@@ -19,6 +19,8 @@ export interface MenuContext {
   board?: BoardRenderer | null;
   /** What "Leave" means here, or nothing to hide it. */
   leave?: { label: string; run: () => void };
+  /** Auto play for whoever plays at this screen. */
+  auto?: { readonly on: boolean; set(on: boolean): void; onChange: () => void } | null;
   /** The online room, for the ping. */
   line?: Line | null;
 }
@@ -38,6 +40,7 @@ export class Menu {
   private readonly zoomGroup = el('div', { class: 'rail__zoom' }, this.zoomIn, this.zoomOut);
   private readonly slider = el('input', { type: 'range', min: '1', max: '2.6', step: '0.01', 'aria-label': 'Zoom' });
   private readonly zoomRow: HTMLElement;
+  private readonly autoRow: HTMLElement;
   private readonly leave = el('button', { class: 'menu__item menu__item--danger', type: 'button' });
   private readonly switches: { input: HTMLInputElement; get: () => boolean }[] = [];
   private readonly pulse = new Pulse();
@@ -110,6 +113,7 @@ export class Menu {
       leave.run();
     });
 
+    this.autoRow = this.switchRow(ICON.robot, 'Auto play', () => !!this.ctx.auto?.on, () => this.ctx.auto?.set(!this.ctx.auto.on));
     this.card.append(
       el(
         'div',
@@ -119,6 +123,7 @@ export class Menu {
         this.switchRow(ICON.bell, 'Sound effects', () => sound.sfxOn, () => sound.toggleSfx()),
         this.switchRow(ICON.bulb, 'Tips', () => tips.on, () => tips.setOn(!tips.on)),
         this.switchRow(ICON.pulse, 'Ping & FPS', () => this.pulse.on, () => this.pulse.setOn(!this.pulse.on)),
+        this.autoRow,
         this.zoomRow,
         el('div', { class: 'menu__actions' }, fullscreen, add, help, this.leave),
       ),
@@ -146,6 +151,8 @@ export class Menu {
     const zoomable = !!ctx.board?.setZoom;
     this.zoomGroup.hidden = !zoomable;
     this.zoomRow.hidden = !zoomable;
+    this.autoRow.hidden = !ctx.auto;
+    if (ctx.auto) ctx.auto.onChange = () => this.sync();
     document.body.classList.toggle('has-board', zoomable);
     if (ctx.board) ctx.board.onZoom = () => this.sync();
     this.pulse.watch(ctx.board ?? null, ctx.line ?? null);

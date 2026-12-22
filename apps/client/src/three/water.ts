@@ -1,6 +1,8 @@
 import * as THREE from 'three';
-import { BOARD_SIZE } from './layout';
+import { BOARD_SIZE, SEA_Y } from './layout';
+import { lampLight, night } from './lights';
 import { release } from './release';
+import type { Mood } from './theme';
 
 /**
  * The sea. One long swell crosses the whole scene: its phase is solved once over the sea bed, so crests bend
@@ -18,7 +20,8 @@ const CELL = EXTENT / RES;
 const OPEN_DEPTH = 3;
 /** Gravity in world units (one unit is about eleven metres). */
 export const GRAVITY = 0.9;
-export const SEA_Y = -0.45;
+export { SEA_Y } from './layout';
+
 
 const SWELL_LENGTH = 3.1;
 const SWELL_AMP = 0.042;
@@ -341,6 +344,9 @@ export const optics = {
   uScatter: { value: new THREE.Color().setRGB(0.004, 0.155, 0.29) },
   uZenith: { value: new THREE.Color('#5fa4dc') },
   uHorizon: { value: new THREE.Color('#d9edf6') },
+  uNight: night,
+  uLamps: lampLight.map,
+  uLampSize: lampLight.size,
 };
 
 const OPTICS = /* glsl */ `
@@ -352,6 +358,7 @@ const OPTICS = /* glsl */ `
   // Clear coastal water: red light is gone within a metre or two, blue travels furthest.
   const vec3 ABSORB = vec3(2.1, 0.27, 0.15);
 
+  uniform float uNight; uniform sampler2D uLamps; uniform float uLampSize;
   uniform float uReef; uniform float uGlitter; uniform float uSheen;
   vec3 seaBed(vec2 p, float h) {
     #ifdef LITE
@@ -398,6 +405,14 @@ const OPTICS = /* glsl */ `
       float spark = smoothstep(0.35, 0.9, noise(p * 34.0 + slope * 26.0 + uTime * 0.7));
     #endif
     c += uGlintColor * exp(-tan2 / 0.0028) * (0.06 + 0.46 * spark) * uGlitter * lit;
+    if (uNight > 0.0) {
+      // Lamps on the shore light the water below them, and shine back in long broken streaks.
+      vec4 near = texture2D(uLamps, p / uLampSize + 0.5);
+      c += near.rgb * (bed * up * 0.34 + vec3(0.012, 0.03, 0.034)) * uNight;
+      vec2 lean = r.xz / max(r.y, 0.3);
+      float streak = texture2D(uLamps, (p + lean * 0.35) / uLampSize + 0.5).a + 0.7 * texture2D(uLamps, (p + lean * 0.75) / uLampSize + 0.5).a;
+      c += vec3(1.0, 0.56, 0.2) * streak * 0.3 * uNight;
+    }
     vec3 white = mix(vec3(0.62, 0.74, 0.84), vec3(0.97, 0.99, 1.0), mix(0.35, 1.0, lit)) * uSunColor;
     return mix(c, white, clamp(foam, 0.0, 1.0));
   }
@@ -567,6 +582,22 @@ const fragment = /* glsl */ `
   }
 `;
 
+interface SeaLight {
+  sheen: number;
+  scatter: [number, number, number];
+  zenith: string;
+  horizon: string;
+  sun: string;
+  glint: string;
+  shine: number;
+  from: [number, number, number];
+}
+const SEA_LIGHT: Record<Mood, SeaLight> = {
+  day: { sheen: 0.02, scatter: [0.004, 0.155, 0.29], zenith: '#5fa4dc', horizon: '#d9edf6', sun: '#fff4e0', glint: '#fff2d6', shine: 2.2, from: [-0.35, 0.72, -0.6] },
+  sunset: { sheen: 0.085, scatter: [0.03, 0.085, 0.2], zenith: '#a58ad0', horizon: '#ffb877', sun: '#ffc69a', glint: '#ffa04a', shine: 5, from: [-0.45, 0.5, -0.74] },
+  night: { sheen: 0.045, scatter: [0.003, 0.028, 0.082], zenith: '#1a2f6b', horizon: '#4964a8', sun: '#5f80c4', glint: '#cfdcff', shine: 2.6, from: [-0.35, 0.62, -0.7] },
+};
+
 export interface Water {
   mesh: THREE.Mesh;
   /** The pool in the middle of the board: the same water, sheltered and shallow. */
@@ -574,7 +605,7 @@ export interface Water {
   update: (t: number, renderer: THREE.WebGLRenderer) => void;
   /** Bakes the sea fields from a land-height function (world x, z to height above sea level, -Infinity for open sea). */
   setLand: (height: (x: number, z: number) => number, sun: THREE.Vector3) => void;
-  setMood: (mood: 'day' | 'sunset' | 'night') => void;
+  setMood: (mood: Mood) => void;
   /** For slow devices, and for good: a coarser mesh, simpler shading and boat wakes of foam only. */
   setLite: () => void;
   dispose: () => void;
@@ -654,15 +685,15 @@ export function createWater(poolSize: number): Water {
       mesh.geometry = grid(110);
     },
     setMood: (mood) => {
-      if (mood === 'day') return;
-      const evening = mood === 'sunset';
-      optics.uSheen.value = evening ? 0.13 : 0.05;
-      optics.uScatter.value.setRGB(...((evening ? [0.075, 0.062, 0.21] : [0.004, 0.022, 0.07]) as [number, number, number]));
-      optics.uZenith.value.set(evening ? '#b07fc0' : '#16285c');
-      optics.uHorizon.value.set(evening ? '#ffbe86' : '#3e568f');
-      optics.uSunColor.value.set(evening ? '#c98f88' : '#5470b0');
-      optics.uGlintColor.value.set(evening ? '#ff9a4d' : '#bcd0ff').multiplyScalar(evening ? 4 : 1.6);
-      if (evening) optics.uGlint.value.set(-0.45, 0.5, -0.74).normalize();
+      // Every value every time: the next match may be at another hour.
+      const L = SEA_LIGHT[mood];
+      optics.uSheen.value = L.sheen;
+      optics.uScatter.value.setRGB(...L.scatter);
+      optics.uZenith.value.set(L.zenith);
+      optics.uHorizon.value.set(L.horizon);
+      optics.uSunColor.value.set(L.sun);
+      optics.uGlintColor.value.set(L.glint).multiplyScalar(L.shine);
+      optics.uGlint.value.set(...L.from).normalize();
     },
     setLand: (height, sun) => {
       fields = bake(height, sun);

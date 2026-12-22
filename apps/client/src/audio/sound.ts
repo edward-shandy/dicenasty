@@ -4,6 +4,8 @@
  * bass and shaker, scheduled a little ahead of time so it stays in step even when the page is busy.
  */
 
+import { Ambience, type Place } from './ambience';
+
 const MUTE_KEY = 'dicenasty:muted';
 const MUSIC_KEY = 'dicenasty:music-off';
 const SFX_KEY = 'dicenasty:sfx-off';
@@ -14,6 +16,7 @@ const BAR = 16;
 const LOOKAHEAD = 0.12;
 const MUSIC_LEVEL = 0.2;
 const SFX_LEVEL = 0.55;
+const SEA_LEVEL = 0.45;
 
 export type Effect = 'click' | 'dice' | 'hop' | 'coin' | 'buy' | 'rent' | 'takeover' | 'fortune' | 'festival' | 'bankrupt' | 'turn' | 'win' | 'stranded' | 'fly' | 'target' | 'salary' | 'set';
 
@@ -60,6 +63,10 @@ export class Sound {
   private master!: GainNode;
   private musicBus!: GainNode;
   private sfxBus!: GainNode;
+  /** The sea and the shore; it follows the sound effects switch, but fades like music. */
+  private seaBus!: GainNode;
+  private place: Place | null = null;
+  private ambience: Ambience | null = null;
   private noise!: AudioBuffer;
   private step = 0;
   private nextTime = 0;
@@ -138,14 +145,28 @@ export class Sound {
       this.musicBus.gain.value = 0;
       this.musicBus.connect(this.master);
       this.sfxBus.connect(this.master);
+      this.seaBus = ctx.createGain();
+      this.seaBus.gain.value = 0;
+      this.seaBus.connect(this.master);
       this.noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
       const data = this.noise.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
       this.nextTime = ctx.currentTime + 0.1;
       window.setInterval(() => this.schedule(), 25);
+      this.setPlace(this.place);
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
     this.apply();
+  }
+
+  /** The match's world and hour, or null when no match is on. */
+  setPlace(place: Place | null): void {
+    this.place = place;
+    this.ambience?.stop();
+    this.ambience = null;
+    if (!place || !this.ctx) return;
+    this.ambience = new Ambience(this.ctx, this.seaBus, place);
+    this.ambience.live(() => this.ctx?.state === 'running' && !this._muted && this._sfx && !document.hidden);
   }
 
   /** Fades the buses to match the switches; hidden pages go quiet. */
@@ -156,6 +177,7 @@ export class Sound {
     const now = ctx.currentTime;
     this.musicBus.gain.setTargetAtTime(audible && this._music ? MUSIC_LEVEL : 0, now, 0.25);
     this.sfxBus.gain.setTargetAtTime(audible && this._sfx ? SFX_LEVEL : 0, now, 0.02);
+    this.seaBus.gain.setTargetAtTime(audible && this._sfx ? SEA_LEVEL : 0, now, 0.4);
   }
 
   // ---------------------------------------------------------------- music

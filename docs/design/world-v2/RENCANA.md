@@ -64,6 +64,8 @@ Sudah ada: Indonesia, Jepang, Prancis, India. Sisa 20 gambar, dikerjakan per kel
 
 ## Fase 4: Pemolesan
 
+Selesai dikerjakan, kecuali uji di HP asli. Tambahan di luar rencana awal: mode auto untuk pemain yang sedang pergi.
+
 1. Senja dan malam: terangkan lampu dan jendela, lalu pilih waktu dari seed.
 2. Kurangi bagian pulau utama yang tertutup kartu pemain di pojok atas.
 3. Suara ombak lembut yang mengikuti tombol suara yang sudah ada.

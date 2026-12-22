@@ -23,6 +23,8 @@ export interface SeatView {
   name: string;
   kind: SeatKind;
   connected: boolean;
+  /** The server plays this person's turns, because they asked or because they stopped answering. */
+  auto: boolean;
 }
 
 export interface RoomView {
@@ -43,6 +45,8 @@ export type ClientMessage =
   | { t: 'seats'; count: number }
   | { t: 'start' }
   | { t: 'action'; action: Action }
+  /** Hands your turns to the server, or takes them back. */
+  | { t: 'auto'; on: boolean }
   | { t: 'rematch' };
 
 export type ServerMessage =

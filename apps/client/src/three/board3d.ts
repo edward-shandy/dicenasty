@@ -11,9 +11,10 @@ import { kitCount } from './kit';
 import { loadMatch } from './stages';
 import { Marks } from './marks';
 import { setTiles } from '../view/moments';
-import { WONDERS, World, paint, prop, toWorld, type Mood } from './world';
+import { WONDERS, World, paint, prop, toWorld, worldTime } from './world';
+import { DriftLanterns, Halos, bakeLamps, findLamps, releaseLamps } from './lights';
 import { Surf } from './surf';
-import type { Theme } from './theme';
+import type { Mood, Theme } from './theme';
 import { TileLabels } from './labels';
 import { GOLD, building, cachedMaterials, mat, token, wonder } from './models';
 import { release } from './release';
@@ -22,10 +23,11 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Fleet, type Obstacle } from './sailing';
-import { createWater } from './water';
+import { createWater, waveHeight } from './water';
 
 export interface BoardOptions {
   theme: Theme;
+  mood: Mood;
   /** Open on the theme's island and pull back to the board; off when joining a match already under way. */
   intro: boolean;
 }
@@ -205,8 +207,11 @@ export class Board3D implements BoardRenderer {
   private readonly theme: Theme;
   private tall = isTall();
   private world: World;
-  /** Development only, until the evening lights are finished: ?mood=sunset or ?mood=night. */
-  private readonly mood: Mood = import.meta.env.DEV ? ((new URLSearchParams(location.search).get('mood') ?? 'day') as Mood) : 'day';
+  private readonly mood: Mood;
+  private rim!: THREE.Object3D;
+  /** The glow of every lamp and window; none by day. */
+  private halos: Halos | null = null;
+  private lanterns: DriftLanterns | null = null;
   private lastFrame = performance.now();
   private pickable = new Set<number>();
   private readonly labels = new TileLabels();
@@ -254,8 +259,9 @@ export class Board3D implements BoardRenderer {
   private kitShown = kitCount();
   private sun!: THREE.DirectionalLight;
 
-  constructor({ theme, intro }: BoardOptions) {
+  constructor({ theme, mood, intro }: BoardOptions) {
     this.theme = theme;
+    this.mood = mood;
     this.world = new World(theme, this.tall);
     this.opened = new Promise((resolve) => (this.markOpened = resolve));
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -279,6 +285,7 @@ export class Board3D implements BoardRenderer {
     pmrem.dispose();
     this.scene.environmentIntensity = 0.35;
     this.buildLights();
+    sound.setPlace({ theme, mood });
     this.scene.add(this.water.mesh);
     this.buildBoard();
     this.buildScenery();
@@ -340,12 +347,16 @@ export class Board3D implements BoardRenderer {
 
   dispose(): void {
     this.gone = true;
+    sound.setPlace(null);
     clearTimeout(this.introTimer);
     this.sizeWatch.disconnect();
     document.documentElement.classList.remove('intro');
     this.renderer.setAnimationLoop(null);
     this.water.dispose();
     this.surf?.dispose();
+    this.halos?.dispose();
+    this.lanterns?.dispose();
+    releaseLamps();
     release(this.scene, [COIN_GEO, CONFETTI_GEO, ...CONFETTI_MATS, ...cachedMaterials(), ...(this.scene.environment ? [this.scene.environment] : [])]);
     this.renderer.dispose();
     this.renderer.forceContextLoss();
@@ -362,8 +373,8 @@ export class Board3D implements BoardRenderer {
   private buildLights(): void {
     const M = {
       day: { sky: '#dff3ff', ground: '#f3cf96', hemi: 1.0, sun: '#ffe9c4', power: 2.75, fill: '#bcd6ff', fillPower: 0.55, exposure: 1.0 },
-      sunset: { sky: '#ffc9a8', ground: '#b9708c', hemi: 1.0, sun: '#ff9a4d', power: 3.6, fill: '#b48cff', fillPower: 0.8, exposure: 0.98 },
-      night: { sky: '#6f8fe0', ground: '#2b2f66', hemi: 0.42, sun: '#a9c4ff', power: 0.95, fill: '#ff9d5c', fillPower: 0.35, exposure: 1.0 },
+      sunset: { sky: '#ffd9c4', ground: '#c98a80', hemi: 0.85, sun: '#ffb26b', power: 3.5, fill: '#a99bff', fillPower: 0.75, exposure: 0.98 },
+      night: { sky: '#7f9bea', ground: '#2b2f66', hemi: 0.4, sun: '#b4ccff', power: 0.86, fill: '#ff9d5c', fillPower: 0.35, exposure: 1.0 },
     }[this.mood];
     this.renderer.toneMappingExposure = M.exposure;
     if (this.mood === 'night') this.scene.environmentIntensity = 0.14;
@@ -406,6 +417,7 @@ export class Board3D implements BoardRenderer {
       });
       paint(model, 'lacquer', LACQUER[this.theme]);
     });
+    this.rim = frame;
     this.scene.add(frame);
     this.scene.add(this.water.lagoon);
     const center = 7 + GAP * 6;
@@ -427,7 +439,7 @@ export class Board3D implements BoardRenderer {
       // The face lights itself a little through its own texture so small print stays crisp.
       const top = new THREE.Mesh(
         new THREE.PlaneGeometry(rect.w, rect.d),
-        new THREE.MeshStandardMaterial({ map: face.texture, emissiveMap: face.texture, emissive: '#ffffff', emissiveIntensity: 0.3, roughness: 0.85 }),
+        new THREE.MeshStandardMaterial({ map: face.texture, emissiveMap: face.texture, emissive: '#ffffff', emissiveIntensity: this.mood === 'night' ? 0.44 : 0.3, roughness: 0.85 }),
       );
       top.rotation.x = -Math.PI / 2;
       top.position.set(rect.x, TILE_HEIGHT + 0.002, rect.z);
@@ -453,6 +465,8 @@ export class Board3D implements BoardRenderer {
       if (this.state) this.renderBuildings(this.state);
     }
     if (this.world.incomplete) this.rebuildWorld();
+    // Late islands bring their own lamps; wait until they have risen out of the sea.
+    else if (this.mood !== 'day') setTimeout(() => this.gone || this.lightLamps(), 3_000);
   }
 
   private rebuildWorld(): void {
@@ -898,12 +912,43 @@ export class Board3D implements BoardRenderer {
     this.scene.add(this.world.group);
     this.fleet.obstacles = [{ kind: 'square', half: BOARD_SIZE / 2 + 0.9 }, ...this.world.obstacles.map((o): Obstacle => ({ kind: 'circle', ...o }))];
     this.water.setLand((x, z) => this.world.heightAt(x, z), toWorld(-0.62, 0.34, 0.86));
+    this.lightLamps();
     if (reducedMotion()) return;
     if (this.surf) this.scene.remove(this.surf.group);
     this.surf?.dispose();
     this.surf = new Surf();
     if (this.lite) this.surf.setLite();
     this.scene.add(this.surf.group);
+  }
+
+  /** After dark: finds every window and flame, and lights the land, the sea and the air around them. */
+  private lightLamps(): void {
+    this.halos?.dispose();
+    this.halos = null;
+    this.lanterns?.dispose();
+    this.lanterns = null;
+    if (this.mood === 'day') return releaseLamps();
+    if (this.mood === 'night') {
+      this.lanterns = new DriftLanterns(this.lanternSpots());
+      this.scene.add(this.lanterns.mesh);
+    }
+    // The board has a lamp under every arch; dim ones, or its edge would outshine the tiles.
+    const lamps = [...findLamps([this.rim], 0.3), ...this.world.lit.flatMap((island) => findLamps([island], 1.15)), ...(this.lanterns?.lamps ?? [])];
+    bakeLamps(lamps);
+    this.halos = new Halos(lamps, this.mood === 'night' ? this.world.meadows(this.lite ? 20 : 60) : [], worldTime);
+    this.scene.add(this.halos.points);
+  }
+
+  private lanternSpots(): THREE.Vector3[] {
+    const spots: THREE.Vector3[] = [];
+    const edge = BOARD_SIZE / 2 + 0.9;
+    for (let i = 0; i < 80 && spots.length < 14; i++) {
+      const along = (((i * 0.618) % 1) * 2 - 1) * edge;
+      const out = edge + ((i * 0.377) % 1) * 1.1;
+      const [x, z] = [[along, out], [out, along], [along, -out], [-out, along]][i % 4];
+      if (this.world.heightAt(x, z) < -0.3 && spots.every((s) => Math.hypot(s.x - x, s.z - z) > 1.5)) spots.push(new THREE.Vector3(x, 0, z));
+    }
+    return spots;
   }
 
   private resize(): void {
@@ -1111,6 +1156,8 @@ export class Board3D implements BoardRenderer {
     const t = (now - this.t0) / 1000;
     this.easeCamera();
     this.water.update(t, this.renderer);
+    this.halos?.setScale(this.renderer.domElement.height / 2);
+    this.lanterns?.update(t, waveHeight);
     this.surf?.update(t, (this.renderer.domElement.height / 2) * this.camera.projectionMatrix.elements[5]);
 
     this.adaptQuality((now - this.lastFrame) / 1000);

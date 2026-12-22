@@ -75,7 +75,10 @@ export class BoardView implements BoardRenderer {
       tile.kind === 'country'
         ? el('img', { class: 'tile__flag', src: FLAG_URL[tile.flag], alt: '' })
         : el('span', { class: 'tile__icon', 'aria-hidden': 'true' }, tile.kind === 'wonder' ? WONDER_ICON[tile.id] : CORNER_ICON[tile.kind]);
-    const text = el('div', {}, el('div', { class: ['tile__name', tile.name.length > 9 && 'tile__name--long'] }, tile.kind === 'start' ? 'GO' : tile.name));
+    const name = tile.kind === 'start' ? 'GO' : tile.name;
+    // The longest word sets the size of the name, so it always fits across the tile.
+    const letters = Math.max(...name.split(' ').map((w) => w.length));
+    const text = el('div', {}, el('div', { class: 'tile__name', style: `--letters:${letters}` }, name));
     if (tile.kind === 'country' || tile.kind === 'wonder') text.append(el('div', { class: 'tile__price num' }, money(tile.price)));
     node.append(art, text, el('span', { class: 'tile__level' }), el('span', { class: 'tile__festival' }));
     this.tiles[tile.index] = node;

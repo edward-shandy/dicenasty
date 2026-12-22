@@ -52,6 +52,7 @@ export class Lobby {
     host.replaceChildren(
       crewPage(
         'nusantara',
+        'day',
         leave,
         el(
           'div',

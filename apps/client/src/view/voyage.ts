@@ -1,5 +1,5 @@
 import { downloaded } from '../three/downloads';
-import type { Theme } from '../three/theme';
+import type { Mood, Theme } from '../three/theme';
 import { el, scaled } from './dom';
 
 export const WORLD_NAME: Record<Theme, string> = {
@@ -9,6 +9,8 @@ export const WORLD_NAME: Record<Theme, string> = {
   alpine: 'Alpine Lake',
   volcano: 'Ember Isle',
 };
+
+export const MOOD_NAME: Record<Mood, string> = { day: '', sunset: ' at sunset', night: ' by night' };
 
 /** Rendered by tools/blender/voyage: the sea with the island, and the boat on its own so it can rock on the waves. */
 const files = import.meta.glob<string>('../assets/voyage/*.webp', { eager: true, query: '?url', import: 'default' });
@@ -85,6 +87,7 @@ export class Voyage {
   /** `least`: the screen shows at least this long (ms), also when everything is there already. */
   constructor(
     theme: Theme,
+    mood: Mood,
     private readonly least: number,
   ) {
     this.files = ['world/frame.glb', `world/${theme}.glb`];
@@ -95,7 +98,7 @@ export class Voyage {
     const boat = layer(theme, true);
     this.root = el(
       'div',
-      { class: 'voyage', 'data-theme': theme },
+      { class: 'voyage', 'data-theme': theme, 'data-mood': mood },
       el('div', { class: 'voyage__stage', 'aria-hidden': 'true' }, scene.picture, ...specks('glint', 9), boat.picture),
       el('div', { class: 'voyage__air', 'aria-hidden': 'true' }, ...specks('mote', 14)),
       el('div', { class: 'voyage__head' }, el('p', { class: 'voyage__to' }, 'Setting sail for'), el('h2', { class: 'voyage__name' }, WORLD_NAME[theme])),

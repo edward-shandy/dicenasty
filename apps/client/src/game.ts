@@ -4,6 +4,7 @@ import { savedRules } from './view/setup';
 import type { Action, GameEvent, GameState, PlayerId } from '@dicenasty/engine';
 import { sound } from './audio/sound';
 import { SKILL_ICON, TOKEN_COLOR, TOURISM_NAME, describe, money, tileName } from './format';
+import { AutoPanel, IdleWatch } from './view/auto';
 import { BoardView } from './view/board';
 import { RollControl } from './view/dice';
 import { el, sleep } from './view/dom';
@@ -21,6 +22,8 @@ export interface OnlineLink {
   you: PlayerId | null;
   initial: GameState;
   send(action: Action): void;
+  /** Asks the server to play this seat, or to hand it back. */
+  setAuto(on: boolean): void;
   onAgain(): void;
   onLeave(): void;
 }
@@ -73,6 +76,23 @@ export class Game {
   private deadline: number | null = null;
   private readonly timer = el('span', { class: 'prompt__timer num', 'aria-hidden': 'true' });
   private timerLoop = 0;
+  /** Whose Fortune card is open. */
+  private reading: PlayerId | null = null;
+  /** Seats auto play has taken over; their person takes them back with a button. */
+  private readonly onAuto = new Set<PlayerId>();
+  private readonly idle = new IdleWatch();
+  private readonly listeners = new AbortController();
+  private readonly autoPanel = new AutoPanel((id) => this.requestAuto(id, false));
+  /** Auto play as the menu shows it: one switch for everyone who plays at this screen. */
+  readonly auto = ((game: Game) => ({
+    get on(): boolean {
+      return game.here.some((s) => game.onAuto.has(s.id));
+    },
+    set(on: boolean): void {
+      for (const s of game.here) game.requestAuto(s.id, on);
+    },
+    onChange: () => {},
+  }))(this);
 
   constructor(
     host: HTMLElement,
@@ -89,13 +109,14 @@ export class Game {
     this.popups = new Popups(host);
     this.roll.onRoll = (aim) => this.act(aim ? { type: 'ROLL', playerId: this.decider, aim } : { type: 'ROLL', playerId: this.decider });
 
+    this.idle.listen(this.listeners.signal);
     if (make3D) {
       const board = make3D();
       this.board = board;
       this.top.append(this.prompt);
-      this.bottom.append(this.roll.el, this.actions);
+      this.bottom.append(this.roll.el, this.actions, this.autoPanel.card);
       this.log.classList.add('hud__log');
-      host.replaceChildren(el('main', { class: 'stage' }, board.el), el('div', { class: 'hud' }, this.players.el, this.top, this.bottom, this.log), this.toasts);
+      host.replaceChildren(el('main', { class: 'stage' }, board.el), el('div', { class: 'hud' }, this.players.el, this.top, this.bottom, this.log), this.toasts, this.autoPanel.warning);
       this.resizeObserver.observe(document.documentElement);
       this.resizeObserver.observe(this.players.el);
       board.onLayout = () => this.pinControls();
@@ -103,8 +124,8 @@ export class Game {
     } else {
       const board = new BoardView();
       this.board = board;
-      board.center.append(Object.assign(wordmark('sm', 'h2'), { className: 'wordmark wordmark--sm center__logo' }), this.prompt, board.dice.el, this.roll.el, this.actions, this.log);
-      host.replaceChildren(el('main', { class: 'table' }, this.players.el, board.el), this.toasts);
+      board.center.append(Object.assign(wordmark('sm', 'h2'), { className: 'wordmark wordmark--sm center__logo' }), this.prompt, board.dice.el, this.roll.el, this.autoPanel.card, this.actions, this.log);
+      host.replaceChildren(el('main', { class: 'table' }, this.players.el, board.el), this.toasts, this.autoPanel.warning);
     }
     this.board.onTileClick = (tile) => this.act({ type: 'PICK_TILE', playerId: this.decider, tile });
     this.board.onTileInspect = (tile) => {
@@ -122,9 +143,58 @@ export class Game {
     return this.online ? id === this.online.you : !this.seat(id).bot;
   }
 
+  /** The people playing at this screen. */
+  private get here(): Seat[] {
+    return this.seats.filter((s) => this.isLocalHuman(s.id));
+  }
+
+  /** Someone here turns auto play on or off; online the server decides and answers with the new seats. */
+  private requestAuto(id: PlayerId, on: boolean): void {
+    if (this.online) this.online.setAuto(on);
+    else this.setAuto(id, on);
+  }
+
+  /** A seat goes on auto play or comes back. If it is that seat's turn, the bot or the person carries on from here. */
+  setAuto(id: PlayerId, on: boolean): void {
+    if (this.gone || this.onAuto.has(id) === on) return;
+    if (on) this.onAuto.add(id);
+    else this.onAuto.delete(id);
+    this.players.setAuto(id, on);
+    this.auto.onChange();
+    if (!this.isLocalHuman(id)) return;
+    this.autoPanel.show(this.here.filter((s) => this.onAuto.has(s.id)), this.here.length === 1);
+    this.autoPanel.warn(null);
+    if (on) {
+      tips.hide();
+      this.popups.dismiss?.();
+    }
+    this.toast(on ? `🤖 Auto play is on${this.here.length > 1 ? ` for ${this.seat(id).name}` : ''}` : `👋 Welcome back${this.here.length > 1 ? `, ${this.seat(id).name}` : ''}!`);
+    if (this.busy || this.waiting || this.state.pending?.playerId !== id) return;
+    this.popups.close();
+    this.render();
+    void this.next();
+  }
+
+  /** Alone against bots or sharing a screen, nobody else keeps the time, so a long silence starts auto play here. */
+  private watchIdle(): void {
+    const pending = this.state.pending;
+    const asked = !!this.popups.dismiss || (!this.busy && !!pending && !this.state.winner && this.isLocalHuman(pending.playerId) && !this.onAuto.has(pending.playerId));
+    // With the page in the background the game itself stands still, so the wait does too.
+    if (this.online || !asked || document.hidden) {
+      this.idle.touch(performance.now());
+      this.autoPanel.warn(null);
+      return;
+    }
+    const left = this.idle.check(performance.now());
+    if (left === 'auto') this.setAuto(this.reading ?? pending!.playerId, true);
+    else this.autoPanel.warn(left === 'play' ? null : left);
+  }
+
   /** Ends the game for good: the bots, the animations still running, the render loop and the observers. */
   dispose(): void {
     this.gone = true;
+    this.listeners.abort();
+    this.autoPanel.warn(null);
     this.inbox.length = 0;
     tips.hide();
     clearInterval(this.timerLoop);
@@ -209,7 +279,10 @@ export class Game {
 
   start(): void {
     this.addLog(this.online ? 'Online game started' : `Game started · seed ${this.seed}`);
-    this.timerLoop = window.setInterval(() => this.tickTimer(), 250);
+    this.timerLoop = window.setInterval(() => {
+      this.tickTimer();
+      this.watchIdle();
+    }, 250);
     this.render();
     this.updateInsets();
     this.prompt.replaceChildren();
@@ -245,6 +318,7 @@ export class Game {
     const s = this.state;
     this.actions.replaceChildren();
     if (s.winner) {
+      this.autoPanel.show([], true);
       this.prompt.replaceChildren(el('span', { class: 'prompt__ribbon' }, `${playerById(s, s.winner.playerId).name} wins!`));
       this.roll.setEnabled(false);
       sound.play('win');
@@ -266,10 +340,16 @@ export class Game {
         this.setPrompt(seat.bot ? `${me.name} is thinking…` : `Waiting for ${me.name}…`);
         return;
       }
-    } else if (seat.bot) {
+      if (this.onAuto.has(p.playerId)) {
+        this.roll.setEnabled(false);
+        this.setPrompt(`Auto play is thinking for ${me.name}…`);
+        return;
+      }
+    } else if (seat.bot || this.onAuto.has(p.playerId)) {
       this.roll.setEnabled(false);
       await sleep(BOT_THINK_MS);
-      if (this.state === s && !this.gone) void this.act(botAction(s, seat.level));
+      // The person may have come back while the bot was thinking.
+      if (this.state === s && !this.gone && (seat.bot || this.onAuto.has(p.playerId))) void this.act(botAction(s, seat.level));
       return;
     }
 
@@ -488,7 +568,7 @@ export class Game {
         await sleep(450);
         return this.checkSets(e.tile, next);
       case 'RENT_PAID':
-        if (this.isLocalHuman(e.playerId)) tips.show('rent');
+        if (this.isLocalHuman(e.playerId) && !this.onAuto.has(e.playerId)) tips.show('rent');
         sound.play('rent');
         this.board.flash(e.tile);
         this.board.coins(e.playerId, e.ownerId);
@@ -560,9 +640,13 @@ export class Game {
       case 'FORTUNE': {
         sound.play('fortune');
         // Online games can't wait on one player's click, so the card always closes on its own there.
-        const card = this.popups.fortune(e.card, name(e.playerId), !!this.online || this.seat(e.playerId).bot);
-        if (this.isLocalHuman(e.playerId)) tips.show('fortune');
-        return card;
+        const alone = !!this.online || this.seat(e.playerId).bot || this.onAuto.has(e.playerId);
+        const card = this.popups.fortune(e.card, name(e.playerId), alone);
+        if (this.isLocalHuman(e.playerId) && !this.onAuto.has(e.playerId)) tips.show('fortune');
+        this.reading = e.playerId;
+        await card;
+        this.reading = null;
+        return;
       }
       case 'TAX_PAID':
         sound.play('rent');

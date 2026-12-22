@@ -1,6 +1,6 @@
 import { SKILL_OF, SKILL_TEXT, type TokenId } from '@dicenasty/engine';
 import { SKILL_ICON, TOKEN_COLOR } from '../format';
-import type { Theme } from '../three/theme';
+import type { Mood, Theme } from '../three/theme';
 import { el } from './dom';
 import { backdrop } from './voyage';
 import { wordmark } from './wordmark';
@@ -29,11 +29,11 @@ export function crewCard(token: TokenId, seat: number, name: HTMLElement, foot: 
 }
 
 /** The page the setup screen and the lobby share: an island to sail to, a way back, and the game's name. */
-export function crewPage(theme: Theme, back: HTMLElement, ...content: (HTMLElement | null)[]): HTMLElement {
+export function crewPage(theme: Theme, mood: Mood, back: HTMLElement, ...content: (HTMLElement | null)[]): HTMLElement {
   return el(
     'main',
     { class: 'screen play' },
-    el('div', { class: 'play__bg', 'aria-hidden': 'true' }, backdrop(theme)),
+    el('div', { class: 'play__bg', 'data-mood': mood, 'aria-hidden': 'true' }, backdrop(theme)),
     el('div', { class: 'play__page' }, el('header', { class: 'play__top' }, back, wordmark('sm')), ...content),
   );
 }

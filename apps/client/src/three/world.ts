@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { finishDownload } from './downloads';
 import { loadGLB, modelUrl } from './loader';
-import type { Theme } from './theme';
+import { lampLight, night } from './lights';
+import type { Mood, Theme } from './theme';
 
 /** Models built in Blender by tools/blender/world: shared props, plus `<theme>`, `<theme>_a` and `<theme>_b` islands. */
 export const WONDERS = ['pyramids', 'machu-picchu', 'great-wall', 'moai'] as const;
@@ -18,7 +19,8 @@ interface HeightMap {
 const models = new Map<string, THREE.Group>();
 const heights = new Map<IslandName, HeightMap>();
 const time = { value: 0 };
-const night = { value: 0 };
+/** Seconds since the board opened, shared with everything that moves in a shader. */
+export const worldTime = time;
 
 /** Tiling height maps shared by every surface: R rock (cracks and strata), G grass, B plaster and wood grain. */
 function detailTexture(): THREE.DataTexture {
@@ -283,10 +285,12 @@ function patch(m: THREE.MeshStandardMaterial, name: string): void {
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = time;
     shader.uniforms.uNight = night;
+    shader.uniforms.uLamps = lampLight.map;
+    shader.uniforms.uLampSize = lampLight.size;
     detail.value ??= detailTexture();
     shader.uniforms.uDetail = detail;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec3 vLocal;\nvarying vec3 vN;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec3 vLocal;\nvarying vec3 vN;\nvarying vec2 vPlace;')
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
@@ -295,7 +299,12 @@ function patch(m: THREE.MeshStandardMaterial, name: string): void {
         ${still ? '' : `float gust = sin(uTime * 1.7 + position.x * 1.9 + position.z * 1.3) + 0.45 * sin(uTime * 3.9 + position.x * 5.1);
         transformed.x += gust * color.a * 0.022;
         transformed.z += gust * color.a * 0.012;
-        transformed.y -= abs(gust) * color.a * 0.004;`}`,
+        transformed.y -= abs(gust) * color.a * 0.004;`}
+        vec4 place = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          place = instanceMatrix * place;
+        #endif
+        vPlace = (modelMatrix * place).xz;`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -303,7 +312,10 @@ function patch(m: THREE.MeshStandardMaterial, name: string): void {
         `#include <common>
         varying vec3 vLocal;
         varying vec3 vN;
+        varying vec2 vPlace;
         uniform float uNight;
+        uniform sampler2D uLamps;
+        uniform float uLampSize;
         uniform sampler2D uDetail;
         float h31(vec3 p) { p = fract(p * 0.3183 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
         vec3 tri(vec3 p) {
@@ -336,6 +348,12 @@ function patch(m: THREE.MeshStandardMaterial, name: string): void {
             : ''
         }`,
       );
+    // Lamp light falls on whatever stands near a lamp.
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      `if (uNight > 0.0) totalEmissiveRadiance += diffuseColor.rgb * texture2D(uLamps, vPlace / uLampSize + 0.5).rgb * uNight * 0.72;
+      #include <emissivemap_fragment>`,
+    );
     if (name === 'gloss')
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <emissivemap_fragment>',
@@ -358,6 +376,7 @@ function material(name: string): THREE.MeshStandardMaterial {
   if (shared[name]) return shared[name];
   const [roughness, metalness, env] = ({ matte: [0.88, 0, 0.5], gloss: [0.16, 0, 1.6], gold: [0.3, 0.85, 2.2], glow: [0.6, 0, 0], ground: [0.96, 0, 0.45], leaf: [0.72, 0, 0.5], roof: [0.78, 0, 0.6] } as Record<string, number[]>)[name];
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness, metalness, envMapIntensity: env, side: name === 'matte' || name === 'leaf' ? THREE.DoubleSide : THREE.FrontSide });
+  m.name = name;
   if (name === 'leaf') {
     m.map = leafAtlas();
     m.alphaTest = 0.32;
@@ -366,10 +385,12 @@ function material(name: string): THREE.MeshStandardMaterial {
   if (name === 'glow') {
     m.onBeforeCompile = (shader) => {
       shader.uniforms.uTime = time;
+      shader.uniforms.uNight = night;
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLocal;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLocal = position;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec3 vLocal;')
-        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vColor.rgb * (0.86 + 0.16 * sin(vLocal.y * 30.0 + uTime * 2.4) * sin(vLocal.x * 17.0 - uTime));');
+        .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uNight;\nvarying vec3 vLocal;')
+        // White things of this kind are water and steam, which dim with the daylight; flames don't.
+        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = vColor.rgb * mix(1.0, step(vColor.b * 1.6, vColor.r), min(uNight, 1.0) * 0.72) * (0.86 + 0.16 * sin(vLocal.y * 30.0 + uTime * 2.4) * sin(vLocal.x * 17.0 - uTime));');
     };
   } else patch(m, name);
   return (shared[name] = m);
@@ -513,23 +534,23 @@ interface Placement {
  */
 const LAYOUTS: Record<Theme, { wide: Placement[]; tall: Placement[] }> = {
   nusantara: {
-    wide: [{ part: '', s: 8.2, d: -6.1, scale: 1.88 }, { part: 'a', s: -9.7, d: 4.6, scale: 1.45, turn: 0.2 }, { part: 'b', s: -5.4, d: -10.4, scale: 0.9 }],
+    wide: [{ part: '', s: 8.9, d: -5.1, scale: 1.72 }, { part: 'a', s: -9.7, d: 4.6, scale: 1.45, turn: 0.2 }, { part: 'b', s: -5.4, d: -10.4, scale: 0.9 }],
     tall: [{ part: '', s: -0.7, d: -15.6, scale: 2.25 }, { part: 'a', s: -5.6, d: 13.6, scale: 1.35 }, { part: 'b', s: 6.2, d: -26, scale: 1.2 }],
   },
   sakura: {
-    wide: [{ part: '', s: 8.6, d: -5.8, scale: 1.92 }, { part: 'a', s: -9.6, d: 4.7, scale: 1.45, turn: 0.2 }, { part: 'b', s: -5.4, d: -10.4, scale: 0.9 }],
+    wide: [{ part: '', s: 9.1, d: -5.0, scale: 1.76 }, { part: 'a', s: -9.6, d: 4.7, scale: 1.45, turn: 0.2 }, { part: 'b', s: -5.4, d: -10.4, scale: 0.9 }],
     tall: [{ part: '', s: 0.7, d: -15.6, scale: 2.25 }, { part: 'a', s: -5.6, d: 13.6, scale: 1.35 }, { part: 'b', s: -6.2, d: -26, scale: 1.2 }],
   },
   mediterranean: {
-    wide: [{ part: '', s: -7.5, d: -6.9, scale: 1.9 }, { part: 'a', s: 9.7, d: 4.6, scale: 1.45, turn: -0.2 }, { part: 'b', s: 5.6, d: -10.2, scale: 0.95 }],
+    wide: [{ part: '', s: -8.9, d: -4.9, scale: 1.68 }, { part: 'a', s: 9.7, d: 4.6, scale: 1.45, turn: -0.2 }, { part: 'b', s: 5.6, d: -10.2, scale: 0.95 }],
     tall: [{ part: '', s: -0.7, d: -15.6, scale: 2.25 }, { part: 'a', s: -5.6, d: 13.6, scale: 1.35 }, { part: 'b', s: 6.2, d: -26, scale: 1.2 }],
   },
   alpine: {
-    wide: [{ part: '', s: 8.0, d: -5.9, scale: 1.8 }, { part: 'a', s: -9.7, d: 4.6, scale: 1.45, turn: 0.2 }, { part: 'b', s: -5.6, d: -10.2, scale: 0.95 }],
+    wide: [{ part: '', s: 8.7, d: -5.0, scale: 1.66 }, { part: 'a', s: -9.7, d: 4.6, scale: 1.45, turn: 0.2 }, { part: 'b', s: -5.6, d: -10.2, scale: 0.95 }],
     tall: [{ part: '', s: 0.7, d: -15.6, scale: 2.25 }, { part: 'a', s: -5.6, d: 13.6, scale: 1.35 }, { part: 'b', s: -6.2, d: -26, scale: 1.2 }],
   },
   volcano: {
-    wide: [{ part: '', s: -7.0, d: -6.9, scale: 1.78 }, { part: 'a', s: 9.7, d: 4.6, scale: 1.45, turn: -0.2 }, { part: 'b', s: 5.6, d: -10.3, scale: 0.95 }],
+    wide: [{ part: '', s: -9.1, d: -4.1, scale: 1.52 }, { part: 'a', s: 9.7, d: 4.6, scale: 1.45, turn: -0.2 }, { part: 'b', s: 5.6, d: -10.3, scale: 0.95 }],
     tall: [{ part: '', s: -0.7, d: -15.6, scale: 2.25 }, { part: 'a', s: -5.6, d: 13.6, scale: 1.35 }, { part: 'b', s: 6.2, d: -26, scale: 1.2 }],
   },
 };
@@ -555,13 +576,12 @@ function puffTexture(): THREE.CanvasTexture {
   return t;
 }
 
-export type Mood = 'day' | 'sunset' | 'night';
-
 /** Everything around the board: themed islands, sky traffic, sea life and weather. */
 export class World {
   readonly group = new THREE.Group();
   private readonly spots: (Placement & { model: IslandName })[];
   readonly obstacles: { x: number; z: number; r: number }[] = [];
+  private readonly islands: THREE.Object3D[] = [];
   private readonly spins: { o: THREE.Object3D; axis: 'y' | 'z'; speed: number }[] = [];
   private readonly smoke: { s: THREE.Sprite; from: THREE.Vector3; phase: number; size: number }[] = [];
   private readonly clouds: { o: THREE.Group; s: number; d: number; y: number; phase: number }[] = [];
@@ -598,6 +618,7 @@ export class World {
       g.updateMatrixWorld(true);
       g.add(prop(p.model, (model) => this.dress(theme, p, g, model)));
       this.group.add(g);
+      this.islands.push(g);
       if (p.part === 'b') this.far = g;
       this.obstacles.push({ x: g.position.x, z: g.position.z, r: heights.get(p.model)!.half * p.scale * 0.8 });
     }
@@ -781,8 +802,31 @@ export class World {
     this.clouds.slice(1).forEach((c) => (c.o.visible = false));
   }
 
+  /** The islands, whose windows light up after dark. */
+  get lit(): THREE.Object3D[] {
+    return this.islands;
+  }
+
+  /** Spots just above dry land, for fireflies. */
+  meadows(count: number): THREE.Vector3[] {
+    const spots: THREE.Vector3[] = [];
+    for (let i = 0; i < count * 6 && spots.length < count; i++) {
+      const o = this.obstacles[i % this.obstacles.length];
+      if (!o) break;
+      const a = i * 2.4;
+      const r = o.r * Math.sqrt(((i * 0.618) % 1) * 0.9);
+      const x = o.x + Math.cos(a) * r;
+      const z = o.z + Math.sin(a) * r;
+      const h = this.heightAt(x, z);
+      if (h > 0.05 && h < 1.1) spots.push(new THREE.Vector3(x, SEA + h + 0.22, z));
+    }
+    return spots;
+  }
+
   setMood(mood: Mood): void {
-    night.value = { day: 0, sunset: 0.45, night: 1.15 }[mood];
+    night.value = { day: 0, sunset: 0.5, night: 1.15 }[mood];
+    // Birds sleep at night.
+    for (const g of this.gulls) g.o.visible = mood !== 'night';
     this.cloudMaterial.emissive.set({ day: '#cfe4f7', sunset: '#ff9d7a', night: '#24345e' }[mood]);
     this.cloudMaterial.emissiveIntensity = { day: 0.42, sunset: 0.4, night: 0.35 }[mood];
   }

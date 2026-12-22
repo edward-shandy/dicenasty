@@ -333,11 +333,15 @@ export class Popups {
     });
   }
 
+  /** Closes the card a player is still reading, when auto play takes over. */
+  dismiss: (() => void) | null = null;
+
   /** Shows the drawn card; resolves when dismissed, or after a moment for bots. */
   async fortune(card: FortuneCardId, playerName: string, auto: boolean): Promise<void> {
     const text = FORTUNE_TEXT[card];
     return new Promise((resolve) => {
       const done = () => {
+        this.dismiss = null;
         this.close();
         resolve();
       };
@@ -352,6 +356,7 @@ export class Popups {
         actions: auto ? [] : [button('OK', '', done)],
       });
       if (auto) void sleep(1_400).then(done);
+      else this.dismiss = done;
     });
   }
 

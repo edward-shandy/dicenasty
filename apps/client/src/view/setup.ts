@@ -1,9 +1,9 @@
 import { BOT_LEVELS, type BotLevel, type GameConfig } from '@dicenasty/engine';
-import type { Theme } from '../three/theme';
+import type { Mood, Theme } from '../three/theme';
 import { crewCard, crewPage, portrait } from './crew';
 import { el } from './dom';
 import type { Seat } from './hud';
-import { WORLD_NAME } from './voyage';
+import { MOOD_NAME, WORLD_NAME } from './voyage';
 
 const DEFAULT_SEATS: (Seat & { on: boolean })[] = [
   { id: 'p1', name: 'Corgi', token: 'corgi', bot: false, on: true },
@@ -61,6 +61,7 @@ export function renderSetup(
   host: HTMLElement,
   previous: Seat[] | null,
   theme: Theme | null,
+  mood: Mood,
   onStart: (seats: Seat[]) => void,
   online: OnlineSetup,
   onBack: () => void,
@@ -199,7 +200,7 @@ export function renderSetup(
   );
 
   const panes = [local, remote];
-  const world = el('p', { class: 'play__world' }, 'Next stop: ', el('b', {}, theme ? WORLD_NAME[theme] : ''));
+  const world = el('p', { class: 'play__world' }, 'Next stop: ', el('b', {}, theme ? WORLD_NAME[theme] + MOOD_NAME[mood] : ''));
   const show = (i: number) => {
     panes.forEach((p, j) => (p.hidden = i !== j));
     tabs.forEach((t, j) => t.setAttribute('aria-selected', String(i === j)));
@@ -214,7 +215,7 @@ export function renderSetup(
   });
 
   host.replaceChildren(
-    crewPage(theme ?? 'nusantara', backButton(onBack), el('div', { class: 'play__mode', role: 'tablist', 'aria-label': 'Where to play' }, ...tabs), world, ...panes),
+    crewPage(theme ?? 'nusantara', theme ? mood : 'day', backButton(onBack), el('div', { class: 'play__mode', role: 'tablist', 'aria-label': 'Where to play' }, ...tabs), world, ...panes),
   );
   show(online.focus ? 1 : 0);
 }
