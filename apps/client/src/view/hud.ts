@@ -31,7 +31,8 @@ export class PlayersView {
   readonly el: HTMLElement;
   private readonly round: HTMLElement;
   private readonly cards = new Map<PlayerId, Card>();
-  private readonly world: HTMLElement;
+  /** The active world event; hidden while there is none. */
+  readonly world: HTMLElement;
   /** 2v2 only: what each team is worth, in place of the plain round number. */
   private readonly score: TeamScore | null;
 

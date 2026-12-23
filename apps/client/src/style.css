@@ -48,6 +48,18 @@ body {
   height: 100%;
 }
 
+/*
+ * Opened from an iPhone's Home Screen the game lies under the status bar, but iOS still takes the bar's height off the
+ * page and leaves a white strip at the bottom. A page that is taller by just that much gets the whole screen.
+ */
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: standalone), (display-mode: fullscreen) {
+    html {
+      height: calc(100% + env(safe-area-inset-top));
+    }
+  }
+}
+
 body {
   font-family: var(--font-body);
   font-weight: 700;
@@ -1404,9 +1416,6 @@ body.is-offline::after {
   .hud .round {
     top: -20px;
   }
-  .hud__top {
-    top: 150px;
-  }
 }
 
 /* ------------------------------------------------------------------ small boards */
@@ -1850,14 +1859,8 @@ body.has-board .rail {
   translate: 0 -50%;
   flex-direction: column;
 }
-.rail__zoom {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 8px;
-}
-.rail__zoom[hidden] {
-  display: none;
+.rail__btn[hidden] {
+  display: none !important;
 }
 .rail__btn {
   display: grid;
@@ -3957,22 +3960,22 @@ label.play__rule {
 @media (max-height: 460px) {
   .menu__card {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: 22px;
     width: min(500px, calc(100vw - 96px));
     max-height: calc(100dvh - 16px);
     overflow-y: auto;
   }
   .menu__title,
-  .menu__card > .menu__row:nth-of-type(n + 5),
   .menu__actions {
     grid-column: 1 / -1;
   }
   .menu__actions {
-    flex-direction: row;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 22px;
   }
   .menu__actions .menu__item {
-    flex: 1;
     white-space: nowrap;
   }
 }
@@ -4070,10 +4073,6 @@ label.play__rule {
   .home__foot { display: none; }
   .home-card { width: 150px; }
 }
-/* Two fingers zoom the board on a touch screen (and the menu has a slider), so the edge keeps only what matters. */
-@media (max-height: 500px) and (pointer: coarse) {
-  .rail__zoom { display: none; }
-}
 .fs-tip__steps small { color: var(--ink-soft); font-size: 12px; font-weight: 700; }
 .fs-tip__icon { justify-self: center; }
 @media (max-height: 500px) {
@@ -4087,7 +4086,7 @@ label.play__rule {
   .home__dice { display: none; }
 }
 /* Safari on its side, with its own bars: barely 260 pixels are left, so the setup keeps only faces, names and choices. */
-@media (max-height: 340px) and (min-width: 641px) {
+@media (max-height: 365px) and (min-width: 641px) {
   .play__page { --gap: 6px; padding-top: 6px; padding-bottom: 6px; justify-content: flex-start; }
   .play__top { height: 38px; }
   .play__mode { top: 6px; }
@@ -4273,6 +4272,8 @@ label.play__rule {
 /* ------------------------------------------------------------------ auto play */
 /* Stands where the roll button was: the hidden control keeps its room, the card lies over it. */
 .hud__bottom .auto { position: absolute; top: 50%; left: 50%; translate: -50% -50%; }
+/* Only the flat board keeps room for buttons that are not there yet. */
+.hud__bottom .center__actions:empty { display: none; }
 .auto {
   z-index: 3;
   display: grid;
@@ -4620,7 +4621,8 @@ label.play__rule {
   margin-top: 14px;
 }
 
-@media (max-width: 760px) {
+/* One team above the other, except on a small phone held sideways, which has the width but not the height. */
+@media (max-width: 640px), (max-width: 760px) and (min-height: 461px) {
   .crew.crew--teams {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -4682,9 +4684,6 @@ label.play__rule {
   }
   .hud .team-score__side {
     font-size: 14px;
-  }
-  .hud:has(.team-score) .hud__top {
-    top: 162px;
   }
 }
 @media (max-height: 500px) {
@@ -6031,21 +6030,139 @@ body:has(.results:not([hidden]), .knockout) .rail {
   }
 }
 
-/* Sideways phones have little height for the mode and its line below, so the pictures give up some. */
+/*
+ * The setup page on a phone held sideways. Everything fits between the tabs and the bottom edge at any height:
+ * the explorers' pictures give up what the rest needs, so nothing is ever pushed up behind the tabs.
+ */
 @media (max-height: 460px) and (min-width: 641px) {
+  .play__page:has(> .play__pane) {
+    height: 100dvh;
+    min-height: 0;
+    justify-content: flex-start;
+  }
+  .play__top { flex: none; }
+  /* At the left of the mode buttons, on the same line, where nothing else reaches. */
+  .play__page:has(> .play__pane) > .play__world {
+    position: absolute;
+    top: calc(max(8px, env(safe-area-inset-top)) + 50px);
+    left: max(20px, env(safe-area-inset-left));
+    line-height: 29px;
+    white-space: nowrap;
+  }
+  .play__page:not(:has(> .play__pane)):has(.crew--teams) .play__world { display: none; }
+  #pane-local:not([hidden]) {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: var(--gap);
+  }
+  .play__format, #pane-local .play__dock { flex: none; }
   .play__format { gap: 5px; }
   .play__formats button { min-width: 104px; padding: 4px 16px 5px; font-size: 15px; }
   .play__format small { font-size: 12.5px; line-height: 1.2; }
+  #pane-local .crew { flex: 0 1 auto; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+  #pane-local .crew-card { display: flex; flex-direction: column; min-height: 0; }
+  #pane-local .crew-card__art { flex: 0 1 100px; height: auto; min-height: 0; }
+  #pane-local .crew-card__body { flex: none; }
+  .play .team-side { display: flex; flex-direction: column; min-height: 0; padding-top: 4px; }
+  .play .team-side__name { flex: none; margin-bottom: 4px; font-size: 16px; line-height: 1.2; }
+  .play .team-side__cards { flex: 0 1 auto; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+  .play__start { white-space: nowrap; }
+  /* The lobby keeps fixed heights; two teams leave it less. */
   .crew-card__art { height: 66px; }
   .crew--teams .crew-card__art { height: 56px; }
-  .play__page:has(.crew--teams) .play__world { display: none; }
-  .play .team-side { padding-top: 4px; }
-  .play .team-side__name { margin-bottom: 4px; font-size: 16px; line-height: 1.2; }
 }
-@media (max-height: 340px) and (min-width: 641px) {
+/* With the notch on one side and its margin on the other, the options move closer together. */
+@media (max-height: 460px) and (min-width: 641px) and (max-width: 900px) {
+  #pane-local .play__dock { grid-template-columns: auto auto auto 1fr; }
+  #pane-local .play__dock :is(.play__rule, .play__go) { padding-inline: 8px; }
+  .play__rule { column-gap: 8px; }
+  .play__rule--level .segmented button { padding-inline: 9px; }
+  .play__start { padding-inline: 12px; font-size: 17px; }
+}
+@media (max-height: 460px) and (min-width: 641px) and (max-width: 780px) {
+  .play__page { padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right)); }
+  .play__page:has(> .play__pane) > .play__world { left: max(14px, env(safe-area-inset-left)); font-size: 11.5px; }
+  .play__page:has(> .play__pane) > .play__world b { font-size: 13px; }
+  #pane-local .play__dock :is(.play__rule, .play__go) { padding-inline: 6px; }
+  .play__rule { column-gap: 5px; }
+  .play__rule b { font-size: 12px; }
+  .play__rule--level .segmented button { padding-inline: 6px; font-size: 12.5px; }
+  .play__start { padding-inline: 10px; font-size: 15px; }
+  .play .team-side { padding-inline: 8px; }
+  .play .team-side__cards { gap: 10px; }
+  #pane-local .crew--teams { gap: 8px; }
+  #pane-local .crew--teams .crew-card__skill { font-size: 12px; }
+  #pane-local .crew-card .segmented button { font-size: 12.5px; padding-inline: 2px; }
+  .versus { width: 62px; }
+  .versus__vs { width: 52px; height: 52px; font-size: 22px; }
+  .versus__swap { width: 62px; font-size: 10.5px; padding-inline: 3px; }
+}
+@media (max-height: 365px) and (min-width: 641px) {
   .play__format small { display: none; }
-  .crew-card__art { height: 58px; }
+  .play__page:has(> .play__pane) .play__mode button { padding-block: 5px; }
+  .play__page:has(> .play__pane) > .play__world { display: block; top: calc(max(6px, env(safe-area-inset-top)) + 44px); }
 }
 /* The shade behind the setup page takes the colour of the hour, so it never greys a sunset. */
 .play__bg[data-mood='sunset']::after { background: linear-gradient(rgb(94 40 72 / 0.4), rgb(94 40 72 / 0.04) 40%, rgb(40 24 66 / 0.6)); }
 .play__bg[data-mood='night']::after { background: linear-gradient(rgb(8 18 52 / 0.35), rgb(8 18 52 / 0.04) 40%, rgb(6 14 42 / 0.5)); }
+/*
+ * An upright phone stacks everything at the top. The prompt and the news follow below the cards, however many rows
+ * the team score and the world event add; the script measures where the cards end.
+ */
+@media (max-width: 900px) and (orientation: portrait) {
+  .hud .hud__top,
+  .hud:has(.team-score) .hud__top { top: calc(var(--cards-end, 142px) + 10px); }
+  .hud .players { top: calc(max(6px, env(safe-area-inset-top)) + 20px); }
+  .hud .players--teams { top: calc(max(6px, env(safe-area-inset-top)) + 34px); margin-top: 0; }
+}
+/* On a phone the news is one compact line at a time, so it leaves the board in view. */
+@media (max-width: 900px) and (orientation: portrait), (max-height: 500px) {
+  body:has(.hud) .toasts { gap: 5px; }
+  body:has(.hud) .toast { width: max-content; max-width: calc(100vw - 32px); padding: 6px 14px; font-size: 13.5px; }
+}
+/* The lobby on a phone held sideways: the invite button reaches the round buttons, so the ping goes below them. */
+@media (max-height: 460px) and (min-width: 641px) {
+  body:not(.has-board) .pulse { top: calc(100% + 5px); right: 0; translate: none; }
+}
+/* On a phone the roll control is a button of about 65 px under its dial: easy to thumb, and the board stays the main thing. */
+@media (max-width: 640px), (max-height: 500px) {
+  .hud .roll { --u: 0.6px; }
+  .hud__bottom .auto { padding: 8px 16px 11px; gap: 1px; scale: 0.9; }
+  .hud__bottom .auto__icon { width: 26px; height: 26px; }
+  .hud__bottom .auto__title { font-size: 18px; }
+}
+/* Upright it stands on the bottom edge the roll control keeps, and grows upward. */
+@media (max-width: 640px) and (orientation: portrait) {
+  .hud__bottom .auto { top: auto; bottom: 0; translate: -50% 0; transform-origin: bottom; }
+}
+/* Above the iPhone's home bar, so holding ROLL never starts the swipe that leaves the game. */
+@media (max-width: 640px) and (orientation: portrait) {
+  .hud__bottom { margin-top: calc(-1 * max(0px, env(safe-area-inset-bottom) - 6px)); }
+}
+/* The script centres the roll control between an iPhone's camera and the board; the auto card has to fit there too. */
+.hud__bottom { --safe-left: env(safe-area-inset-left, 0px); }
+@media (max-height: 500px) and (orientation: landscape) {
+  .hud__bottom .auto { width: 150px; padding-inline: 12px; }
+  .hud__bottom .auto__text { font-size: 12.5px; line-height: 1.2; }
+}
+.menu__row.is-idle { opacity: 0.45; }
+/* The two round buttons in the corner stay above the home bar as well, and the menu card with them. */
+@media (max-width: 900px) and (orientation: portrait) {
+  body.has-board .rail,
+  body.has-board .menu { bottom: max(14px, env(safe-area-inset-bottom)); }
+}
+/* The sideways menu: long labels stay on one line, and Safari's lowest screen drops the title so Leave is in view. */
+@media (max-height: 460px) {
+  .menu__zoom input { width: 60px; }
+  .menu__label { white-space: nowrap; }
+}
+@media (max-height: 330px) {
+  .menu__title { display: none; }
+}
+/* Beside the round buttons, wherever an iPhone's camera side puts them. */
+@media (orientation: landscape) {
+  body.has-board .menu { right: calc(max(12px, env(safe-area-inset-right)) + 58px); }
+}
