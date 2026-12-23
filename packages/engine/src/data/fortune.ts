@@ -53,7 +53,7 @@ export const FORTUNE_TEXT: Readonly<Record<FortuneCardId, { title: string; text:
   DONATION: { title: 'Donation', text: `Donate $${FORTUNE_AMOUNTS.DONATION.toLocaleString('en-US')} to charity.` },
   TRADE_DEAL: { title: 'Trade Deal', text: "Buy a rival's country in a colour group you already own, for what they invested (no markup)." },
   TYPHOON: { title: 'Typhoon', text: "Knock one building level off a rival's country (not a Landmark)." },
-  BIRTHDAY: { title: 'Birthday Party', text: `Every other player gives you $${FORTUNE_AMOUNTS.BIRTHDAY.toLocaleString('en-US')}.` },
+  BIRTHDAY: { title: 'Birthday Party', text: `Every rival gives you $${FORTUNE_AMOUNTS.BIRTHDAY.toLocaleString('en-US')}.` },
   TAILWIND: { title: 'Tailwind', text: `Sail ${FORTUNE_AMOUNTS.TAILWIND} tiles ahead.` },
   HOMEWARD: { title: 'Homeward Bound', text: 'Sail straight to START and collect your salary.' },
   INSURANCE: { title: 'Travel Insurance', text: 'The next rent you owe is free.' },

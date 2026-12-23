@@ -43,6 +43,9 @@ export interface Property {
   festival: number;
 }
 
+/** 2v2: team 0 plays seats 1 and 3, team 1 seats 2 and 4, so the teams take turns. */
+export type TeamId = 0 | 1;
+
 export interface Player {
   id: PlayerId;
   name: string;
@@ -57,6 +60,10 @@ export interface Player {
   /** Times this player has passed START; unlocks higher building levels. */
   laps: number;
   bankrupt: boolean;
+  /** 2v2 only: the team this player belongs to. */
+  team?: TeamId;
+  /** 2v2 only: the partner has already bailed this player out. */
+  lifelineUsed?: boolean;
 }
 
 export interface Roll {
@@ -123,6 +130,10 @@ export type GameEvent =
   | { type: 'TAX_PAID'; playerId: PlayerId; amount: number }
   | { type: 'STRANDED'; playerId: PlayerId; turns: number }
   | { type: 'STILL_STRANDED'; playerId: PlayerId; turnsLeft: number }
+  /** 2v2: a stop at the partner's place costs nothing. */
+  | { type: 'FREE_STAY'; playerId: PlayerId; ownerId: PlayerId; tile: number }
+  /** 2v2: the partner paid what this player was short, once a match. */
+  | { type: 'LIFELINE'; playerId: PlayerId; partnerId: PlayerId; amount: number }
   | { type: 'ESCAPED'; playerId: PlayerId; how: 'doubles' | 'bail' }
   | { type: 'JET_READY'; playerId: PlayerId }
   | { type: 'SOLD'; playerId: PlayerId; tile: number; amount: number }
@@ -136,6 +147,8 @@ export interface GameConfig {
   skills: boolean;
   /** World events drawn every few rounds. */
   events: boolean;
+  /** 2v2: partners share sets, Wonders and the win. Needs four players. */
+  teams: boolean;
 }
 
 export interface GameState {
@@ -154,7 +167,7 @@ export interface GameState {
   turn: { doubles: number; extraRoll: boolean };
   /** What the current player must decide next; null only when the game is over. */
   pending: PendingDecision | null;
-  winner: { playerId: PlayerId; reason: WinReason } | null;
+  winner: { playerId: PlayerId; reason: WinReason; team?: TeamId } | null;
   /** Events produced by the last action, for animations and logs. */
   events: GameEvent[];
 }

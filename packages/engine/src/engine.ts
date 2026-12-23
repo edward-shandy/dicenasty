@@ -4,18 +4,21 @@ import { FORTUNE_AMOUNTS, FORTUNE_DECK, type FortuneCardId } from './data/fortun
 import { SKILLS, WORLD, WORLD_DECK, type WorldEventId } from './data/world.js';
 import { nextRandom } from './rng.js';
 import {
+  allied,
   buildRate,
   buyOptions,
   hasSkill,
   investedValue,
   levelCost,
   netWorth,
-  ownedCountries,
   ownedTiles,
   ownershipWin,
+  partnerOf,
   propertyValue,
   rentFor,
   round10,
+  sideCountries,
+  sideWorth,
   takeoverCost,
   upgradeCost,
   upgradeOptions,
@@ -33,6 +36,7 @@ import type {
   PlayerId,
   PropertyTile,
   Roll,
+  TeamId,
   TokenId,
   WinReason,
 } from './types.js';
@@ -59,14 +63,15 @@ export function createGame({ seed, players, config }: NewGameOptions): GameState
   if (new Set(players.map((p) => p.id)).size !== players.length) throw new RuleError('Player ids must be unique');
   if (new Set(players.map((p) => p.token)).size !== players.length) throw new RuleError('Tokens must be unique');
 
-  const fullConfig: GameConfig = { maxRounds: ECONOMY.maxRounds, startingCash: ECONOMY.startingCash, skills: true, events: true, ...config };
+  const fullConfig: GameConfig = { maxRounds: ECONOMY.maxRounds, startingCash: ECONOMY.startingCash, skills: true, events: true, teams: false, ...config };
+  if (fullConfig.teams && players.length !== 4) throw new RuleError('2v2 needs four players');
   const s: GameState = {
     seed: seed >>> 0,
     rng: seed >>> 0,
     config: fullConfig,
     players: players.map((p, seat) => ({
       ...p,
-      cash: fullConfig.startingCash + seat * ECONOMY.seatCashBonus,
+      cash: fullConfig.startingCash + (fullConfig.teams ? ECONOMY.teamSeatCash[seat] : seat * ECONOMY.seatCashBonus),
       position: CORNER.START,
       strandedTurns: 0,
       jetPending: false,
@@ -74,6 +79,7 @@ export function createGame({ seed, players, config }: NewGameOptions): GameState
       insurance: 0,
       laps: 0,
       bankrupt: false,
+      ...(fullConfig.teams ? { team: (seat % 2) as TeamId, lifelineUsed: false } : {}),
     })),
     current: 0,
     round: 1,
@@ -345,7 +351,7 @@ function resolveLanding(s: GameState): void {
       emit(s, { type: 'JET_READY', playerId: player.id });
       return finishLanding(s);
     case 'festival': {
-      const tiles = ownedCountries(s, player.id).filter((i) => s.properties[i].festival < ECONOMY.festivalMaxStacks);
+      const tiles = sideCountries(s, player.id).filter((i) => s.properties[i].festival < ECONOMY.festivalMaxStacks);
       if (tiles.length === 0) return finishLanding(s);
       s.pending = { type: 'FESTIVAL', playerId: player.id, tiles };
       return;
@@ -376,6 +382,10 @@ function landOnProperty(s: GameState, player: Player, tile: PropertyTile): void 
     return;
   }
   if (prop.owner === player.id) return offerUpgrade(s, player, tile.index);
+  if (allied(s, prop.owner, player.id)) {
+    emit(s, { type: 'FREE_STAY', playerId: player.id, ownerId: prop.owner, tile: tile.index });
+    return offerUpgrade(s, player, tile.index);
+  }
 
   const owner = playerById(s, prop.owner);
   let rent = rentFor(s, tile.index);
@@ -436,7 +446,7 @@ function drawFortune(s: GameState, player: Player): void {
       moveTo(s, player, CORNER.ISLAND, 'card', false);
       return resolveLanding(s);
     case 'FREE_UPGRADE': {
-      const tiles = ownedCountries(s, player.id).filter((i) => s.properties[i].level < ECONOMY.maxBuyLevel);
+      const tiles = sideCountries(s, player.id).filter((i) => s.properties[i].level < ECONOMY.maxBuyLevel);
       if (tiles.length === 0) return finishLanding(s);
       s.pending = { type: 'FREE_UPGRADE', playerId: player.id, tiles };
       return;
@@ -458,7 +468,7 @@ function drawFortune(s: GameState, player: Player): void {
     }
     case 'BIRTHDAY':
       for (const other of s.players) {
-        if (other === player || other.bankrupt) continue;
+        if (other.bankrupt || allied(s, other.id, player.id)) continue;
         const paid = charge(s, other, FORTUNE_AMOUNTS.BIRTHDAY, player);
         emit(s, { type: 'GIFT', playerId: player.id, fromId: other.id, amount: paid });
         if (s.winner) return;
@@ -475,7 +485,7 @@ function drawFortune(s: GameState, player: Player): void {
       emit(s, { type: 'INSURANCE_GAINED', playerId: player.id, insurance: player.insurance });
       return finishLanding(s);
     case 'STREET_FESTIVAL': {
-      const tiles = ownedCountries(s, player.id).filter((i) => s.properties[i].festival < ECONOMY.festivalMaxStacks);
+      const tiles = sideCountries(s, player.id).filter((i) => s.properties[i].festival < ECONOMY.festivalMaxStacks);
       if (tiles.length === 0) return finishLanding(s);
       s.pending = { type: 'FESTIVAL', playerId: player.id, tiles };
       return;
@@ -486,12 +496,12 @@ function drawFortune(s: GameState, player: Player): void {
 const ownedTilesOfRivals = (s: GameState, player: Player): number[] =>
   Object.keys(s.properties)
     .map(Number)
-    .filter((i) => s.properties[i].owner !== player.id)
+    .filter((i) => !allied(s, s.properties[i].owner, player.id))
     .sort((a, b) => a - b);
 
-/** Rival countries (below Landmark) in a colour group the player already has a foot in, that they can afford. */
+/** Rival countries (below Landmark) in a colour group the player's side already has a foot in, that they can afford. */
 function dealTiles(s: GameState, player: Player): number[] {
-  const myGroups = new Set(ownedCountries(s, player.id).map((i) => (propertyTile(i) as CountryTile).group));
+  const myGroups = new Set(sideCountries(s, player.id).map((i) => (propertyTile(i) as CountryTile).group));
   return ownedTilesOfRivals(s, player).filter((i) => {
     const tile = propertyTile(i);
     return isCountry(tile) && myGroups.has(tile.group) && s.properties[i].level < ECONOMY.landmarkLevel && investedValue(s, i) <= player.cash;
@@ -552,8 +562,9 @@ function strand(s: GameState, player: Player): void {
   emit(s, { type: 'STRANDED', playerId: player.id, turns: player.strandedTurns });
 }
 
-/** Takes money from a player, auto-selling property if short; returns what was actually paid. */
+/** Takes money from a player: their partner may help once, then property is sold; returns what was actually paid. */
 function charge(s: GameState, payer: Player, amount: number, creditor: Player | null): number {
+  if (payer.cash < amount) throwLifeline(s, payer, amount);
   if (payer.cash < amount) liquidate(s, payer, amount);
   if (payer.cash >= amount) {
     payer.cash -= amount;
@@ -565,6 +576,17 @@ function charge(s: GameState, payer: Player, amount: number, creditor: Player | 
   if (creditor) creditor.cash += paid;
   declareBankrupt(s, payer, creditor);
   return paid;
+}
+
+/** 2v2: once a match, a partner who can afford it pays what this player is short. */
+function throwLifeline(s: GameState, player: Player, amount: number): void {
+  const partner = partnerOf(s, player.id);
+  const short = amount - player.cash;
+  if (!partner || partner.bankrupt || player.lifelineUsed || partner.cash < short) return;
+  player.lifelineUsed = true;
+  partner.cash -= short;
+  player.cash += short;
+  emit(s, { type: 'LIFELINE', playerId: player.id, partnerId: partner.id, amount: short });
 }
 
 /** Sells the cheapest properties first until the player can cover the amount. */
@@ -586,7 +608,7 @@ function declareBankrupt(s: GameState, player: Player, creditor: Player | null):
   for (const index of ownedTiles(s, player.id)) delete s.properties[index];
   emit(s, { type: 'BANKRUPT', playerId: player.id, creditorId: creditor?.id ?? null });
   const alive = s.players.filter((p) => !p.bankrupt);
-  if (alive.length === 1) setWinner(s, alive[0].id, 'LAST_STANDING');
+  if (alive.every((p) => allied(s, p.id, alive[0].id))) setWinner(s, alive[0].id, 'LAST_STANDING');
 }
 
 // ---------------------------------------------------------------- winning
@@ -601,13 +623,14 @@ function finishByNetWorth(s: GameState): void {
   s.round = s.config.maxRounds;
   const ranked = s.players
     .filter((p) => !p.bankrupt)
-    .map((p, seat) => ({ p, seat, worth: netWorth(s, p) }))
-    .sort((a, b) => b.worth - a.worth || b.p.cash - a.p.cash || a.seat - b.seat);
+    .map((p, seat) => ({ p, seat, side: sideWorth(s, p.id), worth: netWorth(s, p) }))
+    .sort((a, b) => b.side - a.side || b.worth - a.worth || b.p.cash - a.p.cash || a.seat - b.seat);
   setWinner(s, ranked[0].p.id, 'RICHEST');
 }
 
 function setWinner(s: GameState, playerId: PlayerId, reason: WinReason): void {
-  s.winner = { playerId, reason };
+  const { team } = playerById(s, playerId);
+  s.winner = team === undefined ? { playerId, reason } : { playerId, reason, team };
   s.pending = null;
   emit(s, { type: 'GAME_OVER', winnerId: playerId, reason });
 }

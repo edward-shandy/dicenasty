@@ -1,0 +1,215 @@
+import { BOARD, ECONOMY, GROUPS, SKILLS, allied, hasSkill, heldBySide, isCountry, isProperty, playerById, rentFor, sideCountries, tileAt, upgradeOptions, wondersOwned } from '@dicenasty/engine';
+import type { GameState, Player, PlayerId } from '@dicenasty/engine';
+import { LEVEL_NAME, TOKEN_COLOR, WONDER_ICON, money, tileColor, tileName } from '../format';
+import { posed } from './crew';
+import { el } from './dom';
+import { FLAG_URL } from './flags';
+
+export type Corner = 'start' | 'island' | 'festival' | 'jet';
+
+const files = import.meta.glob<string>(['../assets/corners/*.webp', '../assets/corners/small/*.webp'], { eager: true, query: '?url', import: 'default' });
+export const cornerUrl = (corner: Corner, small = false): string => files[`../assets/corners/${small ? 'small/' : ''}${corner}.webp`];
+
+export const isCorner = (kind: string): kind is Corner => kind === 'start' || kind === 'island' || kind === 'festival' || kind === 'jet';
+
+export const CORNER_COLOR: Record<Corner, string> = { start: '#d61c34', island: '#0f7f94', festival: '#8d2f9f', jet: '#1f59b8' };
+
+/** Fetches a corner's picture before its popup needs it. */
+export function preloadCorner(corner: Corner): void {
+  new Image().src = cornerUrl(corner);
+}
+
+/** The picture at the top of a corner's card, our own render of what stands on the tile (tools/blender/landmarks/corners.py). */
+export const cornerArt = (corner: Corner, caption?: [string, string]): HTMLElement =>
+  el(
+    'div',
+    { class: 'scene-art', style: `background-image:url("${cornerUrl(corner, true)}")` },
+    el('img', { class: 'scene-art__img', src: cornerUrl(corner), alt: '' }),
+    caption ? el('span', { class: 'scene-art__caption' }, el('b', {}, caption[0]), el('span', {}, caption[1])) : null,
+  );
+
+/** Three facts side by side: the number big, what it means under it. */
+const perks = (...items: [icon: string, value: string, label: string][]): HTMLElement =>
+  el('ul', { class: 'perks' }, ...items.map(([icon, value, label]) => el('li', {}, el('i', { 'aria-hidden': 'true' }, icon), el('b', { class: 'num' }, value), el('span', {}, label))));
+
+/** Players the tile matters to right now, with their faces. */
+const guests = (label: string, people: { player: Player; note: string }[]): HTMLElement | null =>
+  people.length
+    ? el(
+        'div',
+        { class: 'guests' },
+        el('span', { class: 'guests__label' }, label),
+        ...people.map(({ player, note }) => el('span', { class: 'guest', style: `--pc:${TOKEN_COLOR[player.token]}` }, el('i', { 'aria-hidden': 'true' }, posed(player.token)), el('b', {}, player.name), el('small', {}, note))),
+      )
+    : null;
+
+/** What a corner does and who it touches now, for the tile's details. */
+export function cornerFacts(state: GameState, corner: Corner): { title: string; sub: string; body: (HTMLElement | null)[] } {
+  const playing = state.players.filter((p) => !p.bankrupt);
+  switch (corner) {
+    case 'start':
+      return {
+        title: `Payday: ${money(ECONOMY.salary)}`,
+        sub: 'Collect your salary every time you pass or land here. Each lap also unlocks a bigger building.',
+        body: [
+          perks(['🏠', LEVEL_NAME[1], 'From the start'], ['🏡', LEVEL_NAME[2], 'After 1 lap'], ['🏨', LEVEL_NAME[3], 'After 2 laps']),
+          guests('Laps', playing.map((player) => ({ player, note: String(player.laps) }))),
+        ],
+      };
+    case 'island':
+      return {
+        title: 'Washed ashore',
+        sub: 'Land here and you are stuck until you roll doubles, pay bail, or wait it out.',
+        body: [
+          perks(['🎲', '1 in 6', 'Doubles, each try'], ['⛵', money(ECONOMY.bail), 'Bail to leave now'], ['⏳', '3 turns', 'At the most']),
+          guests('On the island', playing.filter((p) => p.strandedTurns > 0).map((player) => ({ player, note: `${player.strandedTurns} left` }))),
+        ],
+      };
+    case 'festival': {
+      const on = Object.entries(state.properties).filter(([, p]) => p.festival > 0);
+      return {
+        title: 'Throw a party',
+        sub: 'Host the festival in one of your countries and its rent doubles, up to three times over.',
+        body: [
+          perks(['🎈', '×2', 'First festival'], ['🎆', '×4', 'Second'], ['👑', '×8', 'Third']),
+          on.length
+            ? el('div', { class: 'guests' }, el('span', { class: 'guests__label' }, 'Now on'), ...on.map(([i, p]) => el('span', { class: 'guest', style: `--pc:${tileColor(Number(i))}` }, face(Number(i)), el('b', {}, tileName(Number(i))), el('small', { class: 'num' }, `×${2 ** p.festival}`))))
+            : null,
+        ],
+      };
+    }
+    case 'jet':
+      return {
+        title: 'Fly anywhere',
+        sub: 'Land here and your next turn starts at the gate: fly to any tile you like instead of rolling.',
+        body: [
+          perks(['🗺️', '31', 'Destinations'], ['🎟️', 'Free', 'No ticket to pay'], ['💵', money(ECONOMY.salary), 'If you pass START']),
+          guests('Ready to board', playing.filter((p) => p.jetPending).map((player) => ({ player, note: 'next turn' }))),
+        ],
+      };
+  }
+}
+
+/** A tile's flag, or the emblem of a tile without one. */
+function face(tile: number): HTMLElement {
+  const t = tileAt(tile);
+  if (isCountry(t)) return el('img', { class: 'pin__flag', src: FLAG_URL[t.flag], alt: '' });
+  return el('i', { class: 'pin__icon', 'aria-hidden': 'true' }, t.kind === 'wonder' ? WONDER_ICON[t.id] : t.kind === 'start' ? '🏁' : t.kind === 'festival' ? '🎉' : '📍');
+}
+
+/** One of a card's big choices: a picture, what it does, and what it costs or gives. */
+export function choice(kind: string, icon: string, title: string, sub: string, onClick: () => void, disabled = false): HTMLButtonElement {
+  const b = el('button', { class: ['choice', `choice--${kind}`], type: 'button' }, el('i', { 'aria-hidden': 'true' }, icon), el('b', {}, title), el('span', { class: 'num' }, sub));
+  b.disabled = disabled;
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+/** How far along a castaway is: one flag in the sand per turn. */
+export function castawayDays(state: GameState, playerId: PlayerId, turnsLeft: number): HTMLElement {
+  const total = Math.max(turnsLeft, hasSkill(state, playerById(state, playerId), 'ICEBREAKER') ? SKILLS.icebreakerTurns : 3);
+  const day = total - turnsLeft + 1;
+  return el(
+    'ol',
+    { class: 'days', 'aria-label': `Turn ${day} of ${total} on the island` },
+    ...Array.from({ length: total }, (_, i) => el('li', { class: [i + 1 < day && 'is-past', i + 1 === day && 'is-now'] }, el('b', { class: 'num' }, i + 1 < day ? '✕' : String(i + 1)), el('span', {}, i + 1 === day ? 'Today' : i + 1 < day ? 'Missed' : 'Turn'))),
+    el('li', { class: 'days__home' }, el('b', { 'aria-hidden': 'true' }, '⛵'), el('span', {}, 'Free')),
+  );
+}
+
+export interface Destination {
+  tile: number;
+  why: string;
+}
+
+/** The most tempting places to fly to, best first. */
+export function destinations(state: GameState, playerId: PlayerId, tiles: readonly number[], count = 4): Destination[] {
+  const me = playerById(state, playerId);
+  const scored: (Destination & { score: number })[] = [];
+  const add = (tile: number, why: string, score: number) => scored.push({ tile, why, score });
+  for (const tile of tiles) {
+    const t = BOARD[tile];
+    if (t.kind === 'start') add(tile, `${money(ECONOMY.salary)} payday`, 12);
+    if (t.kind === 'festival' && sideCountries(state, playerId).length) add(tile, 'Host a festival', 22);
+    if (!isProperty(t)) continue;
+    const held = state.properties[tile];
+    if (!held) {
+      if (t.price > me.cash) continue;
+      const wonders = wondersOwned(state, playerId);
+      const completes = isCountry(t) && GROUPS[t.group].every((i) => i === tile || heldBySide(state, playerId, i));
+      if (completes) add(tile, 'Completes a set', 100 + t.price / 100);
+      else if (t.kind === 'wonder') add(tile, wonders === 3 ? 'Fourth Wonder wins!' : `Wonder, ${money(t.price)}`, wonders === 3 ? 500 : 60 + wonders * 15);
+      else add(tile, `For sale, ${money(t.price)}`, 20 + t.price / 200);
+    } else if (allied(state, held.owner, playerId)) {
+      const options = upgradeOptions(state, tile, me);
+      if (options.length) add(tile, `Build a ${LEVEL_NAME[options[options.length - 1].level]}`, 34 + Math.min(50, rentFor(state, tile) / 250));
+    }
+  }
+  return scored.sort((a, b) => b.score - a.score || a.tile - b.tile).slice(0, count);
+}
+
+/** The jet's boarding pass: who flies, and quick picks for where to. */
+export function boardingPass(state: GameState, playerId: PlayerId, tiles: readonly number[], onFly: (tile: number) => void): HTMLElement {
+  const me = playerById(state, playerId);
+  const picks = destinations(state, playerId, tiles);
+  return el(
+    'div',
+    { class: 'pass', style: `--pc:${TOKEN_COLOR[me.token]}` },
+    el(
+      'div',
+      { class: 'pass__head' },
+      el('span', { class: 'pass__face', 'aria-hidden': 'true' }, posed(me.token)),
+      el('span', { class: 'pass__field' }, el('small', {}, 'Passenger'), el('b', {}, me.name)),
+      el('span', { class: 'pass__field' }, el('small', {}, 'Class'), el('b', {}, 'First')),
+      el('span', { class: 'pass__field' }, el('small', {}, 'To'), el('b', {}, 'Anywhere')),
+      el('span', { class: 'pass__code', 'aria-hidden': 'true' }),
+    ),
+    picks.length
+      ? el(
+          'div',
+          { class: 'pass__picks' },
+          ...picks.map(({ tile, why }) => {
+            const b = el('button', { class: 'pick', type: 'button', style: `--tile:${isProperty(tileAt(tile)) ? tileColor(tile) : '#e0a93b'}`, 'aria-label': `Fly to ${tileName(tile)}: ${why}` }, face(tile), el('b', {}, tileName(tile)), el('span', { class: 'num' }, why));
+            b.addEventListener('click', () => onFly(tile));
+            return b;
+          }),
+        )
+      : null,
+  );
+}
+
+/** Where a festival can be held, with the rent before and after. The best one is chosen to begin with. */
+export function venues(state: GameState, playerId: PlayerId, tiles: readonly number[], onChange: (tile: number) => void): HTMLElement {
+  const gain = (t: number) => rentFor(state, t);
+  const order = [...tiles].sort((a, b) => gain(b) - gain(a) || a - b);
+  const buttons = order.map((tile) => {
+    const { owner, festival } = state.properties[tile];
+    const rent = rentFor(state, tile);
+    const b = el(
+      'button',
+      { class: 'venue', type: 'button', 'aria-pressed': String(tile === order[0]), style: `--tile:${tileColor(tile)}` },
+      face(tile),
+      el('b', {}, tileName(tile)),
+      el('span', { class: 'venue__stack', 'aria-label': `${festival} of 3 festivals` }, ...[0, 1, 2].map((i) => el('i', { class: i < festival && 'is-on', 'aria-hidden': 'true' }))),
+      el('span', { class: 'venue__rent num' }, `${money(rent)} → `, el('strong', {}, money(rent * 2))),
+      owner === playerId ? null : el('small', {}, `${playerById(state, owner).name}'s`),
+    );
+    b.addEventListener('click', () => {
+      buttons.forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      onChange(tile);
+    });
+    return b;
+  });
+  onChange(order[0]);
+  return el('div', { class: 'venues', role: 'group', 'aria-label': 'Host country' }, ...buttons);
+}
+
+/** A strip with the corner's picture that crosses the screen when someone lands there. */
+export function cornerBanner(corner: Corner, player: Player, title: string, sub: string): HTMLElement {
+  return el(
+    'div',
+    { class: 'corner-banner', role: 'status', style: `--plate:${CORNER_COLOR[corner]};--pc:${TOKEN_COLOR[player.token]};background-image:url("${cornerUrl(corner)}")` },
+    el('span', { class: 'corner-banner__face', 'aria-hidden': 'true' }, posed(player.token, corner === 'island' ? 'lose' : undefined)),
+    el('span', { class: 'corner-banner__text' }, el('b', {}, title), el('span', {}, sub)),
+  );
+}

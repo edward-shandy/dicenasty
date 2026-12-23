@@ -103,6 +103,10 @@ export function describe(event: GameEvent, state: GameState): string | null {
       return `${name(event.playerId)} built a ${LEVEL_NAME[event.to]} in ${tileName(event.tile)}${event.cost ? ` for ${money(event.cost)}` : ' for free'}`;
     case 'RENT_PAID':
       return `${name(event.playerId)} paid ${money(event.amount)} rent to ${name(event.ownerId)}`;
+    case 'FREE_STAY':
+      return `${name(event.playerId)} stayed at ${name(event.ownerId)}'s place in ${tileName(event.tile)} for free`;
+    case 'LIFELINE':
+      return `${name(event.partnerId)} covered ${money(event.amount)} for ${name(event.playerId)}`;
     case 'TAKEOVER':
       return `${name(event.playerId)} took over ${tileName(event.tile)} from ${name(event.fromId)} for ${money(event.cost)}`;
     case 'TAKEOVER_BLOCKED':

@@ -1,7 +1,7 @@
 import { GROUPS, SIDES, TILE_COUNT, WONDER_TILES, isCountry, isProperty, propertyTile, tileAt } from './data/board.js';
 import { ECONOMY } from './data/economy.js';
 import { currentPlayer } from './engine.js';
-import { hasSkill, investedValue, ownershipWin, rentFor, round10, upgradeOptions, wondersOwned } from './rules.js';
+import { allied, hasSkill, heldBySide, investedValue, ownershipWin, rentFor, round10, upgradeOptions, wondersOwned } from './rules.js';
 import type { Action, BuildOption, GameState, Level, Parity, Player, PlayerId } from './types.js';
 
 export type BotLevel = 'easy' | 'normal' | 'hard';
@@ -35,7 +35,7 @@ export function dangerAhead(state: GameState, me: PlayerId, from: number): numbe
   for (let t = 2; t <= 12; t++) {
     const index = (from + t) % TILE_COUNT;
     const prop = state.properties[index];
-    if (!prop || prop.owner === me) continue;
+    if (!prop || allied(state, prop.owner, me)) continue;
     const rent = rentFor(state, index);
     worst = Math.max(worst, rent);
     expected += rent * TOTAL_ODDS[t];
@@ -61,29 +61,31 @@ export function strategicValue(state: GameState, me: PlayerId, index: number): n
   const tile = propertyTile(index);
   if (ownershipWin(withOwner(state, index, me), me)) return 1_000_000;
   let value = 0;
+  // Partners collect together, so what either holds counts as ours.
   const owner = (i: number) => state.properties[i]?.owner;
+  const ours = (i: number) => heldBySide(state, me, i);
 
   if (isCountry(tile)) {
     const group = GROUPS[tile.group].filter((i) => i !== index);
-    const mine = group.filter((i) => owner(i) === me).length;
-    const rivals = new Set(group.map(owner).filter((o): o is PlayerId => !!o && o !== me));
+    const mine = group.filter(ours).length;
+    const rivals = new Set(group.filter((i) => owner(i) && !ours(i)).map((i) => state.players.findIndex((p) => allied(state, p.id, owner(i)!))));
     if (rivals.size === 0) value += mine === group.length ? tile.price * 3 : tile.price * 0.6 * (mine + 1);
     // Taking the last piece a single rival needs stops their double rent.
-    if (rivals.size === 1 && group.every((i) => owner(i) && owner(i) !== me)) value += tile.price * 1.6;
+    if (rivals.size === 1 && group.every((i) => owner(i) && !ours(i))) value += tile.price * 1.6;
   } else {
     const held = wondersOwned(state, me);
     value += tile.price * (0.5 + 0.7 * held);
-    const rivalWonders = Math.max(0, ...state.players.filter((p) => p.id !== me).map((p) => wondersOwned(state, p.id)));
+    const rivalWonders = Math.max(0, ...state.players.filter((p) => !allied(state, p.id, me)).map((p) => wondersOwned(state, p.id)));
     if (rivalWonders === WONDER_TILES.length - 1) value += 25_000;
   }
 
   // A side of the board almost all ours is close to a Side Sweep; almost all a rival's needs blocking.
   const side = SIDES.find((s) => s.includes(index))!;
   const rest = side.filter((i) => i !== index);
-  const mineOnSide = rest.filter((i) => owner(i) === me).length;
-  if (rest.every((i) => !owner(i) || owner(i) === me)) value += mineOnSide * tile.price * 0.25;
+  const mineOnSide = rest.filter(ours).length;
+  if (rest.every((i) => !owner(i) || ours(i))) value += mineOnSide * tile.price * 0.25;
   for (const p of state.players) {
-    if (p.id === me || p.bankrupt) continue;
+    if (p.bankrupt || allied(state, p.id, me)) continue;
     if (ownershipWin(withOwner(state, index, p.id), p.id)) value += 40_000;
   }
   return value;
@@ -93,7 +95,7 @@ export function strategicValue(state: GameState, me: PlayerId, index: number): n
 function rentAt(state: GameState, me: PlayerId, index: number, level: Level): number {
   const tile = propertyTile(index);
   if (!isCountry(tile)) return ECONOMY.wonderRent[Math.min(4, wondersOwned(state, me) + 1)];
-  const group = GROUPS[tile.group].every((i) => i === index || state.properties[i]?.owner === me) ? ECONOMY.groupRentMultiplier : 1;
+  const group = GROUPS[tile.group].every((i) => i === index || heldBySide(state, me, i)) ? ECONOMY.groupRentMultiplier : 1;
   return tile.price * ECONOMY.rentRate[level] * group;
 }
 
@@ -108,7 +110,7 @@ function landingScore(state: GameState, me: Player, index: number): number {
   }
   const prop = state.properties[index];
   if (!prop) return me.cash - tile.price > 1_500 ? 300 + strategicValue(state, me.id, index) * 0.4 : 0;
-  if (prop.owner === me.id) return upgradeOptions(state, index, me).length ? 400 : 100;
+  if (allied(state, prop.owner, me.id)) return upgradeOptions(state, index, me).length ? 400 : 100;
   return -rentFor(state, index);
 }
 
@@ -119,7 +121,7 @@ function pickBuild(state: GameState, me: Player, index: number, options: BuildOp
   const reserve = reserveFor(state, me);
   const strategic = strategicValue(state, me.id, index);
   const tile = propertyTile(index);
-  const ownsSet = isCountry(tile) && GROUPS[tile.group].every((i) => i === index || state.properties[i]?.owner === me.id);
+  const ownsSet = isCountry(tile) && GROUPS[tile.group].every((i) => i === index || heldBySide(state, me.id, i));
   // Spend more freely on a full set (double rent) and less on lone tiles early, when land is still for sale.
   const unsold = Object.keys(state.properties).length < 18;
   const keep = reserve * (ownsSet ? BOT_TUNING.setKeep : unsold && baseLevel === 0 ? BOT_TUNING.landKeep : BOT_TUNING.buildKeep);
@@ -232,7 +234,7 @@ export function botAction(state: GameState, level: BotLevel = 'normal'): Action 
         const prop = state.properties[i];
         let score = 0;
         if (!prop) score = me.cash - tile.price >= reserveFor(state, me, i) * 0.6 ? tile.price * 0.5 + strategicValue(state, me.id, i) : 0;
-        else if (prop.owner === me.id) score = upgradeOptions(state, i, me).length ? rentFor(state, i) * 0.8 : 0;
+        else if (allied(state, prop.owner, me.id)) score = upgradeOptions(state, i, me).length ? rentFor(state, i) * 0.8 : 0;
         // Passing START on the way pays a salary.
         if (score > 0 && i < me.position) score += ECONOMY.salary;
         if (!best || score > best.score) best = { tile: i, score };
@@ -257,14 +259,14 @@ export function botAction(state: GameState, level: BotLevel = 'normal'): Action 
       const prop = state.properties[p.tile];
       const gain = strategicValue(state, me.id, p.tile);
       // Breaking up the owner's full colour group also halves the rent they collect there.
-      const breaksSet = isCountry(tile) && GROUPS[tile.group].every((i) => state.properties[i]?.owner === prop.owner);
+      const breaksSet = isCountry(tile) && GROUPS[tile.group].every((i) => heldBySide(state, prop.owner, i));
       const value = rentAt(state, me.id, p.tile, prop.level) * Math.min(5, (state.config.maxRounds - state.round) * 0.4) + gain + (breaksSet ? tile.price * 2 : 0);
       const left = me.cash - p.cost;
       return value > p.cost * BOT_TUNING.takeoverValue && left >= reserveFor(state, me) * BOT_TUNING.takeoverKeep ? { type: 'TAKEOVER', playerId } : pass;
     }
     case 'FESTIVAL': {
       // The festival doubles rent; put it where rivals are most likely to land soon.
-      const rivals = state.players.filter((r) => r.id !== me.id && !r.bankrupt);
+      const rivals = state.players.filter((r) => !allied(state, r.id, me.id) && !r.bankrupt);
       const score = (i: number) =>
         rentFor(state, i) *
         (0.3 + rivals.reduce((sum, r) => sum + (TOTAL_ODDS[(i - r.position + TILE_COUNT) % TILE_COUNT] ?? 0), 0));

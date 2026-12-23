@@ -33,6 +33,8 @@ export interface RoomView {
   /** How many seats the next game uses; open ones become bots. */
   seatCount: number;
   host: PlayerId | null;
+  /** 2v2: seats 1 and 3 against 2 and 4. */
+  teams: boolean;
   seats: SeatView[];
 }
 
@@ -43,6 +45,10 @@ export const PONG = 'pong';
 export type ClientMessage =
   | { t: 'rename'; name: string }
   | { t: 'seats'; count: number }
+  /** Everyone for themselves, or 2v2. */
+  | { t: 'teams'; on: boolean }
+  /** Moves you to another seat: an open one, or, for the host, any seat, trading places with whoever sits there. */
+  | { t: 'sit'; seat: PlayerId }
   | { t: 'start' }
   | { t: 'action'; action: Action }
   /** Hands your turns to the server, or takes them back. */

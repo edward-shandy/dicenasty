@@ -2,10 +2,16 @@ import type { PlayerId } from '@dicenasty/engine';
 import type { RoomView } from '@dicenasty/room';
 import { crewCard, crewPage } from './crew';
 import { el } from './dom';
+import { teamRow } from './setup';
+import { TEAMS, teamOfSeat } from './teams';
 
 export interface LobbyActions {
   rename(name: string): void;
   setSeats(count: number): void;
+  /** Host only: 2v2, or everyone for themselves. */
+  setTeams(on: boolean): void;
+  /** Moves to another seat; the host can trade places with whoever sits there. */
+  sit(seat: PlayerId): void;
   start(): void;
   leave(): void;
 }
@@ -78,32 +84,39 @@ export class Lobby {
     const mine = room.seats.find((s) => s.id === you);
     if (mine && document.activeElement !== this.nameInput) this.nameInput.value = mine.name;
 
-    this.seatsEl.replaceChildren(
-      ...room.seats.map((seat, i) => {
-        const inGame = i < room.seatCount;
-        const isYou = seat.id === you;
-        const chips = [
-          seat.id === room.host ? el('span', { class: 'chip chip--host' }, 'HOST') : null,
-          isYou ? el('span', { class: 'chip chip--you' }, 'YOU') : null,
-          seat.kind === 'human' && !seat.connected ? el('span', { class: 'chip' }, 'offline') : null,
-        ];
-        const human = seat.kind === 'human';
-        const label = isYou ? this.nameInput : el('p', { class: ['crew-card__name', !human && 'crew-card__name--open'] }, human ? seat.name : inGame ? 'Open seat' : 'Not playing');
-        if (!human && inGame) chips.push(el('span', { class: 'chip' }, 'A bot fills in'));
-        const card = crewCard(seat.token, i + 1, label, el('div', { class: 'crew-card__chips' }, ...chips));
-        card.classList.toggle('is-off', !inGame);
-        card.classList.toggle('is-open', inGame && !human);
-        card.classList.toggle('is-you', isYou);
-        return card;
-      }),
-    );
-
     const isHost = !!you && room.host === you;
+    const cards = room.seats.map((seat, i) => {
+      const inGame = i < room.seatCount;
+      const isYou = seat.id === you;
+      const chips = [
+        seat.id === room.host ? el('span', { class: 'chip chip--host' }, 'HOST') : null,
+        isYou ? el('span', { class: 'chip chip--you' }, 'YOU') : null,
+        seat.kind === 'human' && !seat.connected ? el('span', { class: 'chip' }, 'offline') : null,
+      ];
+      const human = seat.kind === 'human';
+      const label = isYou ? this.nameInput : el('p', { class: ['crew-card__name', !human && 'crew-card__name--open'] }, human ? seat.name : inGame ? 'Open seat' : 'Not playing');
+      if (!human && inGame) chips.push(el('span', { class: 'chip' }, 'A bot fills in'));
+      const foot = el('div', { class: 'crew-card__chips' }, ...chips);
+      // Who sits where decides the teams, so 2v2 rooms let people change seats.
+      if (room.teams && you && !isYou && (!human || isHost)) {
+        const move = el('button', { class: 'crew-card__sit', type: 'button' }, human ? '⇄ Swap seats' : 'Sit here');
+        move.addEventListener('click', () => this.actions.sit(seat.id));
+        foot.append(move);
+      }
+      const card = crewCard(seat.token, i + 1, label, foot);
+      card.classList.toggle('is-off', !inGame);
+      card.classList.toggle('is-open', inGame && !human);
+      card.classList.toggle('is-you', isYou);
+      return card;
+    });
+    this.seatsEl.classList.toggle('crew--teams', room.teams);
+    this.seatsEl.replaceChildren(...(room.teams ? teamRow(TEAMS.map((t) => cards.filter((_, i) => teamOfSeat(i) === t))) : cards));
+
     const taken = room.seats.reduce((max, s, i) => (s.kind === 'human' ? i + 1 : max), 0);
     if (isHost) {
       const counts = [2, 3, 4].map((n) => {
         const b = el('button', { type: 'button', 'aria-pressed': String(room.seatCount === n) }, String(n));
-        b.disabled = n < taken;
+        b.disabled = room.teams || n < taken;
         b.addEventListener('click', () => this.actions.setSeats(n));
         return b;
       });
@@ -112,9 +125,19 @@ export class Lobby {
         start.disabled = true;
         this.actions.start();
       });
-      this.count.replaceChildren(el('b', {}, 'Players'), el('div', { class: 'segmented', role: 'group', 'aria-label': 'Number of players' }, ...counts));
+      const modes = [false, true].map((on) => {
+        const b = el('button', { type: 'button', 'aria-pressed': String(room.teams === on) }, on ? '2 vs 2' : 'Free for all');
+        b.addEventListener('click', () => this.actions.setTeams(on));
+        return b;
+      });
+      this.count.replaceChildren(
+        el('b', {}, 'Mode'),
+        el('div', { class: 'segmented', role: 'group', 'aria-label': 'Game mode' }, ...modes),
+        el('b', {}, 'Players'),
+        el('div', { class: 'segmented', role: 'group', 'aria-label': 'Number of players' }, ...counts),
+      );
       this.controls.replaceChildren(start);
-      this.status.textContent = 'Share the code, then start when everyone is in.';
+      this.status.textContent = room.teams ? 'Swap seats to choose who plays with whom. Bots fill the open ones.' : 'Share the code, then start when everyone is in.';
     } else {
       this.count.replaceChildren();
       this.controls.replaceChildren();

@@ -1,7 +1,8 @@
-import { ECONOMY, GROUPS, isCountry, isProperty, ownsGroup, playerById, rentFor, tileAt } from '@dicenasty/engine';
+import { ECONOMY, GROUPS, allied, isCountry, isProperty, ownsGroup, playerById, rentFor, tileAt } from '@dicenasty/engine';
 import type { GameState, GroupId, PlayerId } from '@dicenasty/engine';
 import { CORNER_ICON, GROUP_COLOR, WONDER_ICON, money, tileName } from '../format';
 import { el } from './dom';
+import { TEAM } from './teams';
 import { FLAG_URL } from './flags';
 
 /** What waits on a tile for whoever is about to land there. */
@@ -17,6 +18,7 @@ export function landingOn(before: GameState, playerId: PlayerId, index: number):
   const prop = before.properties[index];
   if (!prop) return { text: `For sale ${money(tile.price)}`, tone: 'free' };
   if (prop.owner === playerId) return { text: 'Yours', tone: 'mine' };
+  if (allied(before, prop.owner, playerId)) return { text: `${playerById(before, prop.owner).name}'s place, no rent`, tone: 'mine' };
   return { text: `Rent ${money(rentFor(before, index))}`, tone: 'rent' };
 }
 
@@ -39,7 +41,7 @@ export function setBroken(before: GameState, after: GameState, index: number): P
   const tile = tileAt(index);
   const was = before.properties[index]?.owner;
   if (!isCountry(tile) || !was || after.properties[index]?.owner === was) return null;
-  return ownsGroup(before, was, tile.group) ? was : null;
+  return ownsGroup(before, was, tile.group) && !ownsGroup(after, was, tile.group) ? was : null;
 }
 
 /** Every tile that belongs to a full set, with its owner. */
@@ -48,7 +50,7 @@ export function setTiles(state: GameState): Map<number, PlayerId> {
   for (const key of Object.keys(GROUPS)) {
     const group = Number(key) as GroupId;
     const owner = state.properties[GROUPS[group][0]]?.owner;
-    if (owner && ownsGroup(state, owner, group)) for (const t of GROUPS[group]) out.set(t, owner);
+    if (owner && ownsGroup(state, owner, group)) for (const t of GROUPS[group]) out.set(t, state.properties[t].owner);
   }
   return out;
 }
@@ -98,12 +100,13 @@ export const rentPin = (from: number, to: number): HTMLElement =>
 /** The announcement when one player holds a whole colour set. */
 export function setBanner(state: GameState, playerId: PlayerId, set: ColourSet): HTMLElement {
   const held = Math.min(3, setsOwned(state, playerId));
+  const player = playerById(state, playerId);
   return el(
     'div',
     { class: 'set-banner', style: `--group:${GROUP_COLOR[set.group]}`, role: 'status' },
     el('div', { class: 'set-banner__flags', 'aria-hidden': 'true' }, ...set.tiles.map((t) => el('span', { class: 'set-banner__flag' }, art(t)))),
     el('div', { class: 'set-banner__title' }, 'Colour monopoly!'),
-    el('div', { class: 'set-banner__who' }, `${playerById(state, playerId).name} owns ${set.tiles.map(tileName).join(', ')}`),
+    el('div', { class: 'set-banner__who' }, `${player.team === undefined ? `${player.name} owns` : `${TEAM[player.team].name} own`} ${set.tiles.map(tileName).join(', ')}`),
     el('div', { class: 'set-banner__stamp num' }, `Rent ×${ECONOMY.groupRentMultiplier}`),
     el(
       'div',

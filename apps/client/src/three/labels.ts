@@ -10,6 +10,9 @@ import { LOT } from './textures';
 /** Label boxes are laid out at this many CSS pixels per board unit, then mapped onto the tile. */
 const PX_PER_UNIT = 100;
 
+/** How far a corner's name plate lies from the middle of its tile, toward the camera. */
+const CORNER_LABEL = 0.52;
+
 type Project = (x: number, y: number, z: number) => { x: number; y: number };
 
 interface Label {
@@ -32,19 +35,19 @@ export class TileLabels {
     for (const rect of TILE_RECTS) {
       const tile = tileAt(rect.index);
       const corner = rect.side === 'corner';
-      const name = el('b', { class: 'tile-label__name' }, tile.kind === 'start' ? 'GO' : tile.name);
+      const name = el('b', { class: 'tile-label__name' }, tile.name);
       let price: HTMLElement | null = null;
       const children: (HTMLElement | null)[] = [];
       // Card order from its top (the colour strip) down: flag or icon, name, price.
       if (tile.kind === 'country') children.push(el('img', { class: 'tile-label__flag', src: FLAG_URL[tile.flag], alt: '' }));
       else if (tile.kind === 'wonder') children.push(el('span', { class: 'tile-label__icon' }, WONDER_ICON[tile.id]));
-      else if (tile.kind !== 'start') children.push(el('span', { class: 'tile-label__icon' }, CORNER_ICON[tile.kind]));
+      else if (!corner) children.push(el('span', { class: 'tile-label__icon' }, CORNER_ICON[tile.kind]));
       children.push(name);
       if (tile.kind === 'country' || tile.kind === 'wonder') {
         price = el('span', { class: 'tile-label__price' });
         children.push(price);
       }
-      const root = el('div', { class: `tile-label${corner ? ' tile-label--corner' : ' tile-label--flat'}${tile.kind === 'start' ? ' tile-label--start' : ''}` }, ...children);
+      const root = el('div', { class: `tile-label${corner ? ` tile-label--corner tile-label--${tile.kind}` : ' tile-label--flat'}` }, ...children);
       this.el.append(root);
       this.labels.push({ root, name, price, key: '' });
     }
@@ -87,8 +90,10 @@ export class TileLabels {
       const cx = rect.x + (rect.side === 'left' || rect.side === 'right' ? (rect.w * LOT) / 2 : 0);
       const cz = rect.z + (row ? (rect.d * LOT) / 2 : 0);
       if (rect.side === 'corner') {
-        const p = project(cx, Y, cz);
-        const q = project(cx + Math.SQRT1_2, Y, cz - Math.SQRT1_2);
+        // A plate near the point closest to the camera, in front of the tokens and what stands behind them.
+        const near = CORNER_LABEL * Math.SQRT1_2;
+        const p = project(cx + near, Y, cz + near);
+        const q = project(cx + near + Math.SQRT1_2, Y, cz + near - Math.SQRT1_2);
         style.left = `${p.x}px`;
         style.top = `${p.y}px`;
         style.setProperty('--u', `${Math.hypot(q.x - p.x, q.y - p.y)}px`);

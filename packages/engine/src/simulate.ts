@@ -30,6 +30,6 @@ export const DEFAULT_SEATS: NewGameOptions['players'] = [
   { id: 'p4', name: 'Turtle', token: 'turtle' },
 ];
 
-export function simulateGame(seed: number, playerCount = 4, options: PlayOutOptions = {}): GameState {
-  return playOut(createGame({ seed, players: DEFAULT_SEATS.slice(0, playerCount) }), options);
+export function simulateGame(seed: number, playerCount = 4, options: PlayOutOptions = {}, config: NewGameOptions['config'] = {}): GameState {
+  return playOut(createGame({ seed, players: DEFAULT_SEATS.slice(0, playerCount), config }), options);
 }

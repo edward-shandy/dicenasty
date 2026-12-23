@@ -1,7 +1,8 @@
 import { SKILL_OF, SKILL_TEXT, WORLD_TEXT, netWorth, ownedTiles, tileAt } from '@dicenasty/engine';
-import type { BotLevel, GameState, PlayerId } from '@dicenasty/engine';
+import type { BotLevel, GameState, PlayerId, TeamId } from '@dicenasty/engine';
 import { SKILL_ICON, TOKEN_COLOR, TOKEN_EMOJI, WORLD_ICON, money, tileColor, worldLine } from '../format';
 import { el } from './dom';
+import { TEAM, TeamScore, teamBadge } from './teams';
 
 export interface Seat {
   id: PlayerId;
@@ -12,6 +13,8 @@ export interface Seat {
   level?: BotLevel;
   /** Online: the seat this tab plays. */
   you?: boolean;
+  /** 2v2: the side this seat plays for. */
+  team?: TeamId;
 }
 
 interface Card {
@@ -29,12 +32,18 @@ export class PlayersView {
   private readonly round: HTMLElement;
   private readonly cards = new Map<PlayerId, Card>();
   private readonly world: HTMLElement;
+  /** 2v2 only: what each team is worth, in place of the plain round number. */
+  private readonly score: TeamScore | null;
 
   constructor(state: GameState, seats: Seat[]) {
     this.round = el('div', { class: 'round num' });
     this.world = el('div', { class: 'world-banner', role: 'status' });
-    this.el = el('aside', { class: 'players', 'aria-label': 'Players' }, this.round, this.world);
-    state.players.forEach((p, seatIndex) => {
+    this.score = state.config.teams ? new TeamScore(state, seats.find((s) => s.you)?.id ?? null) : null;
+    this.el = el('aside', { class: ['players', this.score && 'players--teams'], 'aria-label': 'Players' }, this.score?.el ?? this.round, this.world);
+    // Corners go clockwise from the top left, so in 2v2 the last two trade places to put partners on the same side.
+    const corners = state.config.teams ? [0, 1, 3, 2] : state.players.map((_, i) => i);
+    corners.forEach((seatIndex) => {
+      const p = state.players[seatIndex];
       const seat = seats.find((s) => s.id === p.id)!;
       const cash = el('div', { class: 'player__cash num' });
       const owned = el('span', { class: 'num' });
@@ -47,10 +56,10 @@ export class PlayersView {
         : null;
       const root = el(
         'section',
-        { class: ['player', seat.you && 'is-you'], style: `--pc:${TOKEN_COLOR[p.token]}`, 'aria-label': seat.you ? `${p.name} (you)` : p.name },
+        { class: ['player', seat.you && 'is-you'], style: `--pc:${TOKEN_COLOR[p.token]};order:${seatIndex + 1}`, 'data-team': p.team, 'aria-label': [p.name, seat.you && '(you)', p.team !== undefined && TEAM[p.team].name].filter(Boolean).join(' ') },
         el('span', { class: 'player__turn' }, 'TURN'),
         el('span', { class: 'player__auto' }, 'AUTO'),
-        el('div', { class: 'player__avatar' }, el('span', { 'aria-hidden': 'true' }, TOKEN_EMOJI[p.token]), el('b', { class: 'player__seat num', 'aria-hidden': 'true' }, `P${seatIndex + 1}`), perk),
+        el('div', { class: 'player__avatar' }, el('span', { 'aria-hidden': 'true' }, TOKEN_EMOJI[p.token]), el('b', { class: 'player__seat num', 'aria-hidden': 'true' }, `P${seatIndex + 1}`), perk, p.team === undefined ? null : teamBadge(p.team)),
         el(
           'div',
           { class: 'player__body' },
@@ -67,6 +76,7 @@ export class PlayersView {
 
   render(state: GameState): void {
     this.round.textContent = `Round ${state.round} of ${state.config.maxRounds}`;
+    this.score?.render(state);
     const active = state.world?.active;
     this.world.hidden = !active;
     if (active) {

@@ -18,7 +18,7 @@ const MUSIC_LEVEL = 0.2;
 const SFX_LEVEL = 0.55;
 const SEA_LEVEL = 0.45;
 
-export type Effect = 'click' | 'dice' | 'hop' | 'coin' | 'buy' | 'rent' | 'takeover' | 'fortune' | 'festival' | 'bankrupt' | 'turn' | 'win' | 'stranded' | 'fly' | 'target' | 'salary' | 'set';
+export type Effect = 'click' | 'dice' | 'hop' | 'coin' | 'buy' | 'rent' | 'takeover' | 'fortune' | 'festival' | 'bankrupt' | 'turn' | 'win' | 'lose' | 'stranded' | 'fly' | 'target' | 'salary' | 'set';
 
 const midi = (n: number): number => 440 * 2 ** ((n - 69) / 12);
 const read = (key: string): boolean => {
@@ -352,6 +352,11 @@ export class Sound {
       case 'win':
         notes([72, 76, 79, 84, 79, 84, 88], 0.11, (f, at) => this.steel(out, f, at, 0.5));
         notes([48, 55, 60], 0.0, (f, at) => this.tone(out, f, at + 0.66, 1.4, 'triangle', 0.15, 0.02));
+        return;
+      case 'lose':
+        // The same steel drum, walking down and settling on a warm chord rather than a sour one.
+        notes([76, 74, 72, 67, 69, 65], 0.2, (f, at) => this.steel(out, f, at, 0.4));
+        notes([41, 48, 57, 64], 0.0, (f, at) => this.tone(out, f, at + 1.25, 1.6, 'triangle', 0.11, 0.05));
         return;
     }
   }

@@ -11,6 +11,10 @@ const portraits = import.meta.glob<string>('../assets/crew/*.webp', { eager: tru
 export const portrait = (token: TokenId): HTMLElement =>
   el('img', { class: 'crew-card__pic', src: portraits[`../assets/crew/${token}.webp`], alt: '', width: 440, height: 400 });
 
+/** An explorer cheering with a crown on, or down in the dumps; without a pose, the usual portrait. */
+export const posed = (token: TokenId, pose?: 'win' | 'lose'): HTMLImageElement =>
+  el('img', { src: portraits[`../assets/crew/${token}${pose ? `-${pose}` : ''}.webp`], alt: '', draggable: 'false', decoding: 'async' });
+
 /** One player's card: the explorer, whatever names them, their skill, and a foot with the seat's controls or state. */
 export function crewCard(token: TokenId, seat: number, name: HTMLElement, foot: HTMLElement): HTMLElement {
   const skill = SKILL_TEXT[SKILL_OF[token]];

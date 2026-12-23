@@ -1,9 +1,10 @@
 import { wordmark } from './view/wordmark';
-import { BOARD, ECONOMY, RuleError, SKILL_TEXT, WONDER_TILES, WORLD_TEXT, botAction, createGame, investedValue, playerById, step, rentFor, wondersOwned } from '@dicenasty/engine';
+import { BOARD, ECONOMY, RuleError, SKILL_TEXT, WONDER_TILES, WORLD_TEXT, botAction, createGame, heldBySide, investedValue, playerById, step, rentFor, wondersOwned } from '@dicenasty/engine';
 import { savedRules } from './view/setup';
 import type { Action, GameEvent, GameState, PlayerId } from '@dicenasty/engine';
 import { sound } from './audio/sound';
 import { SKILL_ICON, TOKEN_COLOR, TOURISM_NAME, describe, money, tileName } from './format';
+import { TEAM } from './view/teams';
 import { AutoPanel, IdleWatch } from './view/auto';
 import { BoardView } from './view/board';
 import { RollControl } from './view/dice';
@@ -13,6 +14,10 @@ import { PlayersView, type Seat } from './view/hud';
 import { preloadLandmark } from './view/landmarks';
 import { landingOn, moneyPin, rentPin, rentTimes, setBanner, setBroken, setCompleted, targetPin, type ColourSet } from './view/moments';
 import { Popups } from './view/popup';
+import { cornerBanner, isCorner, preloadCorner, type Corner } from './view/corners';
+import { posed } from './view/crew';
+import { Results, knockedOut, outcomeFor } from './view/results';
+import { Tally } from './view/tally';
 import { tips, type TipId } from './view/tips';
 import type { StateMessage } from './net/online';
 
@@ -69,6 +74,10 @@ export class Game {
   private before!: GameState;
   /** This move's salary was already paid out as the token passed START. */
   private salaryShown = false;
+  private readonly tally = new Tally();
+  private results: Results | null = null;
+  /** The card that tells someone here they are out while the match goes on. */
+  private knockout: HTMLElement | null = null;
   private readonly inbox: StateMessage[] = [];
   private draining = false;
   private version = 0;
@@ -95,7 +104,7 @@ export class Game {
   }))(this);
 
   constructor(
-    host: HTMLElement,
+    private readonly host: HTMLElement,
     readonly seats: Seat[],
     readonly seed: number,
     /** Builds the 3D board, or null to use the flat 2D board. */
@@ -104,7 +113,7 @@ export class Game {
     private readonly onSetup: (seats: Seat[]) => void,
     private readonly online: OnlineLink | null = null,
   ) {
-    this.state = online ? online.initial : createGame({ seed, players: seats.map(({ id, name, token }) => ({ id, name, token })), config: savedRules() });
+    this.state = online ? online.initial : createGame({ seed, players: seats.map(({ id, name, token }) => ({ id, name, token })), config: { ...savedRules(), teams: seats.some((s) => s.team !== undefined) } });
     this.players = new PlayersView(this.state, seats);
     this.popups = new Popups(host);
     this.roll.onRoll = (aim) => this.act(aim ? { type: 'ROLL', playerId: this.decider, aim } : { type: 'ROLL', playerId: this.decider });
@@ -201,6 +210,8 @@ export class Game {
     this.roll.dispose();
     this.popups.close();
     this.popups.closeDetail();
+    this.results?.remove();
+    this.knockout?.remove();
     this.resizeObserver.disconnect();
     this.pinObserver.disconnect();
     this.board.dispose?.();
@@ -319,15 +330,8 @@ export class Game {
     this.actions.replaceChildren();
     if (s.winner) {
       this.autoPanel.show([], true);
-      this.prompt.replaceChildren(el('span', { class: 'prompt__ribbon' }, `${playerById(s, s.winner.playerId).name} wins!`));
       this.roll.setEnabled(false);
-      sound.play('win');
-      this.popups.gameOver(
-        s,
-        () => (this.online ? this.online.onAgain() : this.onNewGame(this.seats)),
-        () => (this.online ? this.online.onLeave() : this.onSetup(this.seats)),
-      );
-      return;
+      return this.finish(s);
     }
     const p = s.pending!;
     const me = playerById(s, p.playerId);
@@ -396,14 +400,28 @@ export class Game {
         );
         return;
       case 'JET':
-        this.setPrompt(`${me.name}, tap a tile to fly there`);
-        this.render(p.tiles);
-        this.actions.append(...this.tilePicker(p.tiles, 'Fly'), this.smallButton('Roll instead', () => this.act({ type: 'ROLL', playerId: p.playerId })));
+        this.setPrompt(`${me.name}, where to?`);
+        this.popups.jet(
+          s,
+          p,
+          (tile) => this.act({ type: 'PICK_TILE', playerId: p.playerId, tile }),
+          () => {
+            this.popups.close();
+            this.setPrompt(`${me.name}, tap a tile to fly there`);
+            this.render(p.tiles);
+            this.actions.append(...this.tilePicker(p.tiles, 'Fly'), this.smallButton('Roll instead', () => this.act({ type: 'ROLL', playerId: p.playerId })));
+          },
+          () => this.act({ type: 'ROLL', playerId: p.playerId }),
+        );
         return;
       case 'FESTIVAL':
-        this.setPrompt('Pick a country to host the Grand Festival');
-        this.render(p.tiles);
-        this.actions.append(...this.tilePicker(p.tiles, 'Host'), this.smallButton('Skip', () => this.act({ type: 'PASS', playerId: p.playerId })));
+        this.setPrompt(`${me.name} throws a festival`);
+        this.popups.festival(
+          s,
+          p,
+          (tile) => this.act({ type: 'PICK_TILE', playerId: p.playerId, tile }),
+          () => this.act({ type: 'PASS', playerId: p.playerId }),
+        );
         return;
       case 'FREE_UPGRADE':
         this.setPrompt('Pick a country to upgrade for free');
@@ -421,6 +439,34 @@ export class Game {
         this.actions.append(...this.tilePicker(p.tiles, 'Strike'), this.smallButton('Skip', () => this.act({ type: 'PASS', playerId: p.playerId })));
         return;
     }
+  }
+
+  /** The way out of a match: back to the lobby's door, or to the players' page. */
+  private get wayOut(): { label: string; run: () => void } {
+    return this.online ? { label: 'LEAVE ROOM', run: this.online.onLeave } : { label: 'CHANGE PLAYERS', run: () => this.onSetup(this.seats) };
+  }
+
+  /** The winner gets a moment on the board itself, then the results open over it. */
+  private async finish(s: GameState): Promise<void> {
+    if (this.results) return;
+    const { playerId, team } = s.winner!;
+    const winner = playerById(s, playerId);
+    const outcome = outcomeFor(s, this.here.map((x) => x.id));
+    this.knockout?.remove();
+    this.popups.closeDetail();
+    this.setPrompt(`${team === undefined ? winner.name : TEAM[team].name} wins!`);
+    for (const p of s.players) posed(p.token, outcome === 'defeat' ? 'lose' : 'win');
+    sound.play(outcome === 'defeat' ? 'lose' : 'win');
+    for (const p of s.players.filter((x) => (team === undefined ? x.id === playerId : x.team === team && !x.bankrupt))) {
+      this.board.beam(p.position, TOKEN_COLOR[p.token]);
+      this.board.confetti(p.position);
+    }
+    await sleep(1_500);
+    if (this.gone || this.state !== s) return;
+    this.results = new Results(this.host, s, this.tally, this.here.map((x) => x.id), {
+      again: () => (this.online ? this.online.onAgain() : this.onNewGame(this.seats)),
+      leave: this.wayOut,
+    });
   }
 
   /** Applies an action, animates what happened, then moves on to the next decision. */
@@ -485,9 +531,14 @@ export class Game {
       this.actions.replaceChildren();
       this.deadline = msg.msLeft === null ? null : msg.receivedAt + msg.msLeft;
       const prev = this.state;
+      const missed = msg.version > this.version && msg.state.players.some((p) => p.position !== 0);
       this.state = msg.state;
       this.version = msg.version;
-      if (msg.sync) this.render();
+      if (msg.sync) {
+        // Whatever happened in between was not seen here, so there are no feats to hand out.
+        if (missed) this.tally.complete = false;
+        this.render();
+      }
       else {
         this.board.render(prev);
         await this.play(msg.state, prev);
@@ -525,6 +576,7 @@ export class Game {
       this.players.render(next);
     };
     for (const event of next.events) {
+      this.tally.add(event, next.round);
       const line = describe(event, next);
       if (line) this.addLog(line);
       await this.animate(event, next, showState);
@@ -543,6 +595,7 @@ export class Game {
       case 'MOVED': {
         const tile = BOARD[e.to];
         if ('id' in tile) preloadLandmark(tile.id);
+        else if (isCorner(tile.kind)) preloadCorner(tile.kind);
         if (e.via !== 'roll') sound.play('fly');
         return e.via === 'roll' ? this.walk(e, next) : this.board.fly(e.playerId, e.to);
       }
@@ -577,6 +630,17 @@ export class Game {
         this.toast(`${name(e.playerId)} paid ${money(e.amount)} rent to ${name(e.ownerId)}`);
         this.showPin(e.tile, moneyPin(-e.amount, 'Rent', rentTimes(this.before, e.tile)), 1_300);
         return sleep(900);
+      case 'FREE_STAY':
+        this.board.flash(e.tile);
+        this.toast(`🤝 ${name(e.playerId)} stays at ${name(e.ownerId)}'s place for free`);
+        return sleep(600);
+      case 'LIFELINE':
+        sound.play('coin');
+        this.board.coins(e.partnerId, e.playerId);
+        this.players.floatCash(e.partnerId, -e.amount);
+        this.players.floatCash(e.playerId, e.amount);
+        this.toast(`🛟 ${name(e.partnerId)} covers ${money(e.amount)} for ${name(e.playerId)}. That works once a match`);
+        return sleep(1_000);
       case 'TAKEOVER':
         sound.play('takeover');
         this.board.flash(e.tile);
@@ -635,8 +699,7 @@ export class Game {
       case 'FESTIVAL':
         sound.play('festival');
         this.board.confetti(e.tile);
-        this.toast(`🎉 Grand Festival! Rent ×${e.multiplier}`);
-        return sleep(600);
+        return this.showCorner('festival', e.playerId, next, `Festival in ${tileName(e.tile)}!`, `Rent there is now ×${e.multiplier}`);
       case 'FORTUNE': {
         sound.play('fortune');
         // Online games can't wait on one player's click, so the card always closes on its own there.
@@ -656,14 +719,12 @@ export class Game {
         return sleep(500);
       case 'STRANDED':
         sound.play('stranded');
-        this.toast(`🏝️ ${name(e.playerId)} is stranded!`);
-        return sleep(500);
+        return this.showCorner('island', e.playerId, next, `${name(e.playerId)} is stranded!`, e.turns === 1 ? 'Off again after one turn' : `Up to ${e.turns} turns on the island`);
       case 'ESCAPED':
         this.toast(`⛵ ${name(e.playerId)} sailed away`);
         return sleep(400);
       case 'JET_READY':
-        this.toast(`✈️ ${name(e.playerId)} can fly anywhere next turn`);
-        return sleep(500);
+        return this.showCorner('jet', e.playerId, next, `${name(e.playerId)} has a jet!`, 'Next turn: fly anywhere');
       case 'SOLD':
         this.board.flash(e.tile);
         this.players.floatCash(e.playerId, e.amount);
@@ -671,10 +732,30 @@ export class Game {
       case 'BANKRUPT':
         sound.play('bankrupt');
         this.toast(`💸 ${name(e.playerId)} went bankrupt`);
-        return sleep(900);
+        await sleep(900);
+        return this.tellKnockout(e.playerId, next);
       default:
         return;
     }
+  }
+
+  /** A corner's own banner crosses the screen; a little quicker for the others' turns. */
+  private async showCorner(corner: Corner, id: PlayerId, next: GameState, title: string, sub: string): Promise<void> {
+    const banner = cornerBanner(corner, playerById(next, id), title, sub);
+    this.toasts.after(banner);
+    await sleep(this.isLocalHuman(id) ? 1_700 : 1_200);
+    banner.classList.add('is-leaving');
+    void sleep(300).then(() => banner.remove());
+  }
+
+  /** Someone at this screen is out: they hear it properly. Online the others can't wait for them to read. */
+  private async tellKnockout(id: PlayerId, next: GameState): Promise<void> {
+    if (next.winner || !this.isLocalHuman(id) || this.gone) return;
+    const card = knockedOut(this.host, next, playerById(next, id), this.here.length === 1, this.wayOut);
+    this.knockout = card.el;
+    if (this.online) return;
+    await Promise.race([card.closed, sleep(this.onAuto.has(id) ? 3_000 : 15_000)]);
+    card.el.remove();
   }
 
   /** Shows where the roll leads, then walks there; salary is paid as the token passes START, not at the end. */
@@ -728,7 +809,7 @@ export class Game {
   private async celebrateSet(id: PlayerId, set: ColourSet, next: GameState): Promise<void> {
     const player = playerById(next, id);
     const color = TOKEN_COLOR[player.token];
-    this.setPrompt(`${player.name} has a colour monopoly!`);
+    this.setPrompt(`${player.team === undefined ? player.name : TEAM[player.team].name} has a colour monopoly!`);
     sound.play('set');
     // On a phone the tiles are too close together for all the rents at once, so each takes its turn.
     const small = matchMedia('(max-width: 820px), (max-height: 430px)').matches;
@@ -750,8 +831,9 @@ export class Game {
   /** A bought Wonder builds up all of its owner's: they light up together, and the fourth gets a party. */
   private async showTourism(id: PlayerId, next: GameState): Promise<void> {
     const held = wondersOwned(next, id);
-    const name = playerById(next, id).name;
-    const mine = WONDER_TILES.filter((t) => next.properties[t]?.owner === id);
+    const { team, name: own } = playerById(next, id);
+    const name = team === undefined ? own : TEAM[team].name;
+    const mine = WONDER_TILES.filter((t) => heldBySide(next, id, t));
     if (held < 4) {
       if (held > 1) for (const t of mine) this.board.flash(t);
       this.toast(`${'★'.repeat(held)} ${TOURISM_NAME[held]}: ${name}'s Wonders now charge ${money(ECONOMY.wonderRent[held])}`);
