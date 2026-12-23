@@ -78,20 +78,16 @@ export class Sound {
   constructor() {
     // Tests import this module outside a browser; there is nothing to listen to there.
     if (typeof window === 'undefined') return;
-    // Browsers only allow audio after a gesture, so the context starts on the first tap or key.
-    const unlock = () => {
-      this.start();
-      if (this.ctx?.state === 'running') {
-        removeEventListener('pointerdown', unlock, true);
-        removeEventListener('keydown', unlock, true);
-      }
+    // Browsers only allow audio after a gesture, and an iPhone counts a touch only once the finger lifts. A call or
+    // another app can also stop the sound at any time, so every gesture checks, not just the first.
+    const wake = () => {
+      if (this.ctx?.state !== 'running') this.start();
     };
-    addEventListener('pointerdown', unlock, true);
-    addEventListener('keydown', unlock, true);
+    for (const gesture of ['pointerdown', 'pointerup', 'click', 'keydown']) addEventListener(gesture, wake, true);
     document.addEventListener('visibilitychange', () => {
       // Out of sight the audio stops for good, not just silent: it would keep the phone's processor awake.
       if (document.hidden) void this.ctx?.suspend();
-      else if (this.ctx?.state === 'suspended') void this.ctx.resume();
+      else this.resume();
       this.apply();
     });
   }
@@ -127,11 +123,28 @@ export class Sound {
   }
 
   private changed(): void {
+    this.claimSpeaker();
     this.apply();
     for (const l of this.listeners) l();
   }
 
+  /** Runs again after a pause, whoever caused it: Safari calls a pause by the phone "interrupted". */
+  private resume(): void {
+    // Refused without a gesture; the next one tries again.
+    if (this.ctx && this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+  }
+
+  /**
+   * An iPhone in silent mode mutes web pages unless they say they play media, as a video does. That also pauses the
+   * player's own music, so the game only says so while it has something to play.
+   */
+  private claimSpeaker(): void {
+    const session = (navigator as { audioSession?: { type: string } }).audioSession;
+    if (session) session.type = !this._muted && (this._music || this._sfx) ? 'playback' : 'ambient';
+  }
+
   private start(): void {
+    this.claimSpeaker();
     if (!this.ctx) {
       const ctx = new AudioContext();
       this.ctx = ctx;
@@ -155,7 +168,7 @@ export class Sound {
       window.setInterval(() => this.schedule(), 25);
       this.setPlace(this.place);
     }
-    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    this.resume();
     this.apply();
   }
 

@@ -55,6 +55,9 @@ const TIP_FOR: Partial<Record<NonNullable<GameState['pending']>['type'], TipId>>
   TYPHOON: 'typhoon',
 };
 
+/** A phone, upright or sideways, where the stylesheet already makes the roll control smaller. */
+const PHONE = '(max-width: 640px), (max-height: 500px)';
+
 /** One hotseat game: owns the engine state, plays event animations and asks the right seat for input. */
 export class Game {
   state: GameState;
@@ -67,6 +70,7 @@ export class Game {
   private readonly bottom = el('div', { class: 'hud__bottom' });
   private readonly resizeObserver = new ResizeObserver(() => this.updateInsets());
   private readonly pinObserver = new ResizeObserver(() => this.pinControls());
+  private readonly newsObserver = new ResizeObserver(() => this.placeNews());
   private readonly players: PlayersView;
   private readonly popups: Popups;
   private readonly prompt = el('div', { class: 'prompt', 'aria-live': 'polite' });
@@ -141,6 +145,7 @@ export class Game {
       this.resizeObserver.observe(this.players.el);
       board.onLayout = () => this.pinControls();
       this.pinObserver.observe(this.bottom);
+      for (const part of [this.top, this.players.world]) this.newsObserver.observe(part);
     } else {
       const board = new BoardView();
       this.board = board;
@@ -230,6 +235,7 @@ export class Game {
     this.knockout?.remove();
     this.resizeObserver.disconnect();
     this.pinObserver.disconnect();
+    this.newsObserver.disconnect();
     this.board.dispose?.();
   }
 
@@ -239,9 +245,17 @@ export class Game {
     // Only a phone held upright stacks the cards above the board; wide and sideways screens keep them in the corners.
     const wide = !matchMedia('(max-width: 900px) and (orientation: portrait)').matches;
     const players = this.players.el.getBoundingClientRect();
+    this.top.style.setProperty('--cards-end', `${Math.round(players.bottom)}px`);
+    this.placeNews();
     const top = this.top.getBoundingClientRect();
     // Wide screens keep the cards in the corners, which the diagonal board leaves empty.
     this.board.setInsets({ left: 8, right: 8, top: Math.max(top.bottom, wide ? 0 : players.bottom) + 4, bottom: 8 });
+  }
+
+  /** The news appears below the prompt and the world event, so it never covers the score or whose turn it is. */
+  private placeNews(): void {
+    const ends = [this.top, this.players.world].map((part) => part.getBoundingClientRect().bottom);
+    this.toasts.style.top = `${Math.round(Math.max(...ends)) + 8}px`;
   }
 
   /**
@@ -252,6 +266,8 @@ export class Game {
     const { screenPoint, lagoonHalf, boardHalf } = this.board;
     if (!screenPoint || !lagoonHalf) return;
     const at = (x: number, z: number) => screenPoint.call(this.board, x, 0.2, z);
+    // Made for a thumb already, a phone's control hardly shrinks any further.
+    const least = matchMedia(PHONE).matches ? 0.85 : 0.55;
     // Zoomed in the lagoon may be off screen, and on a phone it is too small to thumb, so the control docks at the bottom.
     const dock = () => {
       // Below the board when there is room, never wider than the gap between the screen edge and the side rail.
@@ -263,14 +279,16 @@ export class Game {
       const h = this.bottom.offsetHeight || 1;
       const below = Math.min(1, (innerWidth - 150) / 220, this.board.zoomed ? Infinity : (innerHeight - boardBottom - 18) / h);
       // A phone on its side has no room below the diamond, but plenty beside its left corner.
-      const beside = this.board.zoomed ? 0 : Math.min(1, (boardLeft - 16) / w, (innerHeight - 120) / h);
-      if (beside > Math.max(below, 0.55)) {
-        this.bottom.style.left = `${boardLeft / 2 + 4}px`;
+      // An iPhone's camera takes a strip off that side, so the control goes in the middle of what is left.
+      const edge = parseFloat(getComputedStyle(this.bottom).getPropertyValue('--safe-left')) || 0;
+      const beside = this.board.zoomed ? 0 : Math.min(1, (boardLeft - edge - 16) / w, (innerHeight - 120) / h);
+      if (beside > Math.max(below, least)) {
+        this.bottom.style.left = `${(edge + boardLeft) / 2 + 4}px`;
         this.bottom.style.top = `${innerHeight / 2}px`;
         this.bottom.style.scale = String(beside);
         return;
       }
-      const scale = Math.max(0.55, below);
+      const scale = Math.max(least, below);
       this.bottom.style.left = '50%';
       this.bottom.style.top = `${innerHeight - (h * scale) / 2 - 18}px`;
       this.bottom.style.scale = String(scale);
@@ -298,7 +316,7 @@ export class Game {
       const hh = (h * scale) / 2;
       if (outline.every(([cx, cy]) => inside(centre.x + cx * hw, centre.y + cy * hh))) break;
     }
-    if (scale < 0.6) return dock();
+    if (scale < least + 0.05) return dock();
     this.bottom.style.left = `${centre.x}px`;
     this.bottom.style.top = `${centre.y}px`;
     this.bottom.style.scale = String(scale);

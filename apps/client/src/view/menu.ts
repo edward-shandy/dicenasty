@@ -26,7 +26,8 @@ export interface MenuContext {
 }
 
 /**
- * The round buttons on the screen edge (menu, mute, zoom) and the settings card behind the menu button.
+ * The round buttons on the screen edge and the settings card behind the menu button. A game keeps only the menu and
+ * auto play on the board; mute and full screen have their buttons on the other screens, and the card holds everything.
  * It lives outside the app root, so it stays put while screens change underneath.
  */
 export class Menu {
@@ -36,12 +37,9 @@ export class Menu {
   private readonly mute = iconButton(ICON.speaker, 'Mute');
   private readonly full = iconButton(ICON.expand, 'Full screen', 'rail__full');
   private readonly autoButton = iconButton(ICON.robot, 'Auto play', 'rail__auto');
-  private readonly zoomIn = iconButton(ICON.plus, 'Zoom in');
-  private readonly zoomOut = iconButton(ICON.minus, 'Zoom out');
-  private readonly zoomGroup = el('div', { class: 'rail__zoom' }, this.zoomIn, this.zoomOut);
   private readonly slider = el('input', { type: 'range', min: '1', max: '2.6', step: '0.01', 'aria-label': 'Zoom' });
   private readonly zoomRow: HTMLElement;
-  private readonly autoRow: HTMLElement;
+  private readonly soundRows: HTMLElement[];
   private readonly leave = el('button', { class: 'menu__item menu__item--danger', type: 'button' });
   private readonly switches: { input: HTMLInputElement; get: () => boolean }[] = [];
   private readonly pulse = new Pulse();
@@ -50,7 +48,7 @@ export class Menu {
 
   constructor() {
     this.autoButton.append(el('b', { 'aria-hidden': 'true' }, 'AUTO'));
-    this.rail.append(this.toggle, this.mute, this.full, this.autoButton, this.zoomGroup, this.pulse.el);
+    this.rail.append(this.toggle, this.mute, this.full, this.autoButton, this.pulse.el);
     this.autoButton.addEventListener('click', () => this.ctx.auto?.set(!this.ctx.auto.on));
     this.toggle.setAttribute('aria-expanded', 'false');
     this.toggle.addEventListener('click', (e) => {
@@ -58,8 +56,6 @@ export class Menu {
       this.setOpen(this.card.hidden);
     });
     this.mute.addEventListener('click', () => sound.toggleMute());
-    this.zoomIn.addEventListener('click', () => this.zoomBy(1.25));
-    this.zoomOut.addEventListener('click', () => this.zoomBy(0.8));
     this.slider.addEventListener('input', () => this.ctx.board?.setZoom?.(Number(this.slider.value)));
 
     const zoomMinus = el('button', { class: 'menu__mini', type: 'button', 'aria-label': 'Zoom out' });
@@ -80,7 +76,7 @@ export class Menu {
       this.full.title = label;
       this.full.setAttribute('aria-label', label);
     };
-    fullscreen.hidden = this.full.hidden = !fullscreenOffered();
+    fullscreen.hidden = !fullscreenOffered();
     this.full.addEventListener('click', () => void toggleFullscreen());
     fullscreen.addEventListener('click', () => {
       this.setOpen(false);
@@ -116,17 +112,19 @@ export class Menu {
       leave.run();
     });
 
-    this.autoRow = this.switchRow(ICON.robot, 'Auto play', () => !!this.ctx.auto?.on, () => this.ctx.auto?.set(!this.ctx.auto.on));
+    this.soundRows = [
+      this.switchRow(ICON.music, 'Music', () => sound.musicOn, () => sound.toggleMusic()),
+      this.switchRow(ICON.bell, 'Sound effects', () => sound.sfxOn, () => sound.toggleSfx()),
+    ];
     this.card.append(
       el(
         'div',
         { class: 'menu__card' },
         el('h2', { class: 'menu__title' }, 'Menu'),
-        this.switchRow(ICON.music, 'Music', () => sound.musicOn, () => sound.toggleMusic()),
-        this.switchRow(ICON.bell, 'Sound effects', () => sound.sfxOn, () => sound.toggleSfx()),
+        this.switchRow(ICON.speaker, 'Sound', () => !sound.muted, () => sound.toggleMute()),
+        ...this.soundRows,
         this.switchRow(ICON.bulb, 'Tips', () => tips.on, () => tips.setOn(!tips.on)),
         this.switchRow(ICON.pulse, 'Ping & FPS', () => this.pulse.on, () => this.pulse.setOn(!this.pulse.on)),
-        this.autoRow,
         this.zoomRow,
         el('div', { class: 'menu__actions' }, fullscreen, add, help, this.leave),
       ),
@@ -148,11 +146,12 @@ export class Menu {
     this.setContext({});
   }
 
-  /** Called on every screen change: shows the zoom buttons only over a zoomable board. */
+  /** Called on every screen change: a game leaves only the menu and auto play on the edge. */
   setContext(ctx: MenuContext): void {
     this.ctx = ctx;
     const zoomable = !!ctx.board?.setZoom;
-    this.zoomGroup.hidden = !zoomable;
+    this.mute.hidden = !!ctx.board;
+    this.full.hidden = !!ctx.board || !fullscreenOffered();
     this.zoomRow.hidden = !zoomable;
     if (ctx.auto) ctx.auto.onChange = () => this.sync();
     document.body.classList.toggle('has-board', zoomable);
@@ -175,15 +174,18 @@ export class Menu {
     this.mute.title = sound.muted ? 'Unmute' : 'Mute';
     this.mute.classList.toggle('is-off', sound.muted);
     const auto = this.ctx.auto;
-    this.autoRow.hidden = this.autoButton.hidden = !auto?.offered;
+    this.autoButton.hidden = !auto?.offered;
     this.autoButton.classList.toggle('is-on', !!auto?.on);
     this.autoButton.setAttribute('aria-pressed', String(!!auto?.on));
     this.autoButton.title = auto?.on ? 'Stop auto play' : 'Let a bot play for you';
+    // With all sound off, what plays when it comes back can wait.
+    for (const row of this.soundRows) {
+      row.classList.toggle('is-idle', sound.muted);
+      row.querySelector('input')!.disabled = sound.muted;
+    }
     for (const s of this.switches) s.input.checked = s.get();
     const zoom = this.ctx.board?.zoom ?? 1;
     this.slider.value = String(zoom);
-    this.zoomOut.disabled = zoom <= 1;
-    this.zoomIn.disabled = zoom >= 2.6;
     if (this.ctx.leave) {
       this.leave.innerHTML = '';
       this.leave.append(this.icon(ICON.door), this.ctx.leave.label);
