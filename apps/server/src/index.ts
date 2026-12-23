@@ -310,10 +310,16 @@ async function profileApi(env: Env, op: ProfileOp, request: Request): Promise<Re
 /** A shorter key could be guessed, so it doesn't count as one. */
 const GM_KEY_MIN = 16;
 
-async function isGameMaster(env: Env, key: unknown): Promise<boolean> {
-  if (typeof key !== 'string' || !env.GM_KEY || env.GM_KEY.length < GM_KEY_MIN) return false;
+/** The key as set in the dashboard, without a space or line break that was pasted along; null when there is none to use. */
+const gmKey = (env: Env): string | null => {
+  const key = env.GM_KEY?.trim() ?? '';
+  return key.length < GM_KEY_MIN ? null : key;
+};
+
+async function isKey(real: string, key: unknown): Promise<boolean> {
+  if (typeof key !== 'string') return false;
   // Hashes have one length, so the comparison takes the same time however close the guess is.
-  const [a, b] = await Promise.all([key, env.GM_KEY].map((k) => crypto.subtle.digest('SHA-256', new TextEncoder().encode(k))));
+  const [a, b] = await Promise.all([key.trim(), real].map((k) => crypto.subtle.digest('SHA-256', new TextEncoder().encode(k))));
   return crypto.subtle.timingSafeEqual(a, b);
 }
 
@@ -326,7 +332,9 @@ async function gmApi(env: Env, request: Request): Promise<Response> {
   } catch {
     return json({ error: 'bad-request' }, 400);
   }
-  if (!(await isGameMaster(env, req.key))) return json({ error: 'not-gm' }, 403);
+  const real = gmKey(env);
+  if (!real) return json({ error: 'gm-off' }, 403);
+  if (!(await isKey(real, req.key))) return json({ error: 'not-gm' }, 403);
   const code = readProfileCode(req.code);
   const result = code && (await profileStub(env, await walletName(code)).gift(req.coins));
   if (!result) return json({ error: 'no-profile' }, 404);

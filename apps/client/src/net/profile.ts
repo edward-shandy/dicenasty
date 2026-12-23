@@ -6,7 +6,7 @@ const KEY = 'dicenasty:profile';
 
 /** Why the server said no: a rule, a code nobody has, or no answer at all. */
 export class ProfileFailure extends Error {
-  constructor(readonly code: RuleCode | 'no-profile' | 'not-gm' | 'offline') {
+  constructor(readonly code: RuleCode | 'no-profile' | 'not-gm' | 'gm-off' | 'offline') {
     super(code);
   }
 }
@@ -25,7 +25,7 @@ async function post(path: string, body: object): Promise<ProfileReply> {
   }
   const error = (answer as { error?: string } | null)?.error;
   if (ok && !error) return answer as ProfileReply;
-  throw new ProfileFailure(['poor', 'owned', 'unknown', 'locked', 'too-soon', 'no-profile', 'not-gm'].includes(error ?? '') ? (error as RuleCode) : 'offline');
+  throw new ProfileFailure(['poor', 'owned', 'unknown', 'locked', 'too-soon', 'no-profile', 'not-gm', 'gm-off'].includes(error ?? '') ? (error as RuleCode) : 'offline');
 }
 
 /**
@@ -143,5 +143,6 @@ export const failureText = (err: unknown): string =>
     'too-soon': 'That was too quick. Try again in a moment.',
     'no-profile': 'No player has that code. Check it and try again.',
     'not-gm': "That isn't the game master's key.",
+    'gm-off': 'The game server has no GM_KEY yet, or it is shorter than 16 characters.',
     offline: "Couldn't reach the game server. Try again in a moment.",
   })[err instanceof ProfileFailure ? err.code : 'offline'];
