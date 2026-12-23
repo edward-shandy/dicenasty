@@ -6734,6 +6734,7 @@ button.shop__slot { cursor: pointer; }
 .code__form { display: flex; gap: 10px; }
 .code__input { flex: 1; min-width: 0; padding: 9px 12px; border: 2px solid var(--cream-2); border-radius: 12px; background: #fff; color: var(--ink); font: 800 16px var(--font-body); text-transform: uppercase; }
 .code p.code__says { min-height: 1.3em; color: #a3261e; }
+.code p.code__says.is-good { color: var(--teal-dark); }
 
 /* Opening a pack: it shakes, then the card comes out of the light in its grade's colours. */
 .reveal { --in: #7cc6ff; --mid: #1a5ea6; --out: #0a1f4d; background: radial-gradient(circle at 50% 44%, var(--in), var(--mid) 34%, var(--out) 78%); }

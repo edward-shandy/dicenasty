@@ -211,6 +211,15 @@ export function rewardSolo(p: Profile, won: boolean, now: number): Reward {
   return credit(p, [{ label: 'Match against bots', coins: EARN.solo }, ...firstWin(p, won)]);
 }
 
+/** The most coins the game master can hand out at once. */
+export const GIFT_MAX = 1_000_000;
+
+/** Coins from the game master. The server checks the key before it calls this. */
+export function giveCoins(p: Profile, coins: unknown): void {
+  if (typeof coins !== 'number' || !Number.isInteger(coins) || coins < 1 || coins > GIFT_MAX) throw new ProfileRuleError('unknown');
+  p.coins += coins;
+}
+
 // ---------------------------------------------------------------- the recovery code
 
 /** Sixteen letters and digits without look-alikes, in groups of four: the only key to a profile. */

@@ -11,6 +11,7 @@ import {
   PROFILE_OPS,
   ProfileRuleError,
   RoomCore,
+  giveCoins,
   newProfile,
   newProfileCode,
   readProfileCode,
@@ -28,6 +29,8 @@ interface Env {
   /** Optional Cloudflare TURN key: relays the voice chat where a phone network or firewall blocks a direct link. */
   TURN_KEY_ID?: string;
   TURN_KEY_API_TOKEN?: string;
+  /** The game master's key, for handing out coins. Without it nobody can. */
+  GM_KEY?: string;
 }
 
 interface Attachment {
@@ -72,6 +75,20 @@ export class PlayerProfile extends DurableObject<Env> {
       const result = runProfile(next, op, req, random, Date.now());
       if (op !== 'load') await this.keep(next);
       return { profile: next, ...result };
+    } catch (err) {
+      if (err instanceof ProfileRuleError) return { error: err.code };
+      throw err;
+    }
+  }
+
+  /** Coins from the game master; only `gmApi` calls this, after checking the key. */
+  async gift(coins: unknown): Promise<{ profile: Profile } | { error: string } | null> {
+    if (!this.profile) return null;
+    const next = structuredClone(this.profile);
+    try {
+      giveCoins(next, coins);
+      await this.keep(next);
+      return { profile: next };
     } catch (err) {
       if (err instanceof ProfileRuleError) return { error: err.code };
       throw err;
@@ -290,6 +307,32 @@ async function profileApi(env: Env, op: ProfileOp, request: Request): Promise<Re
   return json(op === 'create' ? { ...result, code } : result);
 }
 
+/** A shorter key could be guessed, so it doesn't count as one. */
+const GM_KEY_MIN = 16;
+
+async function isGameMaster(env: Env, key: unknown): Promise<boolean> {
+  if (typeof key !== 'string' || !env.GM_KEY || env.GM_KEY.length < GM_KEY_MIN) return false;
+  // Hashes have one length, so the comparison takes the same time however close the guess is.
+  const [a, b] = await Promise.all([key, env.GM_KEY].map((k) => crypto.subtle.digest('SHA-256', new TextEncoder().encode(k))));
+  return crypto.subtle.timingSafeEqual(a, b);
+}
+
+/** `POST /api/gm/coins` with `{ key, code, coins }`: the game master gives a player coins. */
+async function gmApi(env: Env, request: Request): Promise<Response> {
+  let req: { key?: unknown; code?: unknown; coins?: unknown };
+  try {
+    const text = await request.text();
+    req = text.length > 2_000 ? {} : (JSON.parse(text) ?? {});
+  } catch {
+    return json({ error: 'bad-request' }, 400);
+  }
+  if (!(await isGameMaster(env, req.key))) return json({ error: 'not-gm' }, 403);
+  const code = readProfileCode(req.code);
+  const result = code && (await profileStub(env, await walletName(code)).gift(req.coins));
+  if (!result) return json({ error: 'no-profile' }, 404);
+  return json(result, 'error' in result ? 409 : 200);
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -303,6 +346,7 @@ export default {
     }
     const op = url.pathname.match(/^\/api\/profile\/(\w+)$/)?.[1] as ProfileOp | undefined;
     if (op) return request.method === 'POST' && PROFILE_OPS.includes(op) ? profileApi(env, op, request) : json({ error: 'bad-request' }, 405);
+    if (url.pathname === '/api/gm/coins') return request.method === 'POST' ? gmApi(env, request) : json({ error: 'bad-request' }, 405);
     if (url.pathname === '/api/turn') return iceServers(env);
     const match = url.pathname.match(/^\/api\/rooms\/([A-Za-z]{4})\/ws$/);
     if (match) {

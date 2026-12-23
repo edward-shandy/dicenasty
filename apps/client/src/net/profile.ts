@@ -6,16 +6,18 @@ const KEY = 'dicenasty:profile';
 
 /** Why the server said no: a rule, a code nobody has, or no answer at all. */
 export class ProfileFailure extends Error {
-  constructor(readonly code: RuleCode | 'no-profile' | 'offline') {
+  constructor(readonly code: RuleCode | 'no-profile' | 'not-gm' | 'offline') {
     super(code);
   }
 }
 
-async function ask(op: ProfileOp, body: ProfileRequest): Promise<ProfileReply> {
+const ask = (op: ProfileOp, body: ProfileRequest): Promise<ProfileReply> => post(`/api/profile/${op}`, body);
+
+async function post(path: string, body: object): Promise<ProfileReply> {
   let answer: unknown;
   let ok = false;
   try {
-    const res = await fetch(`/api/profile/${op}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     ok = res.ok;
     answer = await res.json();
   } catch {
@@ -23,7 +25,7 @@ async function ask(op: ProfileOp, body: ProfileRequest): Promise<ProfileReply> {
   }
   const error = (answer as { error?: string } | null)?.error;
   if (ok && !error) return answer as ProfileReply;
-  throw new ProfileFailure(['poor', 'owned', 'unknown', 'locked', 'too-soon', 'no-profile'].includes(error ?? '') ? (error as RuleCode) : 'offline');
+  throw new ProfileFailure(['poor', 'owned', 'unknown', 'locked', 'too-soon', 'no-profile', 'not-gm'].includes(error ?? '') ? (error as RuleCode) : 'offline');
 }
 
 /**
@@ -103,6 +105,13 @@ class Wallet {
     return reply;
   }
 
+  /** Coins from the game master. The key goes to the server and is not kept here. */
+  async gift(key: string, coins: number): Promise<void> {
+    if (!this.code) await this.open();
+    const code = this.code!;
+    this.keep(code, (await post('/api/gm/coins', { key, code, coins })).profile);
+  }
+
   /** Brings back the profile behind a recovery code, in place of the one here. */
   async restore(raw: string): Promise<Profile> {
     const code = readProfileCode(raw);
@@ -133,5 +142,6 @@ export const failureText = (err: unknown): string =>
     locked: "You don't have that one yet.",
     'too-soon': 'That was too quick. Try again in a moment.',
     'no-profile': 'No player has that code. Check it and try again.',
+    'not-gm': "That isn't the game master's key.",
     offline: "Couldn't reach the game server. Try again in a moment.",
   })[err instanceof ProfileFailure ? err.code : 'offline'];
