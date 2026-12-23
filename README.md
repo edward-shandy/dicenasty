@@ -2,7 +2,7 @@
 
 > Roll the dice. Rule the board.
 
-An online 2–4 player property-trading board game. Players roll dice around a world map of countries, buy them, build them up to landmarks, take over rivals' countries and race for one of four win conditions.
+An online 2–4 player property-trading board game, everyone for themselves or 2 vs 2. Players roll dice around a world map of countries, buy them, build them up to landmarks, take over rivals' countries and race for one of four win conditions.
 
 Mechanically it is inspired by mobile "get rich" style board games. Every name, character, board layout and piece of art here is original, so no names, art or screenshots from other games go into this repo.
 
@@ -47,7 +47,7 @@ Mechanically it is inspired by mobile "get rich" style board games. Every name, 
 | 30 | United States | G8 |
 | 31 | Indonesia | G8 (most expensive) |
 
-Land prices run from $1,000 (Vietnam) to $4,400 (Indonesia), and Wonders cost $3,000 flat. Players start with $20,000, plus $500 per seat after the first to offset the first-mover advantage. Passing START pays $1,500. Every number lives in [`economy.ts`](packages/engine/src/data/economy.ts).
+Land prices run from $1,000 (Vietnam) to $4,400 (Indonesia), and Wonders cost $3,000 flat. Players start with $20,000, plus $2,000 per seat after the first to offset the first-mover advantage. Passing START pays $1,500. Every number lives in [`economy.ts`](packages/engine/src/data/economy.ts).
 
 ## Rules
 
@@ -68,6 +68,19 @@ Land prices run from $1,000 (Vietnam) to $4,400 (Indonesia), and Wonders cost $3
 3. **Side Sweep:** own every country and Wonder on one side of the board.
 4. **Wonder Collector:** own all 4 Wonders.
 5. **Richest:** if none of these happen within 25 rounds, the player with the highest net worth (cash plus invested value) wins.
+
+### 2 vs 2
+
+Four seats, partners across the table: seats 1 and 3 (☀️ Team Sun) against 2 and 4 (🌙 Team Moon), so the teams take turns. The start screen and the online lobby switch between *Free for all* and *2 vs 2*; seats can be swapped to choose who plays with whom. Everything not listed here works as in a free-for-all.
+
+- **Own money, own countries.** Partners keep separate cash and pay for their own buildings.
+- **Free stay:** landing on your partner's country costs nothing. You may pay for its next building right away, and it stays theirs.
+- **Shared sets:** colour groups, Wonder rent and the ownership wins (Triple Crown, Side Sweep, Wonder Collector) count what the team holds together.
+- **Festivals** can be hosted in a partner's country too. Takeovers, Trade Deals and Typhoons only ever hit the other team.
+- **Lifeline:** once per player and match, a partner who can afford it pays what you are short before your properties are sold.
+- **Bankrupt** players are out, and their partner plays on. A team loses when both are bankrupt. After 25 rounds the richer team wins.
+
+In the engine it is `config.teams`; `allied`, `sideOf` and `heldBySide` in `rules.ts` answer who belongs together. In a free-for-all everyone is their own side, so both modes run the same code.
 
 ### Twists
 
@@ -121,7 +134,14 @@ Every landing opens a centred card over the board in the style of the concept ar
 | ↳ after paying (not a Landmark) | "Take over France for $Y?" | **Take over** / **Pass** |
 | Unowned Wonder | Wonder art + "Buy Great Wall for $3,000?" | **Buy** / **Pass** |
 | Fortune Card | Card flip + effect text | **OK** |
-| Grand Festival / Jet Travel | Pick a tile on the board (highlighted) | tap a tile / **Cancel** |
+| Your partner's country (2 vs 2) | "Free stay" + the next level, which you may pay for | **Build** / **Skip** |
+| Stranded Island (your turn there) | Castaway picture + turns so far and left | **Roll for doubles** (1 in 6) / **Pay bail** |
+| Jet Travel (next turn) | Boarding pass + the four most tempting places to fly to, and why | tap a place / **Pick on the board** / **Roll instead** |
+| Grand Festival | Your team's countries with their rent now and after, best one chosen | **Throw the party** / **Skip** |
+
+Landing on a corner also sends its picture across the screen with who it happened to, for everyone at the table. Tapping a corner on the board tells what it does and who it touches right now (laps, castaways, running festivals, waiting passengers).
+
+A match ends on a full-screen result: **Victory** with the winners on a podium, **Defeat** with your own explorer in the rain, or simply the winner's name when several people share the screen. Beside it are the reason, everyone's standing and up to three awards from the match (top landlord, biggest bill, raider, builder, globetrotter). Going bankrupt while others play on shows a smaller card that lets you keep watching.
 
 Each popup has a turn timer (e.g. 15s, after which Pass is picked automatically). The server only accepts the choice from the player whose turn it is.
 
@@ -163,6 +183,7 @@ npm run build -w @dicenasty/client # static build in apps/client/dist
 npm run sim         # balance report: 1000 bot games, 4 normal bots
 npm run sim -- 2000 2   # 2000 games, 2 players
 npm run sim -- 800 4 hard,easy,easy,easy   # mixed levels rotate seats each game and report wins per level
+npm run sim -- 2000 4 normal teams      # 2 vs 2
 npx tsx packages/engine/scripts/tune.ts '[{}, {"reserveScale":0.3}]' 400   # grid-search BOT_TUNING against easy bots
 ```
 
@@ -215,9 +236,13 @@ Plain TypeScript and DOM, built with Vite, with no framework. The board is a Thr
 | `src/three/world.ts` | Everything around the board: loads one theme's islands and the shared props, lays them out for wide and upright screens, and animates clouds, balloons, gulls, dolphins, the plane, cable cars and the volcano's smoke |
 | `src/three/marks.ts` | Light on the board: the tile a roll leads to, the edge of full colour sets, and beams that shoot up from a tile |
 | `src/three/labels.ts` | Screen-space HTML tile labels (crisp text over the 3D board) |
+| `src/three/corners.ts` / `cornerFaces.ts` | What stands on the four corner tiles and moves there (Ferris wheel, balloons, campfire, radar, the jet that carries a token away), and the painted faces under them |
 | `src/three/sailing.ts` | Boats that steer: wander between sea spots, low-passed steering and a proportional rudder (no left-right wobble), slow in tight turns, avoid islands/board/each other (plus a hard keep-out so hulls never touch land), ride the waves with inertia and leave a Kelvin wake |
 | `src/view/board.ts` | 2D fallback: 9×9 board grid, tile rendering, token walk/fly animations |
-| `src/view/popup.ts` | Postcard popups: Buy, Upgrade, Takeover, Stranded, Fortune, Game over, and a tile Detail card (any tile, clicked outside a picking step: landmark, rent/cost table, owner, or what a special tile does). A landmark picture is preloaded while the player is still walking; its labels stand above it on narrow screens, and on low screens the picture stands beside the facts |
+| `src/view/popup.ts` | Postcard popups: Buy, Upgrade, Takeover, Stranded, Jet Travel, Grand Festival, Fortune, and a tile Detail card (any tile, clicked outside a picking step: landmark, rent/cost table, owner, or what a special tile does). A landmark picture is preloaded while the player is still walking; its labels stand above it on narrow screens, and on low screens the picture stands beside the facts |
+| `src/view/corners.ts` | The insides of the four corners' popups (boarding pass, festival hosts, castaway's days) and the banner for landing on one |
+| `src/view/results.ts` / `tally.ts` | The result screen and the knocked-out card; `Tally` follows the events of a match for the awards |
+| `src/view/teams.ts` | 2 vs 2: names, badges and the bar that weighs both teams |
 | `src/view/home.ts` | Title screen: three belts of landmark postcards drift behind the logo, the four tokens sail on CSS waves; Play, Play online, How to play |
 | `src/view/menu.ts` / `help.ts` | Edge controls (menu, mute, zoom +/−) mounted on `body` so they survive screen changes, the menu card (music, sound effects, tips, ping & FPS, zoom slider, full screen, how to play, leave) and the rules card |
 | `src/view/pulse.ts` | The small readout by the edge controls: ping in an online room, frames per second over a 3D board. On by default, switched off in the menu |
@@ -239,7 +264,7 @@ URL parameters for testing: `?seed=123` replays the same dice, `?speed=4` speeds
 Notes:
 
 - Flags are the 20 SVGs we use from `flag-icons`, imported one by one in `src/view/flags.ts` (the package CSS would ship every country). Vite inlines small SVGs as data URIs, so CSS must quote them: `url("…")`.
-- Three.js is code-split: it downloads for a 3D game only, so the home screen and 2D board stay ≈20 kB. The setup screen and the lobby start the download early (`warmUp` in `main.ts`). A match loads one theme: 1.5 to 1.8 MB of models in all. The board frame's file holds one side only, which `buildBoard` turns four times.
+- Three.js is code-split: it downloads for a 3D game only, so the home screen and 2D board stay ≈20 kB. The setup screen and the lobby start the download early (`warmUp` in `main.ts`). A match loads one theme: 1.8 to 2.1 MB of models in all. The board frame's file holds one side only, which `buildBoard` turns four times.
 - **Models download in order of importance** (`src/three/stages.ts`): the shape of the land, then what the opening shot shows (board, Wonders, main island), then buildings, islets, boats and birds. The match starts after the second group. On a slow connection it starts without it, after `PATIENCE_MS` (or up to half as long again when the rest is nearly here; much sooner online, where the turn clock is running). Whatever comes later fills its place through `prop()` in `world.ts`: islands rise from the sea, small things pop up, and hand-built stand-ins give way to the real Wonders and buildings. If the 3D code itself can't be downloaded, the match is played on the 2D board.
 - **Loading screen** (`src/view/voyage.ts`): shows before every match, for at least 3.6 s (2 s online, where others are waiting), also when everything is already downloaded. The bar follows real bytes but never runs ahead of a steady pace (`pace` and `advance`), so it always fills gradually, and the match opens once it has reached 100%. The scene is a Blender render of the theme's own island, one picture for wide screens and one for tall ones, with the boat and its crew as a second layer so it can rock on the waves. After changing an island, make them again with `tools/blender/voyage/build.sh` (`crew.py` is the boat and the four characters, `voyage.py` the sea, sky and camera).
 - 3D animations are driven by `setTimeout` timing (the game flow never waits on `requestAnimationFrame`), so a paused or background tab can't stall a turn.
@@ -254,8 +279,8 @@ Notes:
 - **Opening shot.** A match opens on the main island and pulls back to the board in 3 seconds. A tap skips it, and it doesn't play with reduced motion or when joining a match already under way. `Game` waits for `board.opened` before the first turn; online the room allows for it with `OPENING_MS`.
 - `water.setLand` bakes every island's height into the sea bed, so waves bend around the real coastlines and break on their beaches. Haze is measured from the board (not the camera), so the farther phone camera doesn't fog the sea.
 - Lighting follows Chef Intern: a `RoomEnvironment` PMREM for soft reflections, a warm key light with soft shadows, a cool fill light and neutral tone mapping, which keeps the toy-like colours. The sun direction matches the shade baked into the islands.
-- The landmark pictures are made in Blender by `tools/blender/landmarks` (`landmarks.py`, `pacific.py`, `europe.py`, `americas.py` and `wonders.py` are the scenes, `extras.py` their shared props, `stage.py` the picture size and quality). `tools/blender/landmarks/build.sh [name …]` renders and packs all of them or just the ones named; `DRAFT=1` makes quick previews. The explorers' portraits come from `tools/blender/voyage/portraits.py`.
-- The islands, boats, board frame and sky traffic are our own, made in Blender by `tools/blender/world` (`lib.py` is the mesh toolkit, `islands.py` the islands and vehicles, `board.py` the board frame and the four Wonders). Run `tools/blender/world/build.sh [name …]` to rebuild and pack all of them or just the ones named; don't edit the GLBs by hand. Each island also gets a `.json` height map for the sea and the boats.
+- The landmark pictures are made in Blender by `tools/blender/landmarks` (`landmarks.py`, `pacific.py`, `europe.py`, `americas.py` and `wonders.py` are the scenes, `extras.py` their shared props, `stage.py` the picture size and quality). `tools/blender/landmarks/build.sh [name …]` renders and packs all of them or just the ones named; `DRAFT=1` makes quick previews. The explorers' portraits, also cheering and defeated, come from `tools/blender/voyage/portraits.py`. The four corners' pictures (`corners.py`, run with `corners.sh`) are built from the board's own models: `voyage/glb.py` brings a game model into a render.
+- The islands, boats, board frame and sky traffic are our own, made in Blender by `tools/blender/world` (`lib.py` is the mesh toolkit, `islands.py` the islands and vehicles, `board.py` the board frame and the four Wonders, `corners.py` the four corner scenes). Run `tools/blender/world/build.sh [name …]` to rebuild and pack all of them or just the ones named; don't edit the GLBs by hand. Each island also gets a `.json` height map for the sea and the boats.
 - The buildings on the board are [Kenney](https://kenney.nl) kits (CC0): City Kit Suburban (House, Villa) and City Kit Commercial (Hotel, Landmark). Only the models we use live in `apps/client/public/models/<kit>/`, each kit with its own `Textures/colormap.png` and `License.txt`. To add one, copy the `.glb` from the kit's `Models/GLB format`, pack it and list it in `BUILDINGS`.
 - **Every model is packed** with `node tools/pack-glb.mjs <dir> <dir>` (meshopt, about a quarter of the size), because Cloudflare doesn't compress `.glb` files. `src/three/loader.ts` is the one place that loads them. Browsers keep models and `/assets` for good (`public/_headers`); `vite.config.ts` puts a hash of the models folder in their addresses, so a changed model is fetched again. `test/models.test.ts` guards the packing and the size.
 - Suburban roofs read their colour from the green swatch of the colormap (x 0–63, y 128–255); `paintRoofs` copies another swatch over it per owner. Commercial buildings use a different colormap, so ownership shows as a coloured plinth and rooftop pennant instead.
@@ -263,7 +288,7 @@ Notes:
 
 ### Sound, menu and zoom
 
-- **Music** is an original loop composed in code (`src/audio/sound.ts`): F–Dm–B♭–C at 104 BPM, a steel-drum melody over eight bars, then an eight-bar breakdown of marimba arpeggios and a soft pad, with calypso bass, off-beat chord stabs and a shaker throughout. Notes are scheduled 120 ms ahead on the audio clock, so busy frames don't make it stutter. **Effects** (dice rattle, landing marker, hops, coins, salary, colour set, buy, rent, takeover, fortune, festival, stranded, bankrupt, your turn, win, button clicks) are synthesised too.
+- **Music** is an original loop composed in code (`src/audio/sound.ts`): F–Dm–B♭–C at 104 BPM, a steel-drum melody over eight bars, then an eight-bar breakdown of marimba arpeggios and a soft pad, with calypso bass, off-beat chord stabs and a shaker throughout. Notes are scheduled 120 ms ahead on the audio clock, so busy frames don't make it stutter. **Effects** (dice rattle, landing marker, hops, coins, salary, colour set, buy, rent, takeover, fortune, festival, stranded, bankrupt, your turn, win, lose, button clicks) are synthesised too.
 - **The sea** (`src/audio/ambience.ts`) is three slow swells of filtered noise that never line up twice. Every 7 to 16 s something sounds from the shore: gulls by day, crickets by night, or something of the match's own world (bronze kettles, a wind chime, a church bell, cowbells, a rumble from the volcano). It belongs to the sound effects switch and stops with the match.
 - Browsers only allow audio after a gesture, so the audio context starts on the first tap or key press. The mute button silences everything; the menu switches music and effects separately. All three are remembered in `localStorage`, and a hidden tab goes quiet.
 - **Edge controls:** top-right on the home, setup and lobby screens. In a game they stand on the right edge (bottom-right on upright phones, where the board spans the width); popups on phones cover them. Leaving a game from the menu takes two taps.
@@ -285,7 +310,7 @@ Phone handling follows the rules already proven in Chef Intern:
 
 ### Online (`packages/room`, `apps/server`)
 
-- **Flow:** Start screen → *Online* → *Create a room* (server hands out a 4-letter code without I/O/L) or *Join* with a friend's code; `?room=CODE` links open the room directly. In the lobby the host picks 2–4 players and starts; open seats become bots.
+- **Flow:** Start screen → *Online* → *Create a room* (server hands out a 4-letter code without I/O/L) or *Join* with a friend's code; `?room=CODE` links open the room directly. In the lobby the host picks 2–4 players or 2 vs 2 and starts, and everyone can move to a free seat; open seats become bots.
 - **Server-authoritative:** one Durable Object per room code (`apps/server/src/index.ts`) wraps `RoomCore` (`packages/room/src/room.ts`). Clients only send intents (`{ t: 'action', action }`); the room checks it is that seat's turn, runs `step()`, and broadcasts the new state. The RNG state is blanked before sending so dice can't be predicted.
 - **Playback:** each client queues incoming states and animates their `events` exactly like a local game (`Game.receive` in `game.ts`), so every screen shows the same moves. Join and reconnect send `sync: true` to jump straight to the current state.
 - **Timers:** the server estimates each state's animation length (`animationMs`), starts the decision clock after it (`TURN_MS`: 15 s roll, 20 s popups, 25 s tile picks) and plays `defaultAction()` when it runs out. The prompt shows the countdown. Bots move `BOT_THINK_MS` after the animation; the server runs them, not the clients.
@@ -307,6 +332,10 @@ Phone handling follows the rules already proven in Chef Intern:
 | **Hard** | Normal, and it aims each roll with the ODD / EVEN gauge when one parity's likely landings are clearly better | 1.6× (1.26× vs Normal bots) |
 
 Local games pick the level on the start screen (saved per browser); online rooms use Normal for empty seats and for players who are away.
+
+### Balance snapshot (2 vs 2, normal bots)
+
+5,000 games: 15.7 rounds on average, and the teams win 50.4% / 49.6% (49.6% / 50.4% with Hard bots). Win reasons: Last Standing 42%, Triple Crown 26%, Wonder Collector 16%, Richest 13%, Side Sweep 2.8%. Sets are much easier to finish together, which makes these games shorter. Seats start with $20,000 / $22,000 / $22,000 / $23,000 (`teamSeatCash`).
 
 ### Balance snapshot (M5, normal bots, skills and events on)
 
@@ -335,3 +364,4 @@ Local games pick the level on the start screen (saved per browser); online rooms
 | **M5 Content** ✅ | Explorer skills, world events, Fortune deck 7 → 14 kinds, per-country illustrations | Games feel varied; sims show no runaway card, event or skill |
 | **M6 Polish** ✅ (local) | Sound, first-game tips, phone layout (portrait and landscape, safe areas, full screen / Home Screen), share sheet + link previews, app icons, deploy config | Shareable link for friends (verified with two phone-sized tabs against the production build in `wrangler dev`; the live link needs the push) |
 | **M7 World** | One themed world per match with a realistic sea; lighter downloads and a low-power mode for phones; realistic landmark pictures for all 24 tiles; effects for landing, colour sets and START; sunset and night; sea and shore sounds; auto play for players who are away. All built; still to do: a check on a real mid-range phone | All five worlds run smoothly on a mid-range phone and every Buy popup has its new picture |
+| **2 vs 2 and corners** | Team mode on one device and online, bots that play for the team, new result and knocked-out screens, 3D corner tiles with their own pictures, popups and banners. All built; still to do: online on different devices | Two friends on their own phones win a match together |

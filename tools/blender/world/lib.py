@@ -878,9 +878,9 @@ def tuft(b, x, y, h=None, s=1.0, color=None):
         card(b, (x, y, z - 0.004), (0, 0, 1), (math.cos(q), math.sin(q), 0), 0.034 * s, 0.05 * s, col, GRASS, 0.3, n=(0, -0.2, 1), shades=(0.7, 0.7, 1.25, 1.25), flip=r.random() < 0.5)
 
 
-def rock(b, x, y, s=0.1, z=None, color="#a08f7c", squash=0.7):
+def rock(b, x, y, s=0.1, z=None, color="#a08f7c", squash=0.7, sub=2):
     z = b.H(x, y) if z is None else z
-    v, f = ico(s, 2, 0.22, b.rnd.random() * 60, squash)
+    v, f = ico(s, sub, 0.22, b.rnd.random() * 60, squash)
     b.add((v, f), color, at=(x, y, z + s * 0.12), rot=b.rnd.random() * 6, angle=30, grad=(0.8, 1.15), mat=GROUND)
 
 
@@ -897,3 +897,41 @@ def grass(b, count, ok=None, colors=None, s=1.0):
             continue
         tuft(b, x, y, h, s * (0.8 + r.random() * 0.6), r.choice(colors) if colors else None)
         k += 1
+
+
+def airliner(b, x, y, z, a, s=1.0, stripe="#2f7fd6", node="static"):
+    prof = [(0.004, -0.36), (0.022, -0.32), (0.042, -0.22), (0.05, -0.1), (0.05, 0.16), (0.044, 0.24), (0.028, 0.3), (0.006, 0.325)]
+    v, f = lathe(prof, 14)
+    v = np.stack([v[:, 2], v[:, 1], v[:, 0]], 1)
+    v[:, 2] += np.clip(-v[:, 0] - 0.14, 0, 1) * 0.12
+    f = [q[::-1] for q in f]
+    b.add((v, f), "#ffffff", at=(x, y, z + 0.085 * s), rot=a, scale=s, mat=GLOSS, node=node, angle=60, vary=0)
+    # Window line and belly stripe as thin shells.
+    for off, zz, h, col in ((0.049, 0.012, 0.012, "#2b3d5c"), (0.0495, -0.014, 0.014, stripe)):
+        for sd in (-1, 1):
+            p = local(x, y, a, 0.0, sd * off * s)
+            b.add(box(0.42, 0.006, h, 0.001), col, at=(*p, z + (0.085 + zz - h / 2) * s), rot=a, scale=s, node=node, vary=0, ao=False)
+    p = local(x, y, a, 0.262 * s, 0)
+    b.add(box(0.04, 0.052, 0.018, 0.003), "#2b3d5c", at=(*p, z + 0.1 * s), rot=a, scale=s, mat=GLOSS, node=node, vary=0, ao=False)
+
+    def wing(root, tip, x0, sweep, span, zz, th=0.009, col="#f4f7fb"):
+        for sd in (-1, 1):
+            pts = [(x0 + root / 2, 0.03 * sd, zz), (x0 - root / 2, 0.03 * sd, zz), (x0 - sweep - tip / 2, span * sd, zz + span * 0.12), (x0 - sweep + tip / 2, span * sd, zz + span * 0.12)]
+            v = np.array(pts + [(q[0], q[1], q[2] + th) for q in pts], float)
+            f = orient(v, [(0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], v.mean(0))
+            b.add((v, f), col, at=(x, y, z + 0.085 * s), rot=a, scale=s, node=node, vary=0, mat=GLOSS)
+
+    wing(0.15, 0.05, 0.03, 0.15, 0.34, -0.03)
+    wing(0.075, 0.035, -0.29, 0.06, 0.13, 0.03)
+    v = np.array([(-0.2, -0.005, 0.045), (-0.33, -0.005, 0.045), (-0.37, -0.005, 0.19), (-0.31, -0.005, 0.19), (-0.2, 0.005, 0.045), (-0.33, 0.005, 0.045), (-0.37, 0.005, 0.19), (-0.31, 0.005, 0.19)], float)
+    f = orient(v, [(0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], v.mean(0))
+    b.add((v, f), stripe, at=(x, y, z + 0.085 * s), rot=a, scale=s, node=node, vary=0, mat=GLOSS)
+    for sd in (-1, 1):
+        p = local(x, y, a, 0.04 * s, sd * 0.13 * s)
+        v, f = lathe([(0.012, -0.045), (0.02, -0.02), (0.021, 0.035), (0.015, 0.04)], 10)
+        v = np.stack([v[:, 2], v[:, 1], v[:, 0]], 1)
+        b.add((v, [q[::-1] for q in f]), stripe, at=(*p, z + 0.052 * s), rot=a, scale=s, node=node, vary=0, mat=GLOSS)
+    if node == "static":
+        for u, w in ((0.22, 0), (-0.03, 0.05), (-0.03, -0.05)):
+            p = local(x, y, a, u * s, w * s)
+            b.add(cyl(0.012, 0.012, 0.05, 6), "#2b2f3a", at=(*p, z), scale=s)

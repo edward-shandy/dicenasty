@@ -1,11 +1,11 @@
 import { BUILDINGS, preloadKit } from './kit';
 import type { Theme } from './theme';
-import { WONDERS, expectWorld, loadHeights, loadModel } from './world';
+import { CORNERS, WONDERS, expectWorld, loadHeights, loadModel } from './world';
 
 export interface MatchDownloads {
   /** The shape of the land, a few KB: the sea can't be drawn without it. */
   land: Promise<unknown>;
-  /** What the opening shot shows: the board and the main island. */
+  /** What the opening shot shows: the board with its corners, and the main island. */
   first: Promise<unknown>;
   /** Everything else. It joins the match when it gets there. */
   rest: Promise<unknown>;
@@ -21,7 +21,7 @@ export function loadMatch(theme: Theme | null): MatchDownloads {
   const islands = theme ? [theme, ...islets] : [];
   if (theme) expectWorld(theme);
   const land = Promise.all(islands.map(loadHeights));
-  const first = Promise.all([loadModel('frame'), theme && loadModel(theme)]);
+  const first = Promise.all([loadModel('frame'), ...CORNERS.map(loadModel), theme && loadModel(theme)]);
   const rest = first.then(() =>
     Promise.all([preloadKit(BUILDINGS), ...WONDERS.map(loadModel), ...islets.map(loadModel), ...(['cruise', 'yacht', 'cloud', 'balloon', 'gull', 'dolphin', 'plane', 'gondola'] as const).map(loadModel)]),
   );

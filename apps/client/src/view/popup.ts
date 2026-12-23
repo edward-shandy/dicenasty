@@ -1,6 +1,7 @@
-import { ECONOMY, FORTUNE_TEXT, WORLD_TEXT, GROUPS, isCountry, isProperty, levelCost, netWorth, playerById, propertyTile, rentFor, round10, tileAt, wondersOwned } from '@dicenasty/engine';
+import { ECONOMY, FORTUNE_TEXT, WORLD_TEXT, GROUPS, isCountry, isProperty, levelCost, playerById, propertyTile, rentFor, round10, tileAt, wondersOwned } from '@dicenasty/engine';
 import type { ActiveWorldEvent, BuildOption, FortuneCardId, GameState, Level, PendingDecision, PlayerId } from '@dicenasty/engine';
-import { CARD_TINT, LEVEL_ICON, LEVEL_NAME, TOKEN_EMOJI, TOURISM_NAME, WIN_TEXT, WORLD_ICON, money, tileColor, worldTitle } from '../format';
+import { CARD_TINT, LEVEL_ICON, LEVEL_NAME, TOURISM_NAME, WORLD_ICON, money, tileColor, worldTitle } from '../format';
+import { CORNER_COLOR, boardingPass, castawayDays, choice, cornerArt, cornerFacts, isCorner, venues } from './corners';
 import { el, sleep } from './dom';
 import { FLAG_URL } from './flags';
 import { LANDMARKS, landmarkUrl } from './landmarks';
@@ -74,15 +75,11 @@ function tourism(held: number): HTMLElement {
   );
 }
 
-const SPECIAL_ICON: Record<string, string> = { start: '🏁', island: '🏝️', festival: '🎉', jet: '✈️', fortune: '🎴', tax: '💰' };
+const SPECIAL_ICON: Record<string, string> = { fortune: '🎴', tax: '💰' };
 
-const SPECIAL_TITLE: Record<string, string> = { start: 'Payday', island: 'Castaway', festival: 'Party time', jet: 'Fly anywhere', fortune: 'Try your luck', tax: 'Taxman calls' };
+const SPECIAL_TITLE: Record<string, string> = { fortune: 'Try your luck', tax: 'Taxman calls' };
 
 const SPECIAL_TEXT: Record<string, string> = {
-  start: `Pass or land here to collect ${money(ECONOMY.salary)} salary.`,
-  island: `Stranded! Roll doubles to sail away, or pay ${money(ECONOMY.bail)} bail.`,
-  festival: 'Host a festival on one of your countries: its rent doubles, up to three times.',
-  jet: 'Next turn, fly to any tile you like instead of rolling.',
   fortune: 'Draw a Fortune Card: windfalls, storms, shields and more.',
   tax: `Pay ${Math.round(ECONOMY.taxRate * 100)}% of the value of everything you own.`,
 };
@@ -163,6 +160,19 @@ export class Popups {
         actions: [close],
         className: 'postcard--detail',
       };
+    } else if (isCorner(tile.kind)) {
+      const { title, sub, body } = cornerFacts(state, tile.kind);
+      spec = {
+        label: `${tile.name} details`,
+        sceneColor: CORNER_COLOR[tile.kind],
+        art: cornerArt(tile.kind),
+        ribbon: tile.name,
+        title,
+        sub,
+        body: body.filter((x) => x !== null),
+        actions: [close],
+        className: 'postcard--detail postcard--corner',
+      };
     } else {
       spec = {
         label: `${tile.name} details`,
@@ -194,10 +204,10 @@ export class Popups {
       { class: ['postcard', sight && 'postcard--sight', spec.className], role: 'dialog', 'aria-modal': 'true', 'aria-label': spec.label },
       el(
         'div',
-        { class: 'postcard__look' },
+        { class: 'postcard__look', style: `--group:${spec.sceneColor}` },
         el(
           'div',
-          { class: 'postcard__scene', style: `--group:${spec.sceneColor}` },
+          { class: 'postcard__scene' },
           spec.art,
           spec.postmark ? el('div', { class: 'postmark' }, el('span', {}, spec.postmark[0]), el('strong', { class: 'num' }, spec.postmark[1])) : null,
         ),
@@ -269,13 +279,15 @@ export class Popups {
   upgrade(state: GameState, p: Pending<'UPGRADE'>, onBuild: (level: Level) => void, onSkip: () => void): void {
     const tile = propertyTile(p.tile);
     const me = playerById(state, p.playerId);
-    const current = state.properties[p.tile].level;
+    const { level: current, owner: ownerId } = state.properties[p.tile];
+    // In 2v2 a visitor may build on the partner's land; the rent stays with whoever owns it.
+    const partner = ownerId === me.id ? null : playerById(state, ownerId);
     const facts = el('div', { class: 'facts num' });
     const title = el('span');
     const update = (o: BuildOption) => {
       title.textContent = `Build for ${money(o.cost)}?`;
       facts.replaceChildren(
-        el('span', {}, 'Rent ', el('b', {}, `${money(rentFor(state, p.tile))} → ${money(rentIfOwned(state, p.tile, me.id, o.level))}`)),
+        el('span', {}, 'Rent ', el('b', {}, `${money(rentFor(state, p.tile))} → ${money(rentIfOwned(state, p.tile, ownerId, o.level))}`)),
         el('span', {}, 'Cash after ', el('b', {}, money(me.cash - o.cost))),
       );
     };
@@ -288,7 +300,7 @@ export class Popups {
         postmark: ['Now', LEVEL_NAME[current]],
         ribbon: tile.name,
         title: '',
-        sub: `Welcome back, ${me.name}. Landmarks can't be taken over.`,
+        sub: partner ? `${partner.name}'s place: you pay, ${partner.name} keeps it and collects the rent.` : `Welcome back, ${me.name}. Landmarks can't be taken over.`,
         body: [pick.node, facts],
         actions: [button('BUILD', '', () => onBuild(pick.selected().level)), button('SKIP', 'coral', onSkip)],
       },
@@ -323,14 +335,56 @@ export class Popups {
     const me = playerById(state, p.playerId);
     this.show({
       label: 'Stranded Island',
-      sceneColor: '#f3d9a0',
-      art: el('div', { class: 'stamp-wrap' }, el('div', { class: 'stamp' }, el('div', { class: 'stamp__art' }, '🏝️'))),
+      sceneColor: CORNER_COLOR.island,
+      art: cornerArt('island'),
       postmark: ['Turns left', String(p.turnsLeft)],
       ribbon: 'Stranded Island',
       title: `${me.name} is stranded!`,
-      sub: 'Roll doubles to sail away, or pay bail and roll normally.',
-      actions: [button('ROLL FOR DOUBLES', '', onRoll), button(`PAY ${money(p.bail)}`, 'gold', onBail, !p.canPayBail)],
+      sub: p.turnsLeft === 1 ? 'Last night here: next turn you are free either way.' : 'Doubles carry you off the island. Bail gets you out right now.',
+      body: [castawayDays(state, p.playerId, p.turnsLeft)],
+      actions: [
+        choice('roll', '🎲', 'Roll for doubles', '1 in 6 · free', onRoll),
+        choice('bail', '⛵', p.bail ? 'Pay bail' : 'Sail away', p.bail ? `${money(p.bail)} · then roll` : 'Free with Icebreaker', onBail, !p.canPayBail),
+      ],
+      className: 'postcard--corner',
     });
+  }
+
+  /** Boarding: quick picks to fly to at once, the whole board to choose from, or a normal roll. */
+  jet(state: GameState, p: Pending<'JET'>, onFly: (tile: number) => void, onBoard: () => void, onRoll: () => void): void {
+    this.show({
+      label: 'Jet Travel',
+      sceneColor: CORNER_COLOR.jet,
+      art: cornerArt('jet'),
+      ribbon: 'Jet Travel',
+      title: 'Now boarding',
+      body: [boardingPass(state, p.playerId, p.tiles, onFly)],
+      actions: [button('PICK ON THE BOARD', '', onBoard), button('ROLL INSTEAD', 'ghost', onRoll)],
+      className: 'postcard--corner postcard--jet',
+    });
+  }
+
+  festival(state: GameState, p: Pending<'FESTIVAL'>, onHost: (tile: number) => void, onSkip: () => void): void {
+    let chosen = p.tiles[0];
+    const host = button('THROW THE PARTY', 'gold', () => onHost(chosen));
+    const list = venues(state, p.playerId, p.tiles, (tile) => {
+      chosen = tile;
+      host.setAttribute('aria-label', `Throw the party in ${tileAt(tile).name}`);
+    });
+    this.show(
+      {
+        label: 'Grand Festival',
+        sceneColor: CORNER_COLOR.festival,
+        art: cornerArt('festival'),
+        ribbon: 'Grand Festival',
+        title: 'Pick a host',
+        sub: 'Rent there doubles, and stays doubled.',
+        body: [list],
+        actions: [host, button('SKIP', 'ghost', onSkip)],
+        className: 'postcard--corner postcard--festival',
+      },
+      onSkip,
+    );
   }
 
   /** Closes the card a player is still reading, when auto play takes over. */
@@ -374,27 +428,5 @@ export class Popups {
     });
     await sleep(2_000);
     this.close();
-  }
-
-  gameOver(state: GameState, onAgain: () => void, onSetup: () => void): void {
-    const winner = playerById(state, state.winner!.playerId);
-    const ranking = [...state.players].sort((a, b) => Number(a.bankrupt) - Number(b.bankrupt) || netWorth(state, b) - netWorth(state, a));
-    this.show({
-      label: `${winner.name} wins`,
-      sceneColor: '#12a39a',
-      art: el('div', { class: 'winner__token', 'aria-hidden': 'true' }, TOKEN_EMOJI[winner.token]),
-      postmark: ['Round', String(state.round)],
-      ribbon: 'Winner',
-      title: `${winner.name} wins!`,
-      sub: WIN_TEXT[state.winner!.reason],
-      body: [
-        el(
-          'ol',
-          { class: 'ranking num' },
-          ...ranking.map((p) => el('li', {}, el('span', {}, `${TOKEN_EMOJI[p.token]} ${p.name}`), el('b', {}, p.bankrupt ? 'Bankrupt' : money(netWorth(state, p))))),
-        ),
-      ],
-      actions: [button('PLAY AGAIN', '', onAgain), button('CHANGE PLAYERS', 'ghost', onSetup)],
-    });
   }
 }

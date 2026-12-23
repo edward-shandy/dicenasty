@@ -1,5 +1,6 @@
 /**
- * Balance report: `npm run sim -- [games] [players] [levels]` plays bot games and prints outcomes.
+ * Balance report: `npm run sim -- [games] [players] [levels] [teams]` plays bot games and prints outcomes.
+ * End with the word `teams` for 2v2.
  * `levels` is a comma list such as `normal,easy,easy,easy`; mixed lists rotate seats every game, so
  * "wins by level" measures the bot and not the seat.
  */
@@ -12,6 +13,7 @@ const games = Number(process.argv[2] ?? 1000);
 const players = Number(process.argv[3] ?? 4);
 const levels = (process.argv[4] ?? 'normal').split(',') as BotLevel[];
 while (levels.length < players) levels.push(levels[levels.length - 1]);
+const teams = process.argv.includes('teams');
 const mixed = new Set(levels).size > 1;
 const levelWins = new Map<BotLevel, number>();
 const levelSeats = new Map<BotLevel, number>();
@@ -42,7 +44,7 @@ for (let seed = 1; seed <= games; seed++) {
         if (e.type === 'RENT_PAID') rentByTile.set(e.tile, (rentByTile.get(e.tile) ?? 0) + e.amount);
       }
     },
-  });
+  }, { teams });
   reasons[end.winner!.reason]++;
   const winnerSeat = end.players.findIndex((p) => p.id === end.winner!.playerId);
   seatWins[winnerSeat]++;
@@ -68,6 +70,7 @@ if (mixed) {
 }
 console.log('\nWins by seat');
 seatWins.forEach((n, i) => console.log(`  seat ${i + 1}  ${String(n).padStart(5)}  ${pct(n)}`));
+if (teams) console.log(`  team 1+3 ${pct(seatWins[0] + seatWins[2])}  team 2+4 ${pct(seatWins[1] + seatWins[3])}`);
 console.log(`\nRounds      avg ${avg(rounds)}  median ${sorted[Math.floor(games / 2)]}  p90 ${sorted[Math.floor(games * 0.9)]}`);
 console.log(`Takeovers   avg ${avg(takeovers)} per game`);
 console.log(`Bankrupts   avg ${avg(bankruptcies)} per game`);

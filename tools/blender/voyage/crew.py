@@ -186,15 +186,88 @@ def add(root, mesh, mat, soft=True):
     return o
 
 
-def eyes(s, x, z, r, squash=1.12):
-    """Big glossy eyes with a warm ring and two highlights."""
+# How each one feels: "hello" (the crew in the boat and on the cards), "win" or "lose" (the results screen).
+def arms(pose, x, y=-0.08, r=0.12):
+    """Both arms: held in front, thrown up in joy, or hanging."""
+    way = {
+        "hello": [(x, y, 0.58), (x + 0.02, -0.30, 0.50), (x - 0.01, -0.44, 0.52)],
+        "win": [(x - 0.02, y + 0.02, 0.62), (x + 0.17, -0.14, 0.76), (x + 0.27, -0.18, 0.96), (x + 0.28, -0.20, 1.09)],
+        "lose": [(x - 0.01, y + 0.02, 0.60), (x + 0.09, -0.10, 0.46), (x + 0.10, -0.17, 0.33)],
+    }[pose]
+    size = [r, r * 0.88, r * 0.82, r * 0.9][: len(way)]
+    return [b for s in (-1, 1) for b in limb([(s * a, q, z) for a, q, z in way], size)]
+
+
+def paws(pose):
+    """Mask for the pale paws at the end of `arms`."""
+    if pose == "win":
+        return lambda x, y, z: smooth(z, 0.99, 1.05) * smooth(np.abs(x), 0.36, 0.42)
+    if pose == "lose":
+        return lambda x, y, z: (1 - smooth(z, 0.34, 0.40)) * smooth(np.abs(x), 0.25, 0.29) * (1 - smooth(y, -0.1, -0.04))
+    return lambda x, y, z: (1 - smooth(y, -0.39, -0.33)) * (z < 0.66)
+
+
+def crown(root, z, r=0.17, y=-0.02, tilt=0):
+    """The winner's crown."""
+    gold = bit("crown gold", "#ffab1c", 0.24, metal=1.0)
+    c = bpy.data.objects.new("crown", None)
+    bpy.context.collection.objects.link(c)
+    c.parent, c.location, c.rotation_euler = root, (0, y, z), (math.radians(-4), math.radians(tilt), 0)
+    n, v, f = 5, [], []
+    m = n * 12
+    for i in range(m):
+        a = i / m * math.tau - math.pi / 2
+        peak = abs(((i / 12) % 1) - 0.5) * 2  # 1 at each point of the crown
+        top = 0.085 + 0.12 * peak**1.6
+        for rr, h in ((r, 0), (r * 1.04 + 0.03 * top / 0.2, top), (r * 0.98 + 0.03 * top / 0.2, top), (r * 0.93, 0)):
+            v.append((math.cos(a) * rr, math.sin(a) * rr, h))
+    for i in range(m):
+        j = (i + 1) % m
+        for q in range(4):
+            f.append((i * 4 + q, j * 4 + q, j * 4 + (q + 1) % 4, i * 4 + (q + 1) % 4))
+    add(c, (np.array(v), f), gold)
+    for h, w in ((0.012, 0.017), (0.066, 0.011)):
+        add(c, tube([(math.cos(a) * r * 1.02, math.sin(a) * r * 1.02, h) for a in np.linspace(0, math.tau, 49)], [w] * 49, 8), gold)
+    for i in range(n):
+        a = i / n * math.tau - math.pi / 2
+        add(c, ball((math.cos(a) * r * 1.2, math.sin(a) * r * 1.2, 0.222), 0.026), gold)
+        g = ["#e3263a", "#2f8fff", "#25b36b", "#2f8fff", "#25b36b"][i]
+        add(c, ball((math.cos(a) * r * 1.05, math.sin(a) * r * 1.05, 0.04), (0.026, 0.026, 0.022)), bit("gem" + g, g, 0.05, coat=1.0))
+
+
+def eyes(s, x, z, r, squash=1.12, pose="hello"):
+    """Big glossy eyes with a warm ring and two highlights; joy closes them, sorrow wells up in them."""
     for sx in (-1, 1):
         p, n = s.front(sx * x, z)
+        if pose == "win":
+            s.bare.append((p, r * 1.0))
+            arc = []
+            for a in np.linspace(-1.12, 1.12, 13):
+                q, _ = s.front(sx * x + math.sin(a) * r * 1.0, z + (math.cos(a) - 0.62) * r * 0.95, 0.008)
+                arc.append(q)
+            add(s.o, tube(arc, [0.012] + [0.019] * 11 + [0.012], 8), bit("eye", "#120a08", 0.05, coat=1.0))
+            continue
+        if pose == "lose":
+            brow = [s.front(sx * (x + k * r * 0.95), z + r * (1.62 - 0.5 * k), 0.012)[0] for k in np.linspace(-1, 0.9, 9)]
+            s.bare.append((brow[4], r * 0.6))
+            add(s.o, tube(brow, [0.008] + [0.014] * 7 + [0.007], 8), bit("brow", "#3a1f16", 0.6))
+            well = bit("tear", "#8fdcff", 0.02, coat=1.0, glow=0.35)
+            t, _ = s.front(sx * (x + r * 0.45), z - r * 1.55, 0.01)
+            s.bare.append((t, 0.036))
+            add(s.o, ball(t, (0.026, 0.022, 0.034)), well)
+            add(s.o, tube([t, t + np.array([0, 0.002, 0.03]), t + np.array([0, 0.006, 0.062])], [0.022, 0.013, 0.002], 10), well)
         c = p + np.array([0, 0.3 * r, 0])
         s.bare.append((p, r * 1.05))
         add(s.o, ball(c, (r, r * 0.8, r * squash)), bit("eye", "#120a08", 0.05, coat=1.0))
         add(s.o, ball(c + np.array([0.3 * r, -0.72 * r, 0.42 * r]), r * 0.27), bit("spark", "#ffffff", 0.3, glow=2.2))
         add(s.o, ball(c + np.array([-0.32 * r, -0.72 * r, -0.4 * r]), r * 0.13), bit("spark", "#ffffff"))
+
+
+def frown(s, z, w, x=0.0):
+    p, _ = s.front(x, z)
+    s.bare.append((p, w * 1.1))
+    arc = [s.front(x + math.sin(a) * w, z + (math.cos(a) - 1) * w * 0.75, 0.004)[0] for a in np.linspace(-1.15, 1.15, 13)]
+    add(s.o, tube(arc, [0.006] + [0.0115] * 11 + [0.006], 8), bit("mouth", "#5b1520", 0.45))
 
 
 def smile(s, x, z, w, h, tongue=True):
@@ -206,7 +279,7 @@ def smile(s, x, z, w, h, tongue=True):
 
 
 # ------------------------------------------------------------------ the crew
-def corgi():
+def corgi(pose="hello"):
     parts = [
         ball((0, 0.02, 0.36), (0.31, 0.27, 0.40)),
         ball((0, -0.08, 0.50), (0.24, 0.22, 0.26)),
@@ -216,32 +289,40 @@ def corgi():
         ball((0, -0.31, 0.90), (0.155, 0.18, 0.115)),
     ]
     for s in (-1, 1):
-        parts += [ball((s * 0.245, 0.0, 1.30), (0.115, 0.055, 0.20), (0, s * 14, 0)), ball((s * 0.285, 0.0, 1.43), (0.06, 0.04, 0.11), (0, s * 14, 0))]
-        parts += limb([(s * 0.25, -0.08, 0.58), (s * 0.27, -0.30, 0.50), (s * 0.24, -0.44, 0.52)], [0.12, 0.105, 0.095])
+        if pose == "lose":  # ears down
+            parts += [ball((s * 0.33, 0.0, 1.20), (0.105, 0.055, 0.19), (0, s * 72, 0)), ball((s * 0.46, 0.0, 1.14), (0.055, 0.04, 0.11), (0, s * 98, 0))]
+        else:
+            parts += [ball((s * 0.245, 0.0, 1.30), (0.115, 0.055, 0.20), (0, s * 14, 0)), ball((s * 0.285, 0.0, 1.43), (0.06, 0.04, 0.11), (0, s * 14, 0))]
+    parts += arms(pose, 0.25)
     c = paint(
         "#e58a2f",
         ("#fff6e8", blob(0, 0.86, 0.27, 0.17, -0.1)),
         ("#fff6e8", blob(0, 1.12, 0.055, 0.22, -0.1, 0.4)),
         ("#fff6e8", blob(0, 0.45, 0.2, 0.34, -0.08)),
-        ("#fff6e8", lambda x, y, z: (1 - smooth(y, -0.39, -0.33)) * (z < 0.66)),
-        ("#f3a9a0", lambda x, y, z: blob(0.262, 1.33, 0.06, 0.13, 0.0)(np.abs(x), y, z)),
+        ("#fff6e8", paws(pose)),
+        ("#f3a9a0", lambda x, y, z: blob(0.262, 1.33, 0.06, 0.13, 0.0)(np.abs(x), y, z) * (pose != "lose")),
     )
     s = Skin(parts, c, tinted("corgi skin"))
-    eyes(s, 0.158, 1.04, 0.074)
+    eyes(s, 0.158, 1.04, 0.074, pose=pose)
     p, _ = s.front(0, 0.955)
     s.bare.append((p, 0.06))
     add(s.o, ball(p + np.array([0, -0.005, 0.0]), (0.062, 0.05, 0.045)), bit("nose", "#1a1110", 0.18, coat=0.8))
-    smile(s, 0, 0.83, 0.095, 0.072)
+    if pose == "lose":
+        frown(s, 0.835, 0.062)
+    else:
+        smile(s, 0, 0.83, *((0.12, 0.092) if pose == "win" else (0.095, 0.072)))
     # A red scarf, its end blown back by the wind.
     ring = [(math.cos(a) * 0.285, math.sin(a) * 0.25 - 0.05, 0.735 + 0.02 * math.sin(a * 2)) for a in np.linspace(0, math.tau, 25)]
     red = surface("scarf", "#d9262e", "#b81c26", 30, 0.85, 0.01, 90)
     add(s.o, tube(ring, [0.062] * 25, 12), red)
     add(s.o, tube([(-0.2, -0.22, 0.73), (-0.36, -0.2, 0.70), (-0.52, -0.1, 0.76), (-0.68, -0.06, 0.70)], [0.05, 0.06, 0.055, 0.04], 10), red)
+    if pose == "win":
+        crown(s.o, 1.255, 0.165)
     s.fur(tinted("corgi fur", 0.55, 0, fur=True), 230000, lambda p: 0.046 * (1 - 0.55 * (1 - smooth(p[:, 1], -0.36, -0.2))) * np.where(p[:, 2] > 1.2, 0.6, 1))
     return s.o
 
 
-def cat():
+def cat(pose="hello"):
     parts = [
         ball((0, 0.02, 0.36), (0.28, 0.25, 0.40)),
         ball((0, -0.03, 0.99), (0.37, 0.31, 0.30)),
@@ -252,10 +333,15 @@ def cat():
     for s in (-1, 1):
         for k in range(6):
             t = k / 5
-            parts.append(ball((s * (0.215 + 0.075 * t), 0.0, 1.17 + 0.25 * t), (0.125 * (1 - t) + 0.018, 0.06 * (1 - t) + 0.018, 0.06), (0, s * 12, 0), 14))
-    parts += limb([(-0.24, -0.08, 0.58), (-0.26, -0.30, 0.50), (-0.23, -0.44, 0.52)], [0.11, 0.095, 0.09])
-    # The other paw waves hello.
-    parts += limb([(0.24, -0.06, 0.60), (0.44, -0.16, 0.72), (0.52, -0.22, 0.98), (0.51, -0.24, 1.10)], [0.11, 0.095, 0.09, 0.105])
+            wide = (0.125 * (1 - t) + 0.018, 0.06 * (1 - t) + 0.018, 0.06)
+            # A sad cat's ears go flat to the sides.
+            parts.append(ball((s * (0.25 + 0.24 * t), 0.02, 1.15 + 0.04 * t), wide, (0, s * 66, 0), 14) if pose == "lose" else ball((s * (0.215 + 0.075 * t), 0.0, 1.17 + 0.25 * t), wide, (0, s * 12, 0), 14))
+    if pose == "hello":
+        parts += limb([(-0.24, -0.08, 0.58), (-0.26, -0.30, 0.50), (-0.23, -0.44, 0.52)], [0.11, 0.095, 0.09])
+        # The other paw waves hello.
+        parts += limb([(0.24, -0.06, 0.60), (0.44, -0.16, 0.72), (0.52, -0.22, 0.98), (0.51, -0.24, 1.10)], [0.11, 0.095, 0.09, 0.105])
+    else:
+        parts += arms(pose, 0.24, r=0.11)
     stripe = lambda x, y, z: smooth(np.sin(z * 34 + np.abs(x) * 9), 0.35, 0.75) * smooth(np.abs(x) + y * 0.6, 0.16, 0.24) * (z < 1.16)
     c = paint(
         "#f7b52c",
@@ -263,33 +349,42 @@ def cat():
         ("#d98514", lambda x, y, z: smooth(np.cos(x * 58), 0.45, 0.8) * (np.abs(x) < 0.16) * smooth(z, 1.10, 1.15) * (1 - smooth(y, 0.0, 0.12))),
         ("#fffaf0", blob(0, 0.875, 0.22, 0.12, -0.1)),
         ("#fffaf0", blob(0, 0.42, 0.18, 0.32, -0.08)),
-        ("#fffaf0", lambda x, y, z: (1 - smooth(y, -0.39, -0.33)) * (z < 0.66)),
+        ("#fffaf0", paws(pose)),
         ("#ffd5cd", blob(0.51, 1.10, 0.055, 0.06, -0.2)),
-        ("#f59d98", lambda x, y, z: blob(0.25, 1.26, 0.07, 0.1, 0.0)(np.abs(x), y, z)),
+        ("#f59d98", lambda x, y, z: blob(0.25, 1.26, 0.07, 0.1, 0.0)(np.abs(x), y, z) * (pose != "lose")),
     )
     s = Skin(parts, c, tinted("cat skin"))
-    eyes(s, 0.155, 1.02, 0.076, 1.2)
+    eyes(s, 0.155, 1.02, 0.076, 1.2, pose)
     p, _ = s.front(0, 0.935)
     s.bare.append((p, 0.035))
     add(s.o, ball(p, (0.036, 0.03, 0.026)), bit("pink nose", "#ef7f86", 0.3, coat=0.5))
-    smile(s, 0, 0.853, 0.062, 0.052)
+    if pose == "lose":
+        frown(s, 0.868, 0.045)
+    else:
+        smile(s, 0, 0.853 if pose == "hello" else 0.84, *((0.092, 0.078) if pose == "win" else (0.062, 0.052)))
     for sx in (-1, 1):
         for k in (-1, 0, 1):
             q, _ = s.front(sx * 0.17, 0.90 + k * 0.022)
             e = q + np.array([sx * 0.27, -0.06, k * 0.06 + 0.01])
             add(s.o, tube([q, (q + e) / 2 + np.array([0, -0.02, 0.015]), e], [0.004, 0.0035, 0.0015], 5), bit("whisker", "#ffffff", 0.4))
+    if pose == "win":
+        crown(s.o, 1.225, 0.16)
     s.fur(tinted("cat fur", 0.55, 0, fur=True), 210000, lambda p: 0.038 * (1 - 0.5 * (1 - smooth(p[:, 1], -0.34, -0.2))) * np.where(p[:, 2] > 1.2, 0.55, 1))
     return s.o
 
 
-def penguin():
+def penguin(pose="hello"):
     parts = [
         ball((0, 0.0, 0.42), (0.36, 0.32, 0.46)),
         ball((0, -0.02, 0.98), (0.335, 0.30, 0.29)),
         ball((0, 0.0, 0.74), (0.30, 0.27, 0.2)),
-        ball((-0.38, -0.10, 0.55), (0.06, 0.13, 0.27), (12, 24, 0)),
-        ball((0.42, -0.10, 0.62), (0.06, 0.13, 0.27), (10, -46, 0)),
     ]
+    if pose == "win":
+        parts += [ball((s * 0.47, -0.10, 0.86), (0.06, 0.13, 0.28), (8, s * 42, 0)) for s in (-1, 1)]
+    elif pose == "lose":
+        parts += [ball((s * 0.365, -0.08, 0.50), (0.06, 0.13, 0.28), (10, s * -8, 0)) for s in (-1, 1)]
+    else:
+        parts += [ball((-0.38, -0.10, 0.55), (0.06, 0.13, 0.27), (12, 24, 0)), ball((0.42, -0.10, 0.62), (0.06, 0.13, 0.27), (10, -46, 0))]
     c = paint(
         "#22304f",
         ("#ffffff", both(blob(0.115, 1.0, 0.165, 0.185, -0.02, 0.12))),
@@ -298,17 +393,25 @@ def penguin():
         ("#ffcf5a", blob(0, 0.735, 0.17, 0.05, -0.05, 0.6)),
     )
     s = Skin(parts, c, tinted("penguin skin"))
-    eyes(s, 0.135, 1.035, 0.068, 1.15)
+    eyes(s, 0.135, 1.035, 0.068, 1.15, pose)
     p, _ = s.front(0, 0.95)
     s.bare.append((p, 0.09))
     beak = bit("beak", "#ff9a1f", 0.3, coat=0.4, sss=0.2)
     add(s.o, ball(p + np.array([0, -0.03, 0.012]), (0.095, 0.12, 0.036)), beak)
-    add(s.o, ball(p + np.array([0, -0.02, -0.03]), (0.07, 0.085, 0.028)), bit("beak low", "#e87c10", 0.35))
-    # Captain's cap.
+    low = 0.035 if pose == "win" else 0.0  # beak open in a cheer
+    add(s.o, ball(p + np.array([0, -0.02, -0.03 - low]), (0.07, 0.085, 0.028)), bit("beak low", "#e87c10", 0.35))
+    if low:
+        add(s.o, ball(p + np.array([0, -0.012, -0.022]), (0.066, 0.07, 0.036)), bit("mouth", "#5b1520", 0.45))
+    down = tinted("penguin down", 0.5, 0, fur=True)
+    if pose == "win":
+        crown(s.o, 1.215, 0.165)
+        s.fur(down, 210000, lambda p: np.full(len(p), 0.024))
+        return s.o
+    # Captain's cap; it slips when things go badly.
     felt = surface("cap", "#fbfaf5", "#efece2", 12, 0.8, 0.004, 80)
     navy = bit("cap band", "#1b2a52", 0.55)
     gold = bit("badge", "#ffc62e", 0.25, metal=0.9)
-    tilt = 7
+    tilt = -13 if pose == "lose" else 7
     cap = bpy.data.objects.new("cap", None)
     bpy.context.collection.objects.link(cap)
     cap.parent, cap.location, cap.rotation_euler = s.o, (0.02, -0.03, 1.2), (math.radians(8), math.radians(tilt), 0)
@@ -319,26 +422,34 @@ def penguin():
     add(cap, (v, f), bit("peak", "#101a36", 0.15, coat=1.0))
     add(cap, tube([(math.cos(a) * 0.25, math.sin(a) * 0.25, 0.03) for a in np.linspace(math.pi * 1.15, math.pi * 1.85, 16)], [0.011] * 16, 8), gold)
     add(cap, ball((0, -0.255, 0.085), (0.045, 0.02, 0.045)), gold)
-    s.fur(tinted("penguin down", 0.5, 0, fur=True), 210000, lambda p: np.full(len(p), 0.024))
+    s.fur(down, 210000, lambda p: np.full(len(p), 0.024))
     return s.o
 
 
-def turtle():
+def turtle(pose="hello"):
     parts = [
         ball((0, 0.0, 0.40), (0.30, 0.24, 0.40)),
         ball((0, -0.06, 0.74), (0.17, 0.16, 0.18)),
         ball((0, -0.12, 1.02), (0.325, 0.30, 0.27)),
         ball((0, -0.25, 0.94), (0.25, 0.2, 0.15)),
     ]
-    for s in (-1, 1):
-        parts += limb([(s * 0.24, -0.08, 0.56), (s * 0.33, -0.28, 0.50), (s * 0.29, -0.44, 0.53)], [0.115, 0.1, 0.1])
+    if pose == "hello":
+        for s in (-1, 1):
+            parts += limb([(s * 0.24, -0.08, 0.56), (s * 0.33, -0.28, 0.50), (s * 0.29, -0.44, 0.53)], [0.115, 0.1, 0.1])
+    else:
+        parts += arms(pose, 0.27, r=0.115)
     spots = lambda x, y, z: smooth(np.sin(x * 31 + 1) * np.sin(y * 29) * np.sin(z * 33), 0.42, 0.6) * smooth(z, 0.95, 1.1)
     c = paint("#6cbf45", ("#3f8f33", spots), ("#c9e67f", blob(0, 0.86, 0.22, 0.08, -0.1, 0.5)), ("#f5e3a4", blob(0, 0.40, 0.235, 0.33, -0.1, 0.12)), ("#f59a7e", both(blob(0.235, 0.955, 0.05, 0.035, -0.05, 0.5))))
     s = Skin(parts, c, tinted("turtle skin", 0.42, 0.2, 0.15, bump=0.004))
-    eyes(s, 0.15, 1.075, 0.076, 1.15)
-    p, _ = s.front(0, 0.92)
+    eyes(s, 0.15, 1.075, 0.076, 1.15, pose)
+    if pose == "win":
+        smile(s, 0, 0.895, 0.115, 0.078)
+        crown(s.o, 1.225, 0.165, -0.1)
+    elif pose == "lose":
+        frown(s, 0.925, 0.085)
     w = [(math.sin(a) * 0.14, 0, -math.cos(a) * 0.055) for a in np.linspace(-1.15, 1.15, 13)]
-    add(s.o, tube([s.front(x, 0.955 + z, 0.0)[0] for x, _, z in w], [0.006] + [0.0095] * 11 + [0.006], 8), bit("mouth", "#5b1520", 0.45))
+    if pose == "hello":
+        add(s.o, tube([s.front(x, 0.955 + z, 0.0)[0] for x, _, z in w], [0.006] + [0.0095] * 11 + [0.006], 8), bit("mouth", "#5b1520", 0.45))
     for sx in (-1, 1):
         q, _ = s.front(sx * 0.03, 1.0)
         add(s.o, ball(q, (0.009, 0.006, 0.012)), bit("nostril", "#2f6b26", 0.6))
@@ -358,7 +469,9 @@ def turtle():
     link(t, b.outputs[0], pr.inputs["Normal"])
     link(t, pr.outputs[0], N(t, "OutputMaterial").inputs[0])
     add(s.o, ball((0, 0.15, 0.46), (0.43, 0.27, 0.47), n=48), m)
-    add(s.o, tube([(math.cos(a) * 0.425, 0.04, 0.46 + math.sin(a) * 0.465) for a in np.linspace(0, math.tau, 49)], [0.052] * 49, 12), bit("rim", "#f0cf7a", 0.45, coat=0.3))
+    # Swept lying flat and then stood up: a tube along a vertical ring would twist where it runs straight up.
+    v, f = tube([(math.cos(a) * 0.425, math.sin(a) * 0.465, 0) for a in np.linspace(0, math.tau, 49)], [0.052] * 49, 12)
+    add(s.o, (np.stack([v[:, 0], 0.04 - v[:, 2], 0.46 + v[:, 1]], 1), f), bit("rim", "#f0cf7a", 0.45, coat=0.3))
     return s.o
 
 

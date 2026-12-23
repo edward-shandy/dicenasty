@@ -1,7 +1,30 @@
 import { GROUPS, SIDES, WONDER_TILES, isCountry, propertyTile } from './data/board.js';
 import { ECONOMY } from './data/economy.js';
 import { SKILL_OF, WORLD, type SkillId, type WorldEventId } from './data/world.js';
-import type { BuildOption, GameState, GroupId, Level, Player, PlayerId, PropertyTile, WinReason } from './types.js';
+import type { BuildOption, GameState, GroupId, Level, Player, PlayerId, PropertyTile, TeamId, WinReason } from './types.js';
+
+/** The player's team in 2v2, or null when everyone plays alone. */
+export const teamOf = (state: GameState, playerId: PlayerId): TeamId | null => state.players.find((p) => p.id === playerId)?.team ?? null;
+
+/** Whether two players are on the same side; everyone is on their own. */
+export function allied(state: GameState, a: PlayerId, b: PlayerId): boolean {
+  if (a === b) return true;
+  const team = teamOf(state, a);
+  return team !== null && team === teamOf(state, b);
+}
+
+/** The other player of a 2v2 team, or null. */
+export const partnerOf = (state: GameState, playerId: PlayerId): Player | null =>
+  state.players.find((p) => p.id !== playerId && allied(state, p.id, playerId)) ?? null;
+
+/** Everyone who wins if this player does: just them, or both partners. */
+export const sideOf = (state: GameState, playerId: PlayerId): Player[] => state.players.filter((p) => allied(state, p.id, playerId));
+
+/** Whether a tile belongs to this player or their partner. */
+export const heldBySide = (state: GameState, playerId: PlayerId, index: number): boolean => {
+  const owner = state.properties[index]?.owner;
+  return owner !== undefined && allied(state, owner, playerId);
+};
 
 /** Highest non-Landmark level this player may build right now. */
 export const buildCap = (player: Player): Level =>
@@ -44,15 +67,23 @@ export const ownedTiles = (state: GameState, playerId: PlayerId): number[] =>
 export const ownedCountries = (state: GameState, playerId: PlayerId): number[] =>
   ownedTiles(state, playerId).filter((i) => isCountry(propertyTile(i)));
 
-export const ownsAll = (state: GameState, playerId: PlayerId, tiles: readonly number[]): boolean =>
-  tiles.every((i) => state.properties[i]?.owner === playerId);
+/** Countries of a player and, in 2v2, their partner. */
+export const sideCountries = (state: GameState, playerId: PlayerId): number[] =>
+  Object.keys(state.properties)
+    .map(Number)
+    .filter((i) => isCountry(propertyTile(i)) && heldBySide(state, playerId, i))
+    .sort((a, b) => a - b);
+
+/** Whether this player holds every tile; partners count as one. */
+export const ownsAll = (state: GameState, playerId: PlayerId, tiles: readonly number[]): boolean => tiles.every((i) => heldBySide(state, playerId, i));
 
 export function ownsGroup(state: GameState, playerId: PlayerId, group: GroupId): boolean {
   return ownsAll(state, playerId, GROUPS[group]);
 }
 
+/** Wonders this player holds, together with their partner in 2v2. */
 export const wondersOwned = (state: GameState, playerId: PlayerId): number =>
-  WONDER_TILES.filter((i) => state.properties[i]?.owner === playerId).length;
+  WONDER_TILES.filter((i) => heldBySide(state, playerId, i)).length;
 
 export function rentFor(state: GameState, index: number): number {
   const prop = state.properties[index];
@@ -75,6 +106,10 @@ export const propertyValue = (state: GameState, playerId: PlayerId): number =>
 
 export const netWorth = (state: GameState, player: Player): number => player.cash + propertyValue(state, player.id);
 
+/** What a player and their partner are worth together. */
+export const sideWorth = (state: GameState, playerId: PlayerId): number =>
+  sideOf(state, playerId).reduce((sum, p) => sum + netWorth(state, p), 0);
+
 /** Levels a player can afford when buying an empty tile, capped by their laps. */
 export function buyOptions(tile: PropertyTile, player: Player, rate = 1): BuildOption[] {
   const maxLevel = isCountry(tile) ? buildCap(player) : 0;
@@ -87,7 +122,7 @@ export function buyOptions(tile: PropertyTile, player: Player, rate = 1): BuildO
   return options;
 }
 
-/** Levels a player can afford on their own tile; Landmark only once it is a Hotel. */
+/** Levels a player can afford on their own or their partner's tile; Landmark only once it is a Hotel. */
 export function upgradeOptions(state: GameState, index: number, player: Player): BuildOption[] {
   const prop = state.properties[index];
   const tile = propertyTile(index);
@@ -100,7 +135,7 @@ export function upgradeOptions(state: GameState, index: number, player: Player):
     .filter((o) => o.cost <= player.cash);
 }
 
-/** Returns how this player has won on ownership, if they have. */
+/** Returns how this player (with their partner, in 2v2) has won on ownership, if they have. */
 export function ownershipWin(state: GameState, playerId: PlayerId): WinReason | null {
   const completeGroups = (Object.keys(GROUPS) as unknown as GroupId[]).filter((g) => ownsGroup(state, playerId, Number(g) as GroupId));
   if (completeGroups.length >= 3) return 'TRIPLE_CROWN';

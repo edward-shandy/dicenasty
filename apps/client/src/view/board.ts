@@ -2,6 +2,7 @@ import { sound } from '../audio/sound';
 import { BOARD, TILE_COUNT, isCountry, rentFor } from '@dicenasty/engine';
 import type { GameState, PlayerId, Tile } from '@dicenasty/engine';
 import { CORNER_ICON, LEVEL_MARK, LEVEL_NAME, TOKEN_COLOR, TOKEN_EMOJI, WONDER_ICON, money, tileColor } from '../format';
+import { CORNER_COLOR, cornerUrl, isCorner as corner } from './corners';
 import { DiceView } from './dice';
 import { el, reducedMotion, scaled, sleep } from './dom';
 import type { BoardRenderer } from './renderer';
@@ -56,7 +57,7 @@ export class BoardView implements BoardRenderer {
     const isCorner = tile.index % 8 === 0;
     const node = el('div', {
       class: ['tile', isCorner && 'tile--corner', tile.kind === 'start' && 'tile--start', side && 'tile--side', side && `tile--${side}`],
-      style: `grid-row:${row};grid-column:${col};--group:${tileColor(tile.index)}`,
+      style: `grid-row:${row};grid-column:${col};--group:${corner(tile.kind) ? CORNER_COLOR[tile.kind] : tileColor(tile.index)}`,
       'data-tile': String(tile.index),
     });
     const activate = () => {
@@ -74,8 +75,10 @@ export class BoardView implements BoardRenderer {
     const art =
       tile.kind === 'country'
         ? el('img', { class: 'tile__flag', src: FLAG_URL[tile.flag], alt: '' })
-        : el('span', { class: 'tile__icon', 'aria-hidden': 'true' }, tile.kind === 'wonder' ? WONDER_ICON[tile.id] : CORNER_ICON[tile.kind]);
-    const name = tile.kind === 'start' ? 'GO' : tile.name;
+        : corner(tile.kind)
+          ? el('img', { class: ['tile__scene', `tile__scene--${tile.kind}`], src: cornerUrl(tile.kind, true), alt: '' })
+          : el('span', { class: 'tile__icon', 'aria-hidden': 'true' }, tile.kind === 'wonder' ? WONDER_ICON[tile.id] : CORNER_ICON[tile.kind]);
+    const name = tile.name;
     // The longest word sets the size of the name, so it always fits across the tile.
     const letters = Math.max(...name.split(' ').map((w) => w.length));
     const text = el('div', {}, el('div', { class: 'tile__name', style: `--letters:${letters}` }, name));

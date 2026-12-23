@@ -6,7 +6,9 @@ import type { Mood, Theme } from './theme';
 
 /** Models built in Blender by tools/blender/world: shared props, plus `<theme>`, `<theme>_a` and `<theme>_b` islands. */
 export const WONDERS = ['pyramids', 'machu-picchu', 'great-wall', 'moai'] as const;
-const PROPS = ['gondola', 'balloon', 'plane', 'cruise', 'yacht', 'dolphin', 'cloud', 'gull', 'frame', ...WONDERS] as const;
+/** What stands on START, Stranded Island, Grand Festival and Jet Travel. */
+export const CORNERS = ['corner-start', 'corner-island', 'corner-festival', 'corner-jet'] as const;
+const PROPS = ['gondola', 'balloon', 'plane', 'cruise', 'yacht', 'dolphin', 'cloud', 'gull', 'frame', ...CORNERS, ...WONDERS] as const;
 type IslandName = Theme | `${Theme}_a` | `${Theme}_b`;
 type PropName = (typeof PROPS)[number];
 

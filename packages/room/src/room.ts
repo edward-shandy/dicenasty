@@ -51,12 +51,16 @@ function eventMs(e: GameEvent): number {
     case 'DEAL':
     case 'DEMOLISHED':
     case 'RENT_WAIVED':
+    case 'FREE_STAY':
       return 700;
+    case 'LIFELINE':
+      return 1_100;
+    // The corner's banner crosses the screen.
     case 'FESTIVAL':
-      return 600;
-    case 'TAX_PAID':
     case 'STRANDED':
     case 'JET_READY':
+      return 1_700;
+    case 'TAX_PAID':
     case 'BOUGHT':
     case 'BUILT':
       return 500;
@@ -104,6 +108,8 @@ export interface RoomData {
   phase: 'lobby' | 'playing' | 'over';
   hostCid: string | null;
   seatCount: number;
+  /** 2v2. Missing in rooms saved before this existed. */
+  teams?: boolean;
   seats: SeatData[];
   game: GameState | null;
   /** Seats the server plays this game. */
@@ -148,6 +154,7 @@ export class RoomCore {
       phase: 'lobby',
       hostCid: null,
       seatCount: 2,
+      teams: false,
       seats: SEAT_IDS.map((id, i) => ({ id, token: SEAT_TOKENS[i], name: TOKEN_NAME[SEAT_TOKENS[i]], cid: null, connected: false, goneAt: null })),
       game: null,
       bots: [],
@@ -166,6 +173,7 @@ export class RoomCore {
       phase: d.phase,
       seatCount: d.seatCount,
       host: host?.id ?? null,
+      teams: !!d.teams,
       seats: d.seats.map((s) => ({
         id: s.id,
         token: s.token,
@@ -242,9 +250,29 @@ export class RoomCore {
         if (!isHost || d.phase !== 'lobby') return fail('Only the host can change seats');
         const lastTaken = d.seats.reduce((max, s, i) => (s.cid ? i + 1 : max), 0);
         const count = Number(msg.count);
+        if (d.teams) return fail('2v2 needs all four seats');
         if (!Number.isInteger(count) || count < 2 || count > 4 || count < lastTaken) return fail('Those seats are taken');
         d.seatCount = count;
         return [this.roomOut()];
+      }
+      case 'teams':
+        if (!isHost || d.phase !== 'lobby') return fail('Only the host can change the mode');
+        d.teams = msg.on === true;
+        if (d.teams) d.seatCount = 4;
+        return [this.roomOut()];
+      case 'sit': {
+        const to = d.seats.find((s) => s.id === msg.seat);
+        if (!seat || !to || to === seat || d.phase !== 'lobby') return [];
+        if (to.cid && !isHost) return fail('That seat is taken');
+        const { cid: theirCid, name: theirName, connected, goneAt } = to;
+        // A name typed by a person moves with them; an open seat keeps the explorer's own.
+        const keep = (name: string, from: SeatData, at: SeatData) => (name === TOKEN_NAME[from.token] ? TOKEN_NAME[at.token] : name);
+        Object.assign(to, { cid: seat.cid, name: keep(seat.name, seat, to), connected: seat.connected, goneAt: seat.goneAt });
+        Object.assign(seat, { cid: theirCid, name: theirCid ? keep(theirName, to, seat) : TOKEN_NAME[seat.token], connected, goneAt });
+        d.seatCount = Math.max(d.seatCount, d.seats.indexOf(to) + 1);
+        const moved: Out[] = [{ to: cid, msg: { t: 'welcome', you: to.id } }];
+        if (theirCid) moved.push({ to: theirCid, msg: { t: 'welcome', you: seat.id } });
+        return [...moved, this.roomOut()];
       }
       case 'start':
         if (!isHost || d.phase !== 'lobby') return fail('Only the host can start the game');
@@ -332,7 +360,7 @@ export class RoomCore {
     }
     for (const s of seats) if (!s.cid) s.name = `${TOKEN_NAME[s.token]} Bot`;
     const seed = Math.floor(Math.random() * 2 ** 31);
-    d.game = createGame({ seed, players: seats.map(({ id, name, token }) => ({ id, name, token })) });
+    d.game = createGame({ seed, players: seats.map(({ id, name, token }) => ({ id, name, token })), config: { teams: !!d.teams } });
     d.phase = 'playing';
     d.version++;
     d.busyUntil = now + OPENING_MS;

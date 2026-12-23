@@ -60,6 +60,44 @@ describe('lobby', () => {
     expect(room.view().seatCount).toBe(4);
   });
 
+  it('lets the host turn on 2v2, which always plays with four', () => {
+    const room = RoomCore.create('ABCD');
+    room.join(A, 'Ana', 0);
+    room.join(B, 'Budi', 0);
+    expect(msgs(room.message(B, { t: 'teams', on: true }, 0), 'error')).toHaveLength(1);
+    room.message(A, { t: 'teams', on: true }, 0);
+    expect(room.view()).toMatchObject({ teams: true, seatCount: 4 });
+    expect(msgs(room.message(A, { t: 'seats', count: 3 }, 0), 'error')).toHaveLength(1);
+    room.message(A, { t: 'start' }, 0);
+    expect(room.data.game!.players.map((p) => p.team)).toEqual([0, 1, 0, 1]);
+  });
+
+  it('moves a player to an open seat, so friends can team up', () => {
+    const room = RoomCore.create('ABCD');
+    room.join(A, 'Ana', 0);
+    room.join(B, '', 0);
+    const outs = room.message(B, { t: 'sit', seat: 'p3' }, 0);
+    expect(outs[0]).toEqual({ to: B, msg: { t: 'welcome', you: 'p3' } });
+    expect(room.view().seats.map((s) => [s.name, s.kind])).toEqual([
+      ['Ana', 'human'],
+      ['Cat', 'open'],
+      ['Penguin', 'human'],
+      ['Turtle', 'open'],
+    ]);
+    expect(room.view().seatCount).toBe(3);
+    expect(msgs(room.message(B, { t: 'sit', seat: 'p1' }, 0), 'error')).toHaveLength(1);
+  });
+
+  it('lets the host trade places with someone and stay host', () => {
+    const room = RoomCore.create('ABCD');
+    room.join(A, 'Ana', 0);
+    room.join(B, 'Budi', 0);
+    const outs = room.message(A, { t: 'sit', seat: 'p2' }, 0);
+    expect(msgs(outs, 'welcome').map((o) => [o.to, (o.msg as { you: string }).you])).toEqual([[A, 'p2'], [B, 'p1']]);
+    expect(room.view().host).toBe('p2');
+    expect(room.view().seats.slice(0, 2).map((s) => s.name)).toEqual(['Budi', 'Ana']);
+  });
+
   it('turns late joiners into spectators once the game runs', () => {
     const room = started();
     const outs = room.join(C, 'Citra', 2_000);

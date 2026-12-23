@@ -3,6 +3,8 @@ export const ECONOMY = {
   startingCash: 20_000,
   /** Extra starting cash per seat after the first, to offset first-mover advantage. */
   seatCashBonus: 2_000,
+  /** The same in 2v2, per seat: partners play seats 1 and 3, or 2 and 4. */
+  teamSeatCash: [0, 2_000, 2_000, 3_000],
   salary: 1_500,
   bail: 1_000,
   maxRounds: 25,

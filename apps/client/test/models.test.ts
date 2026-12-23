@@ -16,14 +16,14 @@ describe('model downloads', () => {
       }
   });
 
-  it('keeps everything a match downloads under 1.8 MB, whatever the theme', () => {
+  it('keeps everything a match downloads under 2.1 MB, whatever the theme', () => {
     const board = ['commercial', 'suburban'].flatMap((d) => files(d).map((f) => size(`${d}/${f}`)));
     const isIsland = (f: string): boolean => THEMES.some((t) => f.startsWith(t));
     const props = files('world').filter((f) => !isIsland(f));
     for (const theme of THEMES) {
       const islands = files('world').filter((f) => f.startsWith(theme));
       const total = [...board, ...[...props, ...islands].map((f) => size(`world/${f}`))].reduce((a, b) => a + b, 0);
-      expect(total, theme).toBeLessThan(1.8e6);
+      expect(total, theme).toBeLessThan(2.1e6);
     }
   });
 });

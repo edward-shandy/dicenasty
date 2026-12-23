@@ -179,6 +179,8 @@ function joinRoom(code: string, name: string): void {
         net.rename(n);
       },
       setSeats: (count) => net.send({ t: 'seats', count }),
+      setTeams: (on) => net.send({ t: 'teams', on }),
+      sit: (seat) => net.send({ t: 'sit', seat }),
       start: () => net.send({ t: 'start' }),
       leave,
     });
@@ -201,7 +203,7 @@ function joinRoom(code: string, name: string): void {
     if (room !== net) return new Promise<never>(() => {});
     const seats: Seat[] = first.state.players.map((p) => {
       const seat = lastRoom?.seats.find((s) => s.id === p.id);
-      return { id: p.id, name: p.name, token: p.token, bot: seat?.kind === 'bot', you: p.id === you };
+      return { id: p.id, name: p.name, token: p.token, bot: seat?.kind === 'bot', you: p.id === you, team: p.team };
     });
     const g = new Game(host, seats, first.state.seed, make3D, () => {}, () => {}, {
       you,

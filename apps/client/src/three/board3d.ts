@@ -12,10 +12,12 @@ import { loadMatch } from './stages';
 import { Marks } from './marks';
 import { setTiles } from '../view/moments';
 import { WONDERS, World, paint, prop, toWorld, worldTime } from './world';
+import { Corners, JET_TILE } from './corners';
 import { DriftLanterns, Halos, bakeLamps, findLamps, releaseLamps } from './lights';
 import { Surf } from './surf';
 import type { Mood, Theme } from './theme';
 import { TileLabels } from './labels';
+import { TEAM } from '../view/teams';
 import { GOLD, building, cachedMaterials, mat, token, wonder } from './models';
 import { release } from './release';
 import { LOT, TileFace, dieFaceTextures, loadFlag } from './textures';
@@ -70,6 +72,15 @@ const CLUSTER = [
   [0.2, -0.17],
   [-0.2, 0.19],
   [0.2, 0.19],
+];
+
+/** On a corner tokens line up in front of what stands there: to the right and toward the camera, per number of tokens. */
+const CORNER_SPOTS: [number, number][][] = [
+  [],
+  [[0, 0.17]],
+  [[-0.2, 0.17], [0.2, 0.17]],
+  [[-0.37, 0.08], [0, 0.2], [0.37, 0.08]],
+  [[-0.6, 0.03], [-0.2, 0.17], [0.2, 0.17], [0.6, 0.03]],
 ];
 
 /** The lacquer band around the board, in a colour that belongs to the world. */
@@ -216,6 +227,7 @@ export class Board3D implements BoardRenderer {
   private pickable = new Set<number>();
   private readonly labels = new TileLabels();
   private readonly marks = new Marks();
+  private readonly corners = new Corners();
   /** Tiles still ahead of a walking token, lit until it has stepped on them. */
   private readonly trail = new Set<number>();
   private readonly pinLayer = el('div', { class: 'pins' });
@@ -294,7 +306,7 @@ export class Board3D implements BoardRenderer {
     this.turnRing = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.035, 8, 32), mat(GOLD, { emissive: '#ffb627' }));
     this.turnRing.rotation.x = -Math.PI / 2;
     this.scene.add(this.turnRing);
-    this.scene.add(this.hoverFrame, this.marks.group);
+    this.scene.add(this.hoverFrame, this.marks.group, this.corners.group);
 
     const canvas = this.renderer.domElement;
     canvas.addEventListener('pointermove', (e) => this.onPointerMove(e));
@@ -572,7 +584,7 @@ export class Board3D implements BoardRenderer {
     for (const p of state.players) {
       let view = this.tokens.get(p.id);
       if (!view) {
-        view = { group: token(p.token), hop: null, out: false };
+        view = { group: token(p.token, p.team === undefined ? undefined : TEAM[p.team].color), hop: null, out: false };
         this.scene.add(view.group);
         this.tokens.set(p.id, view);
       }
@@ -603,10 +615,14 @@ export class Board3D implements BoardRenderer {
 
   private tokenSpot(tile: number, i: number, count: number): THREE.Vector3 {
     const rect = TILE_RECTS[tile];
+    if (rect.side === 'corner') {
+      const [right, near] = CORNER_SPOTS[count][i].map((d) => d * Math.SQRT1_2);
+      return new THREE.Vector3(rect.x + near + right, TILE_HEIGHT, rect.z + near - right);
+    }
     const size = Math.min(rect.w, rect.d);
     const dir = awayFromCamera(rect);
     // Stand where the building lot meets the label, so the country name stays readable in front.
-    const outer = rect.side === 'corner' ? 0 : -(dir.x !== 0 ? rect.w : rect.d) * (0.5 - LOT);
+    const outer = -(dir.x !== 0 ? rect.w : rect.d) * (0.5 - LOT);
     const [dx, dz] = count === 1 ? [0, 0] : CLUSTER[i];
     return new THREE.Vector3(rect.x - dir.x * outer + dx * size, TILE_HEIGHT, rect.z - dir.z * outer + dz * size);
   }
@@ -628,10 +644,24 @@ export class Board3D implements BoardRenderer {
   }
 
   async fly(playerId: PlayerId, to: number): Promise<void> {
-    const ms = reducedMotion() ? 60 : 700;
-    this.startHop(playerId, to, scaled(ms), 2.6);
+    const view = this.tokens.get(playerId);
+    // From the airport the jet itself takes them there.
+    const jet = view && this.shownAt.get(playerId) === JET_TILE && !reducedMotion() ? this.corners.takeOff() : null;
+    const ms = reducedMotion() ? 60 : jet ? 1_500 : 700;
+    this.startHop(playerId, to, scaled(ms), jet ? 2 : 2.6);
+    if (jet && view?.hop) {
+      const way = view.hop.to.clone().sub(view.hop.from);
+      jet.rotation.y = Math.atan2(way.x, way.z);
+      jet.scale.setScalar(1.35);
+      jet.position.y = -0.06;
+      view.group.add(jet);
+    }
     await sleep(ms);
     this.finishHop(playerId);
+    if (jet) {
+      jet.removeFromParent();
+      this.corners.land();
+    }
   }
 
   private startHop(playerId: PlayerId, to: number, duration: number, height: number): void {
@@ -933,7 +963,7 @@ export class Board3D implements BoardRenderer {
       this.scene.add(this.lanterns.mesh);
     }
     // The board has a lamp under every arch; dim ones, or its edge would outshine the tiles.
-    const lamps = [...findLamps([this.rim], 0.3), ...this.world.lit.flatMap((island) => findLamps([island], 1.15)), ...(this.lanterns?.lamps ?? [])];
+    const lamps = [...findLamps([this.rim], 0.3), ...findLamps([this.corners.group], 0.5), ...this.world.lit.flatMap((island) => findLamps([island], 1.15)), ...(this.lanterns?.lamps ?? [])];
     bakeLamps(lamps);
     this.halos = new Halos(lamps, this.mood === 'night' ? this.world.meadows(this.lite ? 20 : 60) : [], worldTime);
     this.scene.add(this.halos.points);
@@ -1163,6 +1193,7 @@ export class Board3D implements BoardRenderer {
     this.adaptQuality((now - this.lastFrame) / 1000);
     this.fleet.update((now - this.lastFrame) / 1000, t);
     this.world.update(t);
+    this.corners.update(t);
     this.lastFrame = now;
 
     for (const view of this.tokens.values()) {

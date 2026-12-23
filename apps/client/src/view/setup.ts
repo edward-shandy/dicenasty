@@ -3,6 +3,7 @@ import type { Mood, Theme } from '../three/theme';
 import { crewCard, crewPage, portrait } from './crew';
 import { el } from './dom';
 import type { Seat } from './hud';
+import { TEAM, TEAMS, swapPartners, teamOfSeat } from './teams';
 import { MOOD_NAME, WORLD_NAME } from './voyage';
 
 const DEFAULT_SEATS: (Seat & { on: boolean })[] = [
@@ -24,6 +25,7 @@ export interface OnlineSetup {
 const NAME_KEY = 'dicenasty:name';
 const LEVEL_KEY = 'dicenasty:bot-level';
 const RULES_KEY = 'dicenasty:rules';
+const TEAMS_KEY = 'dicenasty:teams';
 
 /** Optional rules for local games, remembered per browser; both are on unless turned off. */
 export function savedRules(): Pick<GameConfig, 'skills' | 'events'> {
@@ -32,6 +34,13 @@ export function savedRules(): Pick<GameConfig, 'skills' | 'events'> {
   } catch {
     return { skills: true, events: true };
   }
+}
+
+/** Two teams' cards with VS between them, for the setup screen and the lobby. */
+export function teamRow([sun, moon]: HTMLElement[][], ...middle: HTMLElement[]): HTMLElement[] {
+  const side = (t: 0 | 1, cards: HTMLElement[]) =>
+    el('section', { class: 'team-side', 'data-team': t, 'aria-label': TEAM[t].name }, el('h2', { class: 'team-side__name' }, el('span', { 'aria-hidden': 'true' }, TEAM[t].emblem), ` ${TEAM[t].name}`), el('div', { class: 'team-side__cards' }, ...cards));
+  return [side(0, sun), el('div', { class: 'versus' }, el('b', { class: 'versus__vs' }, 'VS'), ...middle), side(1, moon)];
 }
 
 const LEVEL_HINT: Record<BotLevel, string> = {
@@ -66,10 +75,13 @@ export function renderSetup(
   online: OnlineSetup,
   onBack: () => void,
 ): void {
+  let teams = previous ? previous.some((p) => p.team !== undefined) : localStorage.getItem(TEAMS_KEY) === '1';
   const seats = DEFAULT_SEATS.map((d) => {
     const prev = previous?.find((p) => p.id === d.id);
     return prev ? { ...prev, on: true } : { ...d, on: previous ? false : d.on };
   });
+  // Playing order: in 2v2 it decides who partners whom, so a rematch keeps the order it had.
+  let order = previous && teams ? previous.map((p) => seats.findIndex((s) => s.id === p.id)) : seats.map((_, i) => i);
 
   const start = el('button', { class: 'btn play__start', type: 'button' }, 'START GAME');
   const tally = el('p', { class: 'play__tally', 'aria-live': 'polite' });
@@ -82,6 +94,7 @@ export function renderSetup(
     levelRow.classList.toggle('is-idle', !bots);
   };
 
+  const updates: (() => void)[] = [];
   const cards = seats.map((seat, i) => {
     const name = el('input', { class: 'crew-card__name', type: 'text', value: seat.name, maxlength: 12, 'aria-label': `Player ${i + 1} name`, autocomplete: 'off', spellcheck: 'false' });
     name.addEventListener('focus', () => name.select());
@@ -106,9 +119,12 @@ export function renderSetup(
     const sync = () => {
       buttons.forEach((b, k) => b.setAttribute('aria-pressed', String(choices[k].on === seat.on && (!seat.on || choices[k].bot === seat.bot))));
       card.classList.toggle('is-off', !seat.on);
+      // Two against two takes everyone.
+      if (choices[2]) buttons[2].hidden = teams;
       name.disabled = !seat.on;
       syncSeats();
     };
+    updates.push(sync);
     sync();
     return card;
   });
@@ -132,25 +148,65 @@ export function renderSetup(
   levelRow.append(el('b', {}, 'Bot level'), el('div', { class: 'segmented', role: 'group', 'aria-label': 'Bot level' }, ...levelButtons), hint);
 
   const rules = savedRules();
-  const crew = el('div', { class: ['crew', !rules.skills && 'crew--no-skills'] }, ...cards);
+  const crew = el('div', { class: 'crew' });
+  const swap = el('button', { class: 'versus__swap', type: 'button' }, el('span', { 'aria-hidden': 'true' }, '⇄'), 'Swap partners');
+  swap.addEventListener('click', () => {
+    order = swapPartners(order);
+    layOut();
+    swap.focus({ preventScroll: true });
+  });
+  /** One row of four, or two teams of two facing each other. */
+  const layOut = () => {
+    crew.className = ['crew', teams && 'crew--teams', !rules.skills && 'crew--no-skills'].filter(Boolean).join(' ');
+    if (!teams) order = seats.map((_, i) => i);
+    order.forEach((s, place) => (cards[s].querySelector('.crew-card__seat')!.textContent = `P${place + 1}`));
+    if (teams) crew.replaceChildren(...teamRow(TEAMS.map((t) => order.filter((_, place) => teamOfSeat(place) === t).map((s) => cards[s])), swap));
+    else crew.replaceChildren(...cards);
+  };
+  const formats = [
+    { label: 'Free for all', icon: '👑', hint: 'Every explorer for themselves.', teams: false },
+    { label: '2 vs 2', icon: '🤝', hint: 'Partners share colour sets, Wonders and the win.', teams: true },
+  ];
+  const formatHint = el('small', { 'aria-live': 'polite' });
+  const formatButtons = formats.map((f) => {
+    const b = el('button', { type: 'button' }, el('span', { 'aria-hidden': 'true' }, f.icon), ` ${f.label}`);
+    b.addEventListener('click', () => setFormat(f.teams));
+    return b;
+  });
+  const setFormat = (on: boolean) => {
+    teams = on;
+    localStorage.setItem(TEAMS_KEY, on ? '1' : '0');
+    if (on) for (const s of seats) s.on = true;
+    formatButtons.forEach((b, i) => b.setAttribute('aria-pressed', String(formats[i].teams === on)));
+    formatHint.textContent = formats[Number(on)].hint;
+    layOut();
+    updates.forEach((run) => run());
+  };
+  setFormat(teams);
   const ruleToggle = (key: 'skills' | 'events', label: string, hint: string) => {
     const box = el('input', { type: 'checkbox', role: 'switch' });
     box.checked = !!rules[key];
     box.addEventListener('change', () => {
       rules[key] = box.checked;
       localStorage.setItem(RULES_KEY, JSON.stringify(rules));
-      crew.classList.toggle('crew--no-skills', !rules.skills);
+      layOut();
     });
     return el('label', { class: 'play__rule' }, el('b', {}, label), box, el('small', {}, hint));
   };
 
   start.addEventListener('click', () =>
-    onStart(seats.filter((s) => s.on).map(({ id, name, token, bot }) => (bot ? { id, name, token, bot, level } : { id, name, token, bot }))),
+    onStart(
+      order
+        .map((i) => seats[i])
+        .filter((s) => s.on)
+        .map(({ id, name, token, bot }, place) => ({ id, name, token, bot, ...(bot && { level }), ...(teams && { team: teamOfSeat(place) }) })),
+    ),
   );
 
   const local = el(
     'div',
     { class: 'play__pane', id: 'pane-local', role: 'tabpanel' },
+    el('div', { class: 'play__format' }, el('div', { class: 'play__formats', role: 'group', 'aria-label': 'Game mode' }, ...formatButtons), formatHint),
     crew,
     el(
       'div',

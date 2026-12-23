@@ -618,42 +618,6 @@ def alpine():
 
 
 # ================================================================== 5. Sky Harbour (Jet Travel)
-def airliner(b, x, y, z, a, s=1.0, stripe="#2f7fd6", node="static"):
-    prof = [(0.004, -0.36), (0.022, -0.32), (0.042, -0.22), (0.05, -0.1), (0.05, 0.16), (0.044, 0.24), (0.028, 0.3), (0.006, 0.325)]
-    v, f = lathe(prof, 14)
-    v = np.stack([v[:, 2], v[:, 1], v[:, 0]], 1)
-    v[:, 2] += np.clip(-v[:, 0] - 0.14, 0, 1) * 0.12
-    f = [q[::-1] for q in f]
-    b.add((v, f), "#ffffff", at=(x, y, z + 0.085 * s), rot=a, scale=s, mat=GLOSS, node=node, angle=60, vary=0)
-    # Window line and belly stripe as thin shells.
-    for off, zz, h, col in ((0.049, 0.012, 0.012, "#2b3d5c"), (0.0495, -0.014, 0.014, stripe)):
-        for sd in (-1, 1):
-            p = local(x, y, a, 0.0, sd * off * s)
-            b.add(box(0.42, 0.006, h, 0.001), col, at=(*p, z + (0.085 + zz - h / 2) * s), rot=a, scale=s, node=node, vary=0, ao=False)
-    p = local(x, y, a, 0.262 * s, 0)
-    b.add(box(0.04, 0.052, 0.018, 0.003), "#2b3d5c", at=(*p, z + 0.1 * s), rot=a, scale=s, mat=GLOSS, node=node, vary=0, ao=False)
-
-    def wing(root, tip, x0, sweep, span, zz, th=0.009, col="#f4f7fb"):
-        for sd in (-1, 1):
-            pts = [(x0 + root / 2, 0.03 * sd, zz), (x0 - root / 2, 0.03 * sd, zz), (x0 - sweep - tip / 2, span * sd, zz + span * 0.12), (x0 - sweep + tip / 2, span * sd, zz + span * 0.12)]
-            v = np.array(pts + [(q[0], q[1], q[2] + th) for q in pts], float)
-            f = orient(v, [(0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], v.mean(0))
-            b.add((v, f), col, at=(x, y, z + 0.085 * s), rot=a, scale=s, node=node, vary=0, mat=GLOSS)
-
-    wing(0.15, 0.05, 0.03, 0.15, 0.34, -0.03)
-    wing(0.075, 0.035, -0.29, 0.06, 0.13, 0.03)
-    v = np.array([(-0.2, -0.005, 0.045), (-0.33, -0.005, 0.045), (-0.37, -0.005, 0.19), (-0.31, -0.005, 0.19), (-0.2, 0.005, 0.045), (-0.33, 0.005, 0.045), (-0.37, 0.005, 0.19), (-0.31, 0.005, 0.19)], float)
-    f = orient(v, [(0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)], v.mean(0))
-    b.add((v, f), stripe, at=(x, y, z + 0.085 * s), rot=a, scale=s, node=node, vary=0, mat=GLOSS)
-    for sd in (-1, 1):
-        p = local(x, y, a, 0.04 * s, sd * 0.13 * s)
-        v, f = lathe([(0.012, -0.045), (0.02, -0.02), (0.021, 0.035), (0.015, 0.04)], 10)
-        v = np.stack([v[:, 2], v[:, 1], v[:, 0]], 1)
-        b.add((v, [q[::-1] for q in f]), stripe, at=(*p, z + 0.052 * s), rot=a, scale=s, node=node, vary=0, mat=GLOSS)
-    if node == "static":
-        for u, w in ((0.22, 0), (-0.03, 0.05), (-0.03, -0.05)):
-            p = local(x, y, a, u * s, w * s)
-            b.add(cyl(0.012, 0.012, 0.05, 6), "#2b2f3a", at=(*p, z), scale=s)
 
 
 # ================================================================== 6. Sakura
@@ -1234,6 +1198,16 @@ def vehicles():
         b.add((v, [(0, 1, 2, 3), (3, 2, 1, 0), (3, 2, 4), (4, 2, 3)]), "#ffffff", node=node, vary=0)
         b.parts[-1] = (*b.parts[-1][:2], np.array([hexc("#ffffff")] * 2 + [hexc("#dfe6ee")] * 2 + [hexc("#4a5263")]), *b.parts[-1][3:])
     save(b, "gull")
+
+
+def gondola():
+    b = Builder(2)
+    b.add(box(0.075, 0.055, 0.06, 0.012), "#d8342b", at=(0, 0, -0.105), mat=GLOSS)
+    b.add(box(0.077, 0.057, 0.026, 0.006), "#bfe4f5", at=(0, 0, -0.082), mat=GLOSS)
+    b.add(box(0.08, 0.06, 0.01, 0.003), "#fff6e6", at=(0, 0, -0.045))
+    b.add(box(0.006, 0.006, 0.05, 0.001), "#3b4048", at=(0, 0, -0.04))
+    b.add(box(0.03, 0.01, 0.012, 0.002), "#3b4048", at=(0, 0, 0.0))
+    save(b, "gondola")
 
 
 ALL = [nusantara, volcano, mediterranean, alpine, sakura, vehicles, gondola, nusantara_a, nusantara_b, sakura_a, sakura_b, mediterranean_a, mediterranean_b, alpine_a, alpine_b, volcano_a, volcano_b]
