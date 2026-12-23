@@ -1,4 +1,5 @@
 import type { FortuneCardId } from './data/fortune.js';
+import type { DieId, Gear, LuckId } from './data/gear.js';
 import type { ActiveWorldEvent, SkillId, WorldEventId } from './data/world.js';
 
 export type PlayerId = string;
@@ -60,6 +61,8 @@ export interface Player {
   /** Times this player has passed START; unlocks higher building levels. */
   laps: number;
   bankrupt: boolean;
+  /** The card and die they brought. Missing for bots and in games saved before cards existed. */
+  gear?: Gear;
   /** 2v2 only: the team this player belongs to. */
   team?: TeamId;
   /** 2v2 only: the partner has already bailed this player out. */
@@ -103,6 +106,12 @@ export type Action =
 
 export type WinReason = 'LAST_STANDING' | 'TRIPLE_CROWN' | 'SIDE_SWEEP' | 'WONDER_COLLECTOR' | 'RICHEST';
 
+/** One tile away from winning on ownership: how, and which tile would do it. */
+export interface Reach {
+  tile: number;
+  reason: WinReason;
+}
+
 export type MoveVia = 'roll' | 'jet' | 'card' | 'triple-doubles';
 
 export type GameEvent =
@@ -124,6 +133,10 @@ export type GameEvent =
   | { type: 'INSURANCE_GAINED'; playerId: PlayerId; insurance: number }
   | { type: 'RENT_WAIVED'; playerId: PlayerId; ownerId: PlayerId; tile: number; amount: number }
   | { type: 'SKILL'; playerId: PlayerId; skill: SkillId; amount: number }
+  /** A card's or die's luck struck; `amount` is the money it made or saved, 0 when it isn't about money. */
+  | { type: 'LUCK'; playerId: PlayerId; luck: LuckId; amount: number }
+  /** The die paid for a double. */
+  | { type: 'DIE_BONUS'; playerId: PlayerId; die: DieId; amount: number }
   | { type: 'WORLD_EVENT'; event: ActiveWorldEvent }
   | { type: 'WORLD_EVENT_ENDED'; event: WorldEventId }
   | { type: 'SHIELD_GAINED'; playerId: PlayerId; shields: number }
@@ -137,13 +150,15 @@ export type GameEvent =
   | { type: 'ESCAPED'; playerId: PlayerId; how: 'doubles' | 'bail' }
   | { type: 'JET_READY'; playerId: PlayerId }
   | { type: 'SOLD'; playerId: PlayerId; tile: number; amount: number }
+  /** A rent or gift that nothing could cover: whoever it was owed to gets the debtor's places as they stand. */
+  | { type: 'INHERITED'; playerId: PlayerId; fromId: PlayerId; tiles: number[] }
   | { type: 'BANKRUPT'; playerId: PlayerId; creditorId: PlayerId | null }
   | { type: 'GAME_OVER'; winnerId: PlayerId; reason: WinReason };
 
 export interface GameConfig {
   maxRounds: number;
   startingCash: number;
-  /** Explorer skills: each token's passive perk. */
+  /** Every ability: skills, card luck and dice powers. Off is a Classic game. */
   skills: boolean;
   /** World events drawn every few rounds. */
   events: boolean;

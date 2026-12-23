@@ -6,12 +6,16 @@ import {
   FORTUNE_AMOUNTS,
   FORTUNE_DECK,
   RuleError,
+  SIDES,
+  WONDER_TILES,
   createGame,
   DEFAULT_SEATS,
   legalActions,
   levelCost,
   netWorth,
+  newReaches,
   propertyTile,
+  reaches,
   rentFor,
   step,
 } from '../src/index.js';
@@ -346,14 +350,34 @@ describe('bankruptcy', () => {
     return s;
   }
 
-  it('sells everything, pays what it can and ends a 2-player game', () => {
+  it('hands everything over, pays what it can and ends a 2-player game', () => {
     const s = roll(broke(2), 1, 2);
     expect(player(s, 'p1').bankrupt).toBe(true);
     expect(player(s, 'p1').cash).toBe(0);
-    expect(s.properties[VIETNAM]).toBeUndefined();
-    expect(player(s, 'p2').cash).toBe(ECONOMY.startingCash + ECONOMY.seatCashBonus + 100 + cost(VIETNAM, 0) * ECONOMY.sellRate);
+    expect(s.properties[VIETNAM]).toEqual({ owner: 'p2', level: 0, festival: 0 });
+    expect(player(s, 'p2').cash).toBe(ECONOMY.startingCash + ECONOMY.seatCashBonus + 100);
     expect(s.winner).toEqual({ playerId: 'p2', reason: 'LAST_STANDING' });
     expect(s.pending).toBeNull();
+  });
+
+  it('leaves the places as they stand to whoever the debt was to, which can win them the match', () => {
+    const s = own(own(broke(3), 'p1', [PHILIPPINES], 2), 'p2', [TURKEY, MEXICO, BRAZIL, ARGENTINA]);
+    s.properties[INDONESIA].owner = 'p2';
+    const rich = roll(s, 1, 2);
+    expect(rich.events).toContainEqual({ type: 'INHERITED', playerId: 'p2', fromId: 'p1', tiles: [VIETNAM, PHILIPPINES] });
+    expect(eventTypes(rich)).not.toContain('SOLD');
+    expect(rich.properties[PHILIPPINES]).toEqual({ owner: 'p2', level: 2, festival: 0 });
+    expect(rich.winner).toBeNull();
+
+    own(s, 'p2', [INDIA]);
+    expect(roll(s, 1, 2).winner).toEqual({ playerId: 'p2', reason: 'TRIPLE_CROWN' });
+  });
+
+  it('sells to the bank when the bank is owed', () => {
+    const s = own(placeAt(game(3), 'p1', 28 - 3), 'p1', [VIETNAM]);
+    player(s, 'p1').cash = 0;
+    const taxed = roll(s, 1, 2);
+    expect(eventTypes(taxed)).not.toContain('INHERITED');
   });
 
   it('skips bankrupt players in later rounds', () => {
@@ -388,8 +412,10 @@ describe('win conditions', () => {
     expect(s.pending).toBeNull();
   });
 
-  it('Side Sweep: owning every property on one side', () => {
-    const s = act(roll(own(game(), 'p1', [VIETNAM, PHILIPPINES, INDIA, TURKEY, MEXICO]), 2, 3), { type: 'BUY', level: 0 });
+  it('Side Sweep: owning every country on one side, Wonder or not', () => {
+    const [last, ...rest] = [...SIDES[0]].reverse();
+    expect(SIDES[0]).not.toContain(PYRAMIDS);
+    const s = act(roll(own(placeAt(game(), 'p1', last - 3), 'p1', rest), 1, 2), { type: 'BUY', level: 0 });
     expect(s.winner).toEqual({ playerId: 'p1', reason: 'SIDE_SWEEP' });
   });
 
@@ -452,5 +478,41 @@ describe('engine guarantees', () => {
     expect(plainEven / n).toBeGreaterThan(0.45);
     expect(plainEven / n).toBeLessThan(0.55);
     expect(aimedEven / n).toBeGreaterThan(0.58);
+  });
+});
+
+describe('one tile from winning', () => {
+  it('names the tile and the win, and drops tiles nobody can take', () => {
+    const s = own(game(3), 'p1', [MACHU_PICCHU, GREAT_WALL]);
+    expect(reaches(s, 'p1')).toEqual([]);
+    own(s, 'p1', [MOAI]);
+    const last = WONDER_TILES.find((t) => !s.properties[t])!;
+    expect(reaches(s, 'p1')).toEqual([{ tile: last, reason: 'WONDER_COLLECTOR' }]);
+    // A rival's Wonder is out of reach for good; a rival's country is not, until it is a Landmark.
+    expect(reaches(own(s, 'p2', [last]), 'p1')).toEqual([]);
+    const [target, ...rest] = SIDES[2];
+    const t = own(own(game(3), 'p1', [...rest]), 'p2', [target], 3);
+    expect(reaches(t, 'p1')).toEqual([{ tile: target, reason: 'SIDE_SWEEP' }]);
+    expect(reaches(own(t, 'p2', [target], 4), 'p1')).toEqual([]);
+  });
+
+  it('is news once per way to win', () => {
+    const before = own(game(3), 'p1', [MACHU_PICCHU, GREAT_WALL]);
+    const after = own(structuredClone(before), 'p1', [MOAI]);
+    expect(newReaches(before, after).map((r) => r.playerId)).toEqual(['p1']);
+    expect(newReaches(after, own(structuredClone(after), 'p1', [VIETNAM]))).toEqual([]);
+  });
+
+  it('names only the way that has just opened', () => {
+    const before = own(own(game(2), 'p1', [17, 21, 22, 23]), 'p1', [MACHU_PICCHU, GREAT_WALL]);
+    expect(reaches(before, 'p1').map((r) => r.reason)).toEqual(['SIDE_SWEEP']);
+    const after = own(structuredClone(before), 'p1', [MOAI]);
+    expect(newReaches(before, after)).toEqual([{ playerId: 'p1', reaches: [{ tile: PYRAMIDS, reason: 'WONDER_COLLECTOR' }] }]);
+  });
+
+  it('counts partners as one', () => {
+    const before = own(own(game(4, { teams: true }), 'p1', [MACHU_PICCHU]), 'p3', [GREAT_WALL]);
+    const after = own(structuredClone(before), 'p3', [MOAI]);
+    expect(newReaches(before, after)).toHaveLength(1);
   });
 });

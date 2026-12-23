@@ -82,9 +82,9 @@ export const GROUPS: Readonly<Record<GroupId, readonly number[]>> = COUNTRY_TILE
   {} as Record<GroupId, number[]>,
 );
 
-/** Ownable tile indices per board side, corners excluded. */
+/** The countries on each side of the board: the ones a Side Sweep needs. */
 export const SIDES: readonly (readonly number[])[] = [0, 1, 2, 3].map((side) =>
-  BOARD.filter((t) => Math.floor(t.index / SIDE_LENGTH) === side && isProperty(t)).map((t) => t.index),
+  BOARD.filter((t) => Math.floor(t.index / SIDE_LENGTH) === side && isCountry(t)).map((t) => t.index),
 );
 
 export function tileAt(index: number): Tile {

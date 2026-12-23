@@ -1,0 +1,270 @@
+import { DIE_IDS, HERO_IDS, SKILL_OF } from '@dicenasty/engine';
+import type { CharacterId, DieId, Gear, Grade, HeroId, TokenId } from '@dicenasty/engine';
+
+/** One card: a character in a grade, such as `corgi-epic`. Heroes only come as Mythic. */
+export type CardId = `${CharacterId}-${Grade}`;
+
+export const TOKEN_IDS = Object.keys(SKILL_OF) as TokenId[];
+const TOKEN_GRADES = ['rare', 'epic', 'legend'] as const;
+
+/** Heroes that already have their art and piece; the others are announced but can't be won yet. */
+export const READY_HEROES: readonly HeroId[] = ['hana'];
+
+/** Every card that can be won right now. */
+export const CARDS: readonly CardId[] = [...TOKEN_IDS.flatMap((t) => TOKEN_GRADES.map((g): CardId => `${t}-${g}`)), ...READY_HEROES.map((h): CardId => `${h}-mythic`)];
+
+export const splitCard = (id: CardId): { character: CharacterId; grade: Grade } => {
+  const [character, grade] = id.split('-') as [CharacterId, Grade];
+  return { character, grade };
+};
+
+/** Dice are bought, never drawn. */
+export const DIE_PRICE: Readonly<Record<DieId, number>> = { ivory: 0, jade: 800, ice: 1_500, lava: 3_000, star: 20_000 };
+
+export const PACK = {
+  price: 300,
+  odds: { rare: 0.75, epic: 0.2, legend: 0.04, mythic: 0.01 } as Readonly<Record<Grade, number>>,
+  /** A Mythic comes at the latest in this many packs. */
+  mythicWithin: 80,
+} as const;
+
+/** What a card you already have turns into, and what the card you want costs. */
+export const SHARDS = {
+  duplicate: { rare: 5, epic: 20, legend: 100, mythic: 400 } as Readonly<Record<Grade, number>>,
+  craft: { rare: 30, epic: 120, legend: 500, mythic: 2_000 } as Readonly<Record<Grade, number>>,
+} as const;
+
+export const EARN = {
+  onlineWin: 150,
+  onlineFinish: 60,
+  /** On top, for the first win of the day. */
+  firstWin: 100,
+  solo: 20,
+  /** Matches a day that pay, online and against bots. */
+  onlineADay: 10,
+  soloADay: 5,
+  /** No match against bots is over sooner than this. */
+  soloGapMs: 90_000,
+} as const;
+
+export interface Loadout {
+  hero: HeroId | null;
+  die: DieId;
+}
+
+/** Everything kept about a player. No name, no address: only the recovery code leads here. */
+export interface Profile {
+  v: 1;
+  coins: number;
+  shards: number;
+  cards: Partial<Record<CardId, number>>;
+  dice: DieId[];
+  loadout: Loadout;
+  packs: number;
+  /** Packs since the last Mythic. */
+  dry: number;
+  day: string;
+  today: { online: number; solo: number; won: boolean };
+  lastSolo: number;
+}
+
+/** What a match paid, for the results screen. */
+export interface Reward {
+  total: number;
+  parts: { label: string; coins: number }[];
+  /** What the player has now. */
+  coins: number;
+  /** Set when a daily limit held something back. */
+  limit?: 'online' | 'solo';
+}
+
+export interface Pull {
+  card: CardId;
+  /** Shards for a card they already had; 0 for a new one. */
+  shards: number;
+}
+
+export type ProfileError = 'poor' | 'owned' | 'unknown' | 'locked' | 'too-soon';
+export class ProfileRuleError extends Error {
+  constructor(readonly code: ProfileError) {
+    super(code);
+  }
+}
+
+export const newProfile = (): Profile => ({
+  v: 1,
+  coins: 0,
+  shards: 0,
+  cards: {},
+  dice: ['ivory'],
+  loadout: { hero: null, die: 'ivory' },
+  packs: 0,
+  dry: 0,
+  day: '',
+  today: { online: 0, solo: 0, won: false },
+  lastSolo: 0,
+});
+
+export const owns = (p: Profile, card: CardId): boolean => (p.cards[card] ?? 0) > 0;
+
+/** The best grade a player has of an explorer. */
+export const bestGrade = (p: Profile, token: TokenId): Grade | undefined => [...TOKEN_GRADES].reverse().find((g) => owns(p, `${token}-${g}`));
+
+/** What a player brings to a match in the seat of `token`: their hero, or the best card of that explorer. */
+export function gearFor(p: Profile, token: TokenId): Gear {
+  const { hero, die } = p.loadout;
+  const grade = hero ? 'mythic' : bestGrade(p, token);
+  return { ...(hero && { hero }), ...(grade && { grade }), ...(die !== 'ivory' && { die }) };
+}
+
+/** What a room needs of a profile: the gear for whichever seat the player takes. */
+export type SeatGear = Readonly<Record<TokenId, Gear>>;
+export const seatGear = (p: Profile): SeatGear => Object.fromEntries(TOKEN_IDS.map((t) => [t, gearFor(p, t)])) as Record<TokenId, Gear>;
+
+// The functions below change the profile they get and throw a ProfileRuleError when the rules don't allow it.
+
+function pay(p: Profile, coins: number): void {
+  if (p.coins < coins) throw new ProfileRuleError('poor');
+  p.coins -= coins;
+}
+
+export function buyDie(p: Profile, die: DieId): void {
+  if (!DIE_IDS.includes(die)) throw new ProfileRuleError('unknown');
+  if (p.dice.includes(die)) throw new ProfileRuleError('owned');
+  pay(p, DIE_PRICE[die]);
+  p.dice.push(die);
+}
+
+/** Opens a pack; `random` gives 0..1. */
+export function openPack(p: Profile, random: () => number): Pull {
+  pay(p, PACK.price);
+  const grade = p.dry >= PACK.mythicWithin - 1 ? 'mythic' : drawGrade(random());
+  const pool = CARDS.filter((c) => splitCard(c).grade === grade);
+  const card = pool[Math.floor(random() * pool.length)];
+  p.packs += 1;
+  p.dry = grade === 'mythic' ? 0 : p.dry + 1;
+  const shards = owns(p, card) ? SHARDS.duplicate[grade] : 0;
+  p.shards += shards;
+  p.cards[card] = (p.cards[card] ?? 0) + 1;
+  return { card, shards };
+}
+
+function drawGrade(x: number): Grade {
+  const { mythic, legend, epic } = PACK.odds;
+  if (x < mythic) return 'mythic';
+  if (x < mythic + legend) return 'legend';
+  return x < mythic + legend + epic ? 'epic' : 'rare';
+}
+
+/** Trades shards for the card a player wants. */
+export function craft(p: Profile, card: CardId): void {
+  if (!CARDS.includes(card)) throw new ProfileRuleError('unknown');
+  if (owns(p, card)) throw new ProfileRuleError('owned');
+  const cost = SHARDS.craft[splitCard(card).grade];
+  if (p.shards < cost) throw new ProfileRuleError('poor');
+  p.shards -= cost;
+  p.cards[card] = 1;
+}
+
+export function equip(p: Profile, { hero, die }: Partial<Loadout>): void {
+  if (hero !== undefined && hero !== null && (!HERO_IDS.includes(hero) || !owns(p, `${hero}-mythic`))) throw new ProfileRuleError('locked');
+  if (die !== undefined && !p.dice.includes(die)) throw new ProfileRuleError('locked');
+  if (hero !== undefined) p.loadout.hero = hero;
+  if (die !== undefined) p.loadout.die = die;
+}
+
+/** The daily limits start afresh at midnight UTC. */
+function newDay(p: Profile, now: number): void {
+  const day = new Date(now).toISOString().slice(0, 10);
+  if (p.day === day) return;
+  p.day = day;
+  p.today = { online: 0, solo: 0, won: false };
+}
+
+function credit(p: Profile, parts: Reward['parts'], limit?: Reward['limit']): Reward {
+  const total = parts.reduce((sum, x) => sum + x.coins, 0);
+  p.coins += total;
+  return { total, parts, coins: p.coins, ...(limit && { limit }) };
+}
+
+function firstWin(p: Profile, won: boolean): Reward['parts'] {
+  if (!won || p.today.won) return [];
+  p.today.won = true;
+  return [{ label: 'First win of the day', coins: EARN.firstWin }];
+}
+
+/** Pays for an online match against at least one other person. */
+export function rewardOnline(p: Profile, won: boolean, now: number): Reward {
+  newDay(p, now);
+  if (p.today.online >= EARN.onlineADay) return credit(p, [], 'online');
+  p.today.online += 1;
+  return credit(p, [won ? { label: 'Online win', coins: EARN.onlineWin } : { label: 'Online match', coins: EARN.onlineFinish }, ...firstWin(p, won)]);
+}
+
+/** Pays for a match against bots. */
+export function rewardSolo(p: Profile, won: boolean, now: number): Reward {
+  newDay(p, now);
+  if (now - p.lastSolo < EARN.soloGapMs) throw new ProfileRuleError('too-soon');
+  if (p.today.solo >= EARN.soloADay) return credit(p, [], 'solo');
+  p.lastSolo = now;
+  p.today.solo += 1;
+  return credit(p, [{ label: 'Match against bots', coins: EARN.solo }, ...firstWin(p, won)]);
+}
+
+// ---------------------------------------------------------------- the recovery code
+
+/** Sixteen letters and digits without look-alikes, in groups of four: the only key to a profile. */
+const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const PROFILE_CODE = /^[A-HJKMNP-Z2-9]{16}$/;
+
+export function newProfileCode(randomInt: (below: number) => number): string {
+  return Array.from({ length: 16 }, () => CODE_LETTERS[randomInt(CODE_LETTERS.length)]).join('');
+}
+
+/** What people type or paste, without its dashes and spaces; null when it can't be a code. */
+export function readProfileCode(raw: unknown): string | null {
+  const code = typeof raw === 'string' ? raw.toUpperCase().replace(/[\s-]/g, '') : '';
+  return PROFILE_CODE.test(code) ? code : null;
+}
+
+export const showProfileCode = (code: string): string => code.match(/.{4}/g)!.join('-');
+
+/** What the page asks of the server about its profile. `code` is missing only for `create`. */
+export type ProfileOp = 'create' | 'load' | 'die' | 'pack' | 'craft' | 'equip' | 'solo';
+export interface ProfileRequest {
+  code?: string;
+  die?: DieId;
+  card?: CardId;
+  loadout?: Partial<Loadout>;
+  won?: boolean;
+}
+export interface ProfileReply {
+  profile: Profile;
+  code?: string;
+  pull?: Pull;
+  reward?: Reward;
+}
+
+export const PROFILE_OPS: readonly ProfileOp[] = ['create', 'load', 'die', 'pack', 'craft', 'equip', 'solo'];
+
+/** Runs one request on a profile and says what came of it. */
+export function runProfile(p: Profile, op: ProfileOp, req: ProfileRequest, random: () => number, now: number): Omit<ProfileReply, 'profile' | 'code'> {
+  switch (op) {
+    case 'die':
+      buyDie(p, req.die as DieId);
+      return {};
+    case 'pack':
+      return { pull: openPack(p, random) };
+    case 'craft':
+      craft(p, req.card as CardId);
+      return {};
+    case 'equip':
+      equip(p, req.loadout ?? {});
+      return {};
+    case 'solo':
+      return { reward: rewardSolo(p, req.won === true, now) };
+    default:
+      return {};
+  }
+}
+

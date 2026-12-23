@@ -1,6 +1,8 @@
 import { CLOSE_NOT_FOUND, CLOSE_REPLACED, PING, PONG } from '@dicenasty/room';
-import type { ClientMessage, RoomView, ServerMessage } from '@dicenasty/room';
+import type { ClientMessage, Emote, Reward, RoomView, ServerMessage } from '@dicenasty/room';
 import type { PlayerId } from '@dicenasty/engine';
+
+import { Voice } from './voice';
 
 export type StateMessage = Extract<ServerMessage, { t: 'state' }> & { receivedAt: number };
 export type CloseReason = 'not-found' | 'replaced';
@@ -30,6 +32,8 @@ export class OnlineRoom {
   onWelcome: (you: PlayerId | null) => void = () => {};
   onRoom: (room: RoomView) => void = () => {};
   onState: (msg: StateMessage) => void = () => {};
+  onEmote: (from: PlayerId, emote: Emote) => void = () => {};
+  onReward: (reward: Reward) => void = () => {};
   onError: (message: string) => void = () => {};
   onClosed: (reason: CloseReason) => void = () => {};
   /** True while the socket is open; false while it retries. */
@@ -40,9 +44,15 @@ export class OnlineRoom {
   /** When the unanswered ping was sent, 0 for none. */
   private pingAt = 0;
 
+  /** This player's recovery code, once there is one; the server needs it for their cards, dice and coins. */
+  profile: () => string | null = () => null;
+
+  readonly voice = new Voice((msg) => this.send(msg));
+
   private ws: WebSocket | null = null;
   private retries = 0;
   private stopped = false;
+  private readonly endings: (() => void)[] = [];
   private readonly cid: string;
 
   constructor(
@@ -68,13 +78,26 @@ export class OnlineRoom {
     this.ws.send(PING);
   }
 
+  /** Tells the room what this player brings now. */
+  sendProfile(): void {
+    const code = this.profile();
+    if (code) this.send({ t: 'profile', code });
+  }
+
   rename(name: string): void {
     this.name = name;
     this.send({ t: 'rename', name });
   }
 
+  /** Runs once this room is left for good. */
+  whenClosed(run: () => void): void {
+    this.endings.push(run);
+  }
+
   close(): void {
     this.stopped = true;
+    for (const run of this.endings.splice(0)) run();
+    this.voice.dispose();
     this.ws?.close(1000, 'Left the room');
   }
 
@@ -87,6 +110,8 @@ export class OnlineRoom {
     this.ws = ws;
     ws.addEventListener('open', () => {
       this.retries = 0;
+      this.voice.reconnected();
+      this.sendProfile();
       this.onLink(true);
     });
     ws.addEventListener('message', (e) => {
@@ -104,6 +129,9 @@ export class OnlineRoom {
       if (msg.t === 'welcome') this.onWelcome(msg.you);
       else if (msg.t === 'room') this.onRoom(msg.room);
       else if (msg.t === 'state') this.onState({ ...msg, receivedAt: performance.now() });
+      else if (msg.t === 'emote') this.onEmote(msg.from, msg.emote);
+      else if (msg.t === 'reward') this.onReward(msg.reward);
+      else if (msg.t === 'rtc') this.voice.signal(msg.from, msg.data);
       else if (msg.t === 'error') this.onError(msg.message);
     });
     ws.addEventListener('close', (e) => {
@@ -112,6 +140,7 @@ export class OnlineRoom {
       this.pingAt = 0;
       if (e.code === CLOSE_NOT_FOUND || e.code === CLOSE_REPLACED) {
         this.stopped = true;
+        this.voice.dispose();
         this.onClosed(e.code === CLOSE_NOT_FOUND ? 'not-found' : 'replaced');
         return;
       }

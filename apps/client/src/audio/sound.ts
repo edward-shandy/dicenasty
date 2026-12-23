@@ -15,10 +15,12 @@ const STEP = 60 / BPM / 4;
 const BAR = 16;
 const LOOKAHEAD = 0.12;
 const MUSIC_LEVEL = 0.2;
+/** How much of the music is left while people talk. */
+const MUSIC_IN_CALL = 0.4;
 const SFX_LEVEL = 0.55;
 const SEA_LEVEL = 0.45;
 
-export type Effect = 'click' | 'dice' | 'hop' | 'coin' | 'buy' | 'rent' | 'takeover' | 'fortune' | 'festival' | 'bankrupt' | 'turn' | 'win' | 'lose' | 'stranded' | 'fly' | 'target' | 'salary' | 'set';
+export type Effect = 'click' | 'dice' | 'hop' | 'coin' | 'buy' | 'rent' | 'takeover' | 'fortune' | 'festival' | 'bankrupt' | 'turn' | 'win' | 'lose' | 'stranded' | 'fly' | 'target' | 'salary' | 'set' | 'reach' | 'emote';
 
 const midi = (n: number): number => 440 * 2 ** ((n - 69) / 12);
 const read = (key: string): boolean => {
@@ -92,6 +94,8 @@ export class Sound {
     });
   }
 
+  private call: 'none' | 'listening' | 'talking' = 'none';
+
   get muted(): boolean {
     return this._muted;
   }
@@ -140,7 +144,17 @@ export class Sound {
    */
   private claimSpeaker(): void {
     const session = (navigator as { audioSession?: { type: string } }).audioSession;
-    if (session) session.type = !this._muted && (this._music || this._sfx) ? 'playback' : 'ambient';
+    // The microphone only opens for a page that says it records too.
+    const plays = this.call !== 'none' || (!this._muted && (this._music || this._sfx));
+    if (session) session.type = this.call === 'talking' ? 'play-and-record' : plays ? 'playback' : 'ambient';
+  }
+
+  /** The voice chat: the music steps back during a call, and an iPhone is told whether the microphone is on. */
+  setCall(call: 'none' | 'listening' | 'talking'): void {
+    if (this.call === call) return;
+    this.call = call;
+    this.claimSpeaker();
+    this.apply();
   }
 
   private start(): void {
@@ -188,7 +202,7 @@ export class Sound {
     if (!ctx) return;
     const audible = !this._muted && !document.hidden;
     const now = ctx.currentTime;
-    this.musicBus.gain.setTargetAtTime(audible && this._music ? MUSIC_LEVEL : 0, now, 0.25);
+    this.musicBus.gain.setTargetAtTime(audible && this._music ? MUSIC_LEVEL * (this.call === 'none' ? 1 : MUSIC_IN_CALL) : 0, now, 0.25);
     this.sfxBus.gain.setTargetAtTime(audible && this._sfx ? SFX_LEVEL : 0, now, 0.02);
     this.seaBus.gain.setTargetAtTime(audible && this._sfx ? SEA_LEVEL : 0, now, 0.4);
   }
@@ -361,6 +375,15 @@ export class Sound {
         return;
       case 'turn':
         notes([79, 84], 0.11, (f, at) => this.marimba(out, f, at, 0.3));
+        return;
+      case 'reach':
+        // An alarm bell with a drum roll under it.
+        for (let i = 0; i < 3; i++) notes([88, 81], 0.13, (f, at) => this.steel(out, f, at + i * 0.3, 0.24));
+        notes([45, 52, 57], 0.0, (f, at) => this.tone(out, f, at, 1.1, 'sawtooth', 0.05, 0.05));
+        for (let i = 0; i < 14; i++) this.hat(out, t + i * 0.065, 0.08 + i * 0.016, 0.05, 3_000);
+        return;
+      case 'emote':
+        notes([79, 86], 0.06, (f, at) => this.marimba(out, f, at, 0.3));
         return;
       case 'win':
         notes([72, 76, 79, 84, 79, 84, 88], 0.11, (f, at) => this.steel(out, f, at, 0.5));

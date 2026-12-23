@@ -1,7 +1,8 @@
-import { RuleError, botAction, createGame, defaultAction, isCountry, ownsGroup, step, tileAt } from '@dicenasty/engine';
+import { RuleError, botAction, createGame, defaultAction, isCountry, newReaches, ownsGroup, step, tileAt } from '@dicenasty/engine';
 import type { Action, GameEvent, GameState, PendingDecision, PlayerId, TokenId } from '@dicenasty/engine';
-import { NAME_MAX, SEAT_IDS, SEAT_TOKENS, TOKEN_NAME } from './protocol.js';
+import { EMOTES, MAX_SIGNAL, NAME_MAX, REMATCH_MS, SEAT_IDS, SEAT_TOKENS, TOKEN_NAME } from './protocol.js';
 import type { ClientMessage, RoomView, ServerMessage } from './protocol.js';
+import type { SeatGear } from './profile.js';
 
 /** Pause before a bot (or an absent player) moves, after the clients finish animating. */
 export const BOT_THINK_MS = 700;
@@ -19,6 +20,9 @@ export const GRACE_MS = 10_000;
 export const MISSES_TO_AUTO = 2;
 const mustRoll = (type: PendingDecision['type']): boolean => type === 'ROLL' || type === 'STRANDED';
 
+/** One emote per player in this time; more are dropped. */
+export const EMOTE_GAP_MS = 1_200;
+
 /** Time a connected player gets for each kind of decision before the server plays the default. */
 export const TURN_MS: Record<PendingDecision['type'], number> = {
   ROLL: 20_000,
@@ -32,6 +36,9 @@ export const TURN_MS: Record<PendingDecision['type'], number> = {
   DEAL: 25_000,
   TYPHOON: 25_000,
 };
+
+/** How long clients show a stroke of luck. */
+export const LUCK_MS = 1_500;
 
 /** Rough length of the client animation for one event at normal speed, so timers start when the popup does. */
 function eventMs(e: GameEvent): number {
@@ -59,11 +66,16 @@ function eventMs(e: GameEvent): number {
       return 700;
     case 'LIFELINE':
       return 1_100;
+    // The card's banner crosses the screen.
+    case 'LUCK':
+      return LUCK_MS;
     // The corner's banner crosses the screen.
     case 'FESTIVAL':
     case 'STRANDED':
     case 'JET_READY':
       return 1_700;
+    case 'INHERITED':
+      return 1_300;
     case 'TAX_PAID':
     case 'BOUGHT':
     case 'BUILT':
@@ -78,8 +90,14 @@ function eventMs(e: GameEvent): number {
 /** How long clients celebrate a colour set, or a Wonder that makes the others grow. */
 const SET_MS = 4_200;
 const WONDER_MS = 700;
+/** The warning that someone is one tile from winning. */
+const REACH_MS = 2_600;
 
 function purchaseMs(e: GameEvent, before: GameState, after: GameState): number {
+  if (e.type === 'INHERITED') {
+    const groups = new Set(e.tiles.map(tileAt).filter(isCountry).map((t) => t.group));
+    return [...groups].some((g) => ownsGroup(after, e.playerId, g) && !ownsGroup(before, e.playerId, g)) ? SET_MS : 0;
+  }
   if (e.type !== 'BOUGHT' && e.type !== 'TAKEOVER' && e.type !== 'DEAL') return 0;
   const tile = tileAt(e.tile);
   if (tile.kind === 'wonder') return WONDER_MS;
@@ -89,7 +107,7 @@ function purchaseMs(e: GameEvent, before: GameState, after: GameState): number {
 }
 
 export const animationMs = (before: GameState, after: GameState): number =>
-  300 + after.events.reduce((sum, e) => sum + eventMs(e) + purchaseMs(e, before, after), 0);
+  300 + newReaches(before, after).length * REACH_MS + after.events.reduce((sum, e) => sum + eventMs(e) + purchaseMs(e, before, after), 0);
 
 export interface SeatData {
   id: PlayerId;
@@ -104,6 +122,26 @@ export interface SeatData {
   auto?: boolean;
   /** Decisions in a row that ran out of time. */
   missed?: number;
+  /** After a match: ready for the next one. */
+  again?: boolean;
+  /** Their number in the voice chat while they are in it. */
+  voice?: number | null;
+}
+
+/** What someone in the room owns: what they bring to each seat, and where their coins go. */
+export interface Belongings {
+  gear: SeatGear;
+  /** The server's name for their profile. It stays on the server. */
+  wallet: string;
+}
+
+/** A match someone finished and should be paid for. */
+export interface Payout {
+  cid: string;
+  wallet: string;
+  won: boolean;
+  /** Against at least one other person. */
+  online: boolean;
 }
 
 /** Everything a room needs to survive a restart; kept in Durable Object storage as is. */
@@ -114,7 +152,15 @@ export interface RoomData {
   seatCount: number;
   /** 2v2. Missing in rooms saved before this existed. */
   teams?: boolean;
+  /** No abilities. Missing in rooms saved before this existed. */
+  classic?: boolean;
   seats: SeatData[];
+  /** By browser tab. */
+  belongings?: Record<string, Belongings>;
+  /** The match on screen has been paid out. */
+  paid?: boolean;
+  /** How many times someone has joined the voice chat; the last number handed out. */
+  calls?: number;
   game: GameState | null;
   /** Seats the server plays this game. */
   bots: PlayerId[];
@@ -150,6 +196,9 @@ const redact = (game: GameState): GameState => ({
  * ticks, and delivers the messages it returns. The engine stays the only judge of what a move does.
  */
 export class RoomCore {
+  /** When each seat last pulled a face; not worth saving. */
+  private readonly emotedAt = new Map<PlayerId, number>();
+
   constructor(readonly data: RoomData) {}
 
   static create(code: string): RoomCore {
@@ -178,6 +227,7 @@ export class RoomCore {
       seatCount: d.seatCount,
       host: host?.id ?? null,
       teams: !!d.teams,
+      classic: !!d.classic,
       seats: d.seats.map((s) => ({
         id: s.id,
         token: s.token,
@@ -185,8 +235,44 @@ export class RoomCore {
         kind: d.phase !== 'lobby' && d.bots.includes(s.id) ? 'bot' : s.cid ? 'human' : 'open',
         connected: s.connected,
         auto: !!s.auto,
+        again: !!s.again,
+        gear: this.gearOf(s),
+        voice: s.connected ? (s.voice ?? null) : null,
       })),
     };
+  }
+
+  private gearOf(s: SeatData) {
+    return s.cid ? this.data.belongings?.[s.cid]?.gear[s.token] : undefined;
+  }
+
+  /** Someone's profile was read: what they own counts from the next match on. */
+  setBelongings(cid: string, belongings: Belongings): Out[] {
+    if (!this.seatOf(cid)) return [];
+    (this.data.belongings ??= {})[cid] = belongings;
+    return [this.roomOut()];
+  }
+
+  /** Who to pay for the match that has just ended; empty at any other time, and only filled once. */
+  takePayouts(): Payout[] {
+    const d = this.data;
+    const winner = d.game?.winner;
+    if (d.phase !== 'over' || !winner || d.paid) return [];
+    d.paid = true;
+    const people = d.seats.filter((s) => s.cid && !d.bots.includes(s.id) && d.game!.players.some((p) => p.id === s.id));
+    const walletOf = (s: SeatData) => d.belongings?.[s.cid!]?.wallet;
+    // Two tabs with one profile are one person, paid once.
+    const online = new Set(people.map((s) => walletOf(s) ?? s.cid)).size > 1;
+    const out = new Map<string, Payout>();
+    for (const s of people) {
+      const wallet = walletOf(s);
+      // Whoever left early gets nothing, but still counts as someone the others played against.
+      if (!s.connected || !wallet) continue;
+      const me = d.game!.players.find((p) => p.id === s.id)!;
+      const won = winner.team === undefined ? winner.playerId === s.id : winner.team === me.team;
+      if (won || !out.has(wallet)) out.set(wallet, { cid: s.cid!, wallet, won, online });
+    }
+    return [...out.values()];
   }
 
   private seatOf(cid: string) {
@@ -230,6 +316,8 @@ export class RoomCore {
     if (!seat) return [];
     seat.connected = false;
     seat.goneAt = now;
+    // Their page joins again when it is back.
+    seat.voice = null;
     if (d.phase === 'lobby') {
       seat.cid = null;
       seat.name = TOKEN_NAME[seat.token];
@@ -237,6 +325,11 @@ export class RoomCore {
     if (d.hostCid === cid) d.hostCid = d.seats.find((s) => s.cid && s.connected)?.cid ?? (d.phase === 'lobby' ? null : cid);
     if (d.phase === 'playing' && d.game?.pending?.playerId === seat.id && d.deadline !== null) d.wakeAt = Math.min(d.deadline, now + GRACE_MS);
     if (!d.seats.some((s) => s.connected)) d.wakeAt = null;
+    // The others may have been waiting for just this answer.
+    if (d.phase === 'over') {
+      seat.again = false;
+      return this.rematch(now);
+    }
     return [this.roomOut()];
   }
 
@@ -264,15 +357,19 @@ export class RoomCore {
         d.teams = msg.on === true;
         if (d.teams) d.seatCount = 4;
         return [this.roomOut()];
+      case 'classic':
+        if (!isHost || d.phase !== 'lobby') return fail('Only the host can change the rules');
+        d.classic = msg.on === true;
+        return [this.roomOut()];
       case 'sit': {
         const to = d.seats.find((s) => s.id === msg.seat);
         if (!seat || !to || to === seat || d.phase !== 'lobby') return [];
         if (to.cid && !isHost) return fail('That seat is taken');
-        const { cid: theirCid, name: theirName, connected, goneAt } = to;
+        const { cid: theirCid, name: theirName, connected, goneAt, voice } = to;
         // A name typed by a person moves with them; an open seat keeps the explorer's own.
         const keep = (name: string, from: SeatData, at: SeatData) => (name === TOKEN_NAME[from.token] ? TOKEN_NAME[at.token] : name);
-        Object.assign(to, { cid: seat.cid, name: keep(seat.name, seat, to), connected: seat.connected, goneAt: seat.goneAt });
-        Object.assign(seat, { cid: theirCid, name: theirCid ? keep(theirName, to, seat) : TOKEN_NAME[seat.token], connected, goneAt });
+        Object.assign(to, { cid: seat.cid, name: keep(seat.name, seat, to), connected: seat.connected, goneAt: seat.goneAt, voice: seat.voice });
+        Object.assign(seat, { cid: theirCid, name: theirCid ? keep(theirName, to, seat) : TOKEN_NAME[seat.token], connected, goneAt, voice });
         d.seatCount = Math.max(d.seatCount, d.seats.indexOf(to) + 1);
         const moved: Out[] = [{ to: cid, msg: { t: 'welcome', you: to.id } }];
         if (theirCid) moved.push({ to: theirCid, msg: { t: 'welcome', you: seat.id } });
@@ -283,19 +380,32 @@ export class RoomCore {
         return this.start(now);
       case 'rematch':
         if (!seat || d.phase !== 'over') return [];
+        seat.again = msg.on !== false;
+        return this.rematch(now);
+      case 'emote': {
+        if (!seat || d.phase === 'lobby' || d.bots.includes(seat.id) || !EMOTES.includes(msg.emote)) return [];
+        if (now - (this.emotedAt.get(seat.id) ?? -Infinity) < EMOTE_GAP_MS) return [];
+        this.emotedAt.set(seat.id, now);
+        return [{ to: '*', msg: { t: 'emote', from: seat.id, emote: msg.emote } }];
+      }
+      case 'voice':
+        if (!seat) return [];
+        // A new number each time, so nobody mistakes a fresh page for the link they had with the old one.
+        seat.voice = msg.on === true ? (d.calls = (d.calls ?? 0) + 1) : null;
+        return [this.roomOut()];
+      case 'rtc': {
+        const to = d.seats.find((s) => s.cid && s.connected && s.voice != null && s.voice === msg.to);
+        if (!seat?.voice || !to?.cid || to === seat || msg.data === undefined || JSON.stringify(msg.data).length > MAX_SIGNAL) return [];
+        return [{ to: to.cid, msg: { t: 'rtc', from: seat.voice, data: msg.data } }];
+      }
+      case 'lobby':
+        if (d.phase !== 'over') return [];
+        if (!isHost) return fail('Only the host can change the players');
         d.phase = 'lobby';
         d.game = null;
         d.bots = [];
         d.deadline = d.wakeAt = null;
-        for (const s of d.seats) {
-          s.auto = false;
-          s.missed = 0;
-          if (!s.connected) {
-            s.cid = null;
-            s.name = TOKEN_NAME[s.token];
-          }
-        }
-        if (!this.seatOf(d.hostCid ?? '')?.connected) d.hostCid = cid;
+        this.clearSeats();
         return [this.roomOut()];
       case 'action': {
         const game = d.game;
@@ -322,6 +432,7 @@ export class RoomCore {
   /** Runs whatever is due: a bot's move, an absent player's autopilot, or a timed-out decision. */
   tick(now: number): Out[] {
     const d = this.data;
+    if (d.phase === 'over' && d.wakeAt !== null && now >= d.wakeAt) return this.startAgain(now);
     const game = d.game;
     if (d.phase !== 'playing' || !game?.pending || d.wakeAt === null || now < d.wakeAt) return [];
     const id = game.pending.playerId;
@@ -343,6 +454,41 @@ export class RoomCore {
     return [...outs, ...this.apply(away ? botAction(game) : defaultAction(game), now, () => [])];
   }
 
+  /** Counts who is ready: the match starts once everyone still here is, or `REMATCH_MS` after the first one was. */
+  private rematch(now: number): Out[] {
+    const d = this.data;
+    const here = d.seats.filter((s) => s.cid && s.connected);
+    if (!here.some((s) => s.again)) {
+      d.wakeAt = null;
+      return [this.roomOut()];
+    }
+    if (here.every((s) => s.again)) return this.startAgain(now);
+    d.wakeAt ??= now + REMATCH_MS;
+    return [this.roomOut()];
+  }
+
+  /** The next match in the same seats. Whoever hasn't answered starts on auto play and can step in at any time. */
+  private startAgain(now: number): Out[] {
+    const silent = this.data.seats.filter((s) => s.cid && s.connected && !s.again).map((s) => s.id);
+    this.clearSeats();
+    return this.start(now, silent);
+  }
+
+  /** Gives up the seats of people who are gone and forgets everything about the last match. */
+  private clearSeats(): void {
+    const d = this.data;
+    for (const s of d.seats) {
+      s.auto = s.again = false;
+      s.missed = 0;
+      if (!s.connected) {
+        s.cid = null;
+        s.name = TOKEN_NAME[s.token];
+      }
+    }
+    for (const cid of Object.keys(d.belongings ?? {})) if (!this.seatOf(cid)) delete d.belongings![cid];
+    if (!this.seatOf(d.hostCid ?? '')?.connected) d.hostCid = d.seats.find((s) => s.cid)?.cid ?? null;
+  }
+
   /** Auto play on or off. Taking the seat back mid-decision starts that decision's clock afresh. */
   private setAuto(seat: SeatData, on: boolean, now: number): Out[] {
     const d = this.data;
@@ -354,17 +500,18 @@ export class RoomCore {
     return [this.roomOut(), { to: '*', msg: this.stateMsg(now, true) }];
   }
 
-  private start(now: number): Out[] {
+  private start(now: number, onAuto: PlayerId[] = []): Out[] {
     const d = this.data;
     const seats = d.seats.slice(0, d.seatCount);
     d.bots = seats.filter((s) => !s.cid).map((s) => s.id);
     for (const s of seats) {
-      s.auto = false;
+      s.auto = onAuto.includes(s.id);
       s.missed = 0;
     }
     for (const s of seats) if (!s.cid) s.name = `${TOKEN_NAME[s.token]} Bot`;
     const seed = Math.floor(Math.random() * 2 ** 31);
-    d.game = createGame({ seed, players: seats.map(({ id, name, token }) => ({ id, name, token })), config: { teams: !!d.teams } });
+    d.game = createGame({ seed, players: seats.map((s) => ({ id: s.id, name: s.name, token: s.token, ...(!d.classic && { gear: this.gearOf(s) }) })), config: { teams: !!d.teams, skills: !d.classic } });
+    d.paid = false;
     d.phase = 'playing';
     d.version++;
     d.busyUntil = now + OPENING_MS;

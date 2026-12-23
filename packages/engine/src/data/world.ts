@@ -32,7 +32,7 @@ export const WORLD_TEXT: Readonly<Record<WorldEventId, { title: string; text: st
   WONDER_WEEK: { title: 'Wonder Week', text: 'Wonder rent doubles.' },
 };
 
-export type SkillId = 'HOMECOMING' | 'SHARP_EYE' | 'ICEBREAKER' | 'THICK_SHELL';
+export type SkillId = 'HOMECOMING' | 'SHARP_EYE' | 'ICEBREAKER' | 'THICK_SHELL' | 'SWIFT_BLADE' | 'SEA_TRADE' | 'GRAND_STAGE' | 'DRAGON_TOLL';
 
 /** Explorer skills: each token's passive perk when the game has skills on. */
 export const SKILL_OF: Readonly<Record<TokenId, SkillId>> = {
@@ -49,6 +49,10 @@ export const SKILLS = {
   icebreakerTurns: 1,
   icebreakerBail: 0,
   thickShellRent: 0.9,
+  swiftBladeTakeover: 0.85,
+  seaTradeWonder: 0.6,
+  grandStageBuild: 0.88,
+  dragonTollRent: 1.06,
 } as const;
 
 export const SKILL_TEXT: Readonly<Record<SkillId, { title: string; text: string }>> = {
@@ -56,4 +60,8 @@ export const SKILL_TEXT: Readonly<Record<SkillId, { title: string; text: string 
   SHARP_EYE: { title: 'Sharp Eye', text: 'A missed ODD / EVEN aim re-rolls 75% of the time instead of 50%.' },
   ICEBREAKER: { title: 'Icebreaker', text: 'Never pays Tax. Stranded for 1 turn instead of 3, and bail is free.' },
   THICK_SHELL: { title: 'Thick Shell', text: `Pays ${Math.round((1 - SKILLS.thickShellRent) * 100)}% less rent.` },
+  SWIFT_BLADE: { title: 'Swift Blade', text: `Takeovers cost ${Math.round((1 - SKILLS.swiftBladeTakeover) * 100)}% less.` },
+  SEA_TRADE: { title: 'Sea Trade', text: `Wonders cost ${Math.round((1 - SKILLS.seaTradeWonder) * 100)}% less.` },
+  GRAND_STAGE: { title: 'Grand Stage', text: `Buildings cost ${Math.round((1 - SKILLS.grandStageBuild) * 100)}% less.` },
+  DRAGON_TOLL: { title: 'Dragon Toll', text: `Collects ${Math.round((SKILLS.dragonTollRent - 1) * 100)}% more rent.` },
 };

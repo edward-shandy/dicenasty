@@ -1,7 +1,10 @@
-import { SKILL_OF, SKILL_TEXT, WORLD_TEXT, netWorth, ownedTiles, tileAt } from '@dicenasty/engine';
-import type { BotLevel, GameState, PlayerId, TeamId } from '@dicenasty/engine';
-import { SKILL_ICON, TOKEN_COLOR, TOKEN_EMOJI, WORLD_ICON, money, tileColor, worldLine } from '../format';
+import { SKILL_TEXT, WORLD_TEXT, characterOf, netWorth, ownedTiles, skillOf, tileAt } from '@dicenasty/engine';
+import type { BotLevel, CharacterId, GameState, Gear, PlayerId, TeamId } from '@dicenasty/engine';
+import { SKILL_ICON, TOKEN_COLOR, WORLD_ICON, money, tileColor, worldLine } from '../format';
 import { el } from './dom';
+import { face, faceUrl } from './feelings';
+import type { Feeling } from './feelings';
+import { callMark } from './mic';
 import { TEAM, TeamScore, teamBadge } from './teams';
 
 export interface Seat {
@@ -9,6 +12,8 @@ export interface Seat {
   name: string;
   token: 'corgi' | 'cat' | 'penguin' | 'turtle';
   bot: boolean;
+  /** The card and die this player brings. */
+  gear?: Gear;
   /** How well a bot seat plays; local games only. */
   level?: BotLevel;
   /** Online: the seat this tab plays. */
@@ -24,7 +29,14 @@ interface Card {
   worth: HTMLElement;
   pips: HTMLElement;
   status: HTMLElement;
+  face: HTMLImageElement;
+  who: CharacterId;
+  /** Ends the mood it is in. */
+  mood: number;
 }
+
+/** How long a feeling shows before the face settles again. */
+const MOOD_MS = 2_600;
 
 /** One name card per player: avatar, name, cash, holdings as group-coloured pips, and status chips. */
 export class PlayersView {
@@ -51,7 +63,10 @@ export class PlayersView {
       const worth = el('span', { class: 'num' });
       const pips = el('div', { class: 'player__pips', 'aria-hidden': 'true' });
       const status = el('div', { class: 'player__status' });
-      const skill = SKILL_OF[p.token];
+      const who = characterOf(p);
+      const pic = face(who);
+      for (const f of ['happy', 'laugh', 'sad', 'angry', 'shock'] as const) new Image().src = faceUrl(who, f);
+      const skill = skillOf(p);
       const perk = state.config.skills
         ? el('span', { class: 'player__skill', title: `${SKILL_TEXT[skill].title}: ${SKILL_TEXT[skill].text}`, 'aria-label': `Skill: ${SKILL_TEXT[skill].title}` }, SKILL_ICON[skill])
         : null;
@@ -60,17 +75,18 @@ export class PlayersView {
         { class: ['player', seat.you && 'is-you'], style: `--pc:${TOKEN_COLOR[p.token]};order:${seatIndex + 1}`, 'data-team': p.team, 'aria-label': [p.name, seat.you && '(you)', p.team !== undefined && TEAM[p.team].name].filter(Boolean).join(' ') },
         el('span', { class: 'player__turn' }, 'TURN'),
         el('span', { class: 'player__auto' }, 'AUTO'),
-        el('div', { class: 'player__avatar' }, el('span', { 'aria-hidden': 'true' }, TOKEN_EMOJI[p.token]), el('b', { class: 'player__seat num', 'aria-hidden': 'true' }, `P${seatIndex + 1}`), perk, p.team === undefined ? null : teamBadge(p.team)),
+        el('span', { class: 'player__reach' }, '👑 1 TO WIN'),
+        el('div', { class: 'player__avatar' }, el('span', { class: 'player__face', 'aria-hidden': 'true' }, pic), el('b', { class: 'player__seat num', 'aria-hidden': 'true' }, `P${seatIndex + 1}`), perk, p.team === undefined ? null : teamBadge(p.team)),
         el(
           'div',
           { class: 'player__body' },
-          el('div', { class: 'player__name' }, el('span', { class: 'player__label' }, p.name), seat.bot ? el('span', { class: 'player__tag' }, seat.level && seat.level !== 'normal' ? `BOT · ${seat.level.toUpperCase()}` : 'BOT') : null, seat.you ? el('span', { class: 'player__tag player__tag--you' }, 'YOU') : null, status),
+          el('div', { class: 'player__name' }, el('span', { class: 'player__label' }, p.name), seat.bot ? el('span', { class: 'player__tag' }, seat.level && seat.level !== 'normal' ? `BOT · ${seat.level.toUpperCase()}` : 'BOT') : null, seat.you ? el('span', { class: 'player__tag player__tag--you' }, 'YOU') : null, callMark(), status),
           cash,
           el('div', { class: 'player__meta' }, el('span', {}, '🏠 ', owned), el('span', {}, 'Worth ', worth)),
           pips,
         ),
       );
-      this.cards.set(p.id, { root, cash, owned, worth, pips, status });
+      this.cards.set(p.id, { root, cash, owned, worth, pips, status, face: pic, who, mood: 0 });
       this.el.append(root);
     });
   }
@@ -100,6 +116,48 @@ export class PlayersView {
         [p.jetPending, '✈️', 'Jet ready'],
       ];
       card.status.replaceChildren(...chips.filter(([on]) => on).map(([, icon, label]) => el('span', { class: 'player__chip', title: label }, icon)));
+    }
+  }
+
+  /** Moves someone's face for a moment; a bankrupt player stays sad. */
+  feel(id: PlayerId, feeling: Feeling): void {
+    const card = this.cards.get(id);
+    if (!card) return;
+    clearTimeout(card.mood);
+    const settle = () => {
+      card.face.src = faceUrl(card.who, card.root.classList.contains('is-out') ? 'sad' : 'calm');
+      card.face.classList.remove('is-moved');
+    };
+    if (feeling === 'calm') return settle();
+    card.face.src = faceUrl(card.who, feeling);
+    card.face.classList.remove('is-moved');
+    void card.face.offsetWidth;
+    card.face.classList.add('is-moved');
+    card.mood = window.setTimeout(settle, MOOD_MS);
+  }
+
+  card(id: PlayerId): HTMLElement | null {
+    return this.cards.get(id)?.root ?? null;
+  }
+
+  /** Marks everyone who is one tile from winning. */
+  setReach(ids: ReadonlySet<PlayerId>): void {
+    for (const [id, card] of this.cards) card.root.classList.toggle('is-close', ids.has(id));
+  }
+
+  /** Online: your own card is the button for emotes. */
+  sayWith(id: PlayerId, open: (card: HTMLElement) => void): void {
+    const card = this.cards.get(id);
+    if (!card) return;
+    const b = el('button', { class: 'player__say', type: 'button', 'aria-label': 'Send an emote', title: 'Send an emote' }, el('i', { 'aria-hidden': 'true' }, '💬'));
+    b.addEventListener('click', () => open(card.root));
+    card.root.append(b);
+  }
+
+  setCall(call: ReadonlyMap<PlayerId, boolean>): void {
+    for (const [id, card] of this.cards) {
+      card.root.classList.toggle('is-in-call', call.has(id));
+      card.root.classList.toggle('is-talking', !!call.get(id));
     }
   }
 
