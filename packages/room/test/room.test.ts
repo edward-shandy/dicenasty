@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GROUPS, createGame } from '@dicenasty/engine';
-import { BOT_THINK_MS, GRACE_MS, MISSES_TO_AUTO, OPENING_MS, RoomCore, TURN_MS, animationMs } from '../src/room';
+import { BOT_THINK_MS, EMOTE_GAP_MS, GRACE_MS, MISSES_TO_AUTO, OPENING_MS, RoomCore, TURN_MS, animationMs } from '../src/room';
+import { MAX_SIGNAL, REMATCH_MS } from '../src';
 import type { Out, ServerMessage } from '../src';
 
 const A = 'client-aaaa';
@@ -21,6 +22,18 @@ function started(now = 1_000) {
   room.message(A, { t: 'seats', count: 3 }, now);
   room.message(A, { t: 'start' }, now);
   return room;
+}
+
+/** The same room once its match is over. */
+function finished() {
+  const room = started();
+  let now = 1_000;
+  for (let i = 0; i < 5_000 && room.data.phase === 'playing'; i++) {
+    now = room.data.wakeAt!;
+    room.tick(now);
+  }
+  expect(room.data.phase).toBe('over');
+  return { room, now };
 }
 
 describe('lobby', () => {
@@ -190,17 +203,11 @@ describe('game', () => {
     expect(room.data.wakeAt).not.toBeNull();
   });
 
-  it('runs a whole game on timers alone, then returns to the lobby on rematch', () => {
-    const room = started();
-    let now = 1_000;
-    for (let i = 0; i < 5_000 && room.data.phase === 'playing'; i++) {
-      now = room.data.wakeAt!;
-      room.tick(now);
-    }
-    expect(room.data.phase).toBe('over');
+  it('runs a whole game on timers alone, then goes back to the lobby when the host says so', () => {
+    const { room, now } = finished();
     expect(room.data.game!.winner).toBeTruthy();
     room.leave(B, now);
-    room.message(A, { t: 'rematch' }, now);
+    room.message(A, { t: 'lobby' }, now);
     const view = room.view();
     expect(view.phase).toBe('lobby');
     expect(view.seats.map((s) => s.kind)).toEqual(['human', 'open', 'open', 'open']);
@@ -282,7 +289,206 @@ describe('auto play', () => {
     expect(room.message(C, { t: 'auto', on: true }, 1_500)).toEqual([]);
     room.message(A, { t: 'auto', on: true }, 1_500);
     room.data.phase = 'over';
-    room.message(A, { t: 'rematch' }, 2_000);
+    room.message(A, { t: 'lobby' }, 2_000);
     expect(room.view().seats.some((s) => s.auto)).toBe(false);
+  });
+});
+
+describe('rematch', () => {
+  it('starts in the same seats as soon as everyone is ready', () => {
+    const { room, now } = finished();
+    const { version, game } = room.data;
+    expect(stateOf(room.message(A, { t: 'rematch' }, now))).toBeNull();
+    expect(room.view().seats.map((s) => s.again)).toEqual([true, false, false, false]);
+    const first = stateOf(room.message(B, { t: 'rematch' }, now + 500))!;
+    expect(first.sync).toBe(true);
+    expect(first.version).toBeGreaterThan(version);
+    expect(first.state.round).toBe(1);
+    expect(room.data.game!.seed).not.toBe(game!.seed);
+    expect(room.view()).toMatchObject({ phase: 'playing', seatCount: 3 });
+    expect(room.view().seats.slice(0, 3).map((s) => [s.name, s.kind, s.auto, s.again])).toEqual([
+      ['Ana', 'human', false, false],
+      ['Budi', 'human', false, false],
+      ['Penguin Bot', 'bot', false, false],
+    ]);
+  });
+
+  it('does not wait forever: the silent ones start on auto play', () => {
+    const { room, now } = finished();
+    room.message(B, { t: 'rematch' }, now);
+    expect(room.data.wakeAt).toBe(now + REMATCH_MS);
+    expect(room.tick(now + REMATCH_MS - 1)).toEqual([]);
+    expect(stateOf(room.tick(now + REMATCH_MS))).not.toBeNull();
+    expect(room.view().seats.slice(0, 2).map((s) => s.auto)).toEqual([true, false]);
+  });
+
+  it('can be taken back, and stops waiting for someone who leaves', () => {
+    const { room, now } = finished();
+    room.message(A, { t: 'rematch' }, now);
+    room.message(A, { t: 'rematch', on: false }, now);
+    expect(room.data.wakeAt).toBeNull();
+    room.message(A, { t: 'rematch' }, now);
+    expect(stateOf(room.leave(B, now))).not.toBeNull();
+    expect(room.view().seats[1]).toMatchObject({ kind: 'bot', name: 'Cat Bot' });
+  });
+
+  it('leaves the way back to the lobby to the host', () => {
+    const { room, now } = finished();
+    expect(msgs(room.message(B, { t: 'lobby' }, now), 'error')).toHaveLength(1);
+    room.message(A, { t: 'lobby' }, now);
+    expect(room.data.phase).toBe('lobby');
+  });
+});
+
+describe('emotes', () => {
+  it('reach everyone, one at a time, and only from people at the table', () => {
+    const room = started();
+    expect(room.message(B, { t: 'emote', emote: 'laugh' }, 5_000)).toEqual([{ to: '*', msg: { t: 'emote', from: 'p2', emote: 'laugh' } }]);
+    expect(room.message(B, { t: 'emote', emote: 'love' }, 5_000 + EMOTE_GAP_MS - 1)).toEqual([]);
+    expect(room.message(A, { t: 'emote', emote: 'sad' }, 5_100)).toHaveLength(1);
+    expect(room.message(B, { t: 'emote', emote: 'love' }, 5_000 + EMOTE_GAP_MS)).toHaveLength(1);
+    room.join(C, 'Citra', 6_000);
+    expect(room.message(C, { t: 'emote', emote: 'love' }, 9_000)).toEqual([]);
+    expect(room.message(A, { t: 'emote', emote: '<b>' as never }, 9_000)).toEqual([]);
+  });
+});
+
+describe('voice chat', () => {
+  const voices = (room: RoomCore) => room.view().seats.map((s) => s.voice);
+  /** Ana (1) and Budi (2) in the call, still in the lobby. */
+  const call = () => {
+    const room = RoomCore.create('ABCD');
+    room.join(A, 'Ana', 0);
+    room.join(B, 'Budi', 0);
+    room.message(A, { t: 'voice', on: true }, 0);
+    room.message(B, { t: 'voice', on: true }, 0);
+    return room;
+  };
+
+  it('numbers everyone who joins, and forgets them when they leave the call or the room', () => {
+    const room = call();
+    expect(voices(room)).toEqual([1, 2, null, null]);
+    room.message(A, { t: 'voice', on: false }, 0);
+    expect(voices(room)).toEqual([null, 2, null, null]);
+    room.message(A, { t: 'voice', on: true }, 0);
+    room.leave(B, 0);
+    expect(voices(room)).toEqual([3, null, null, null]);
+  });
+
+  it('passes signals on to the one person they are for', () => {
+    const room = call();
+    expect(room.message(A, { t: 'rtc', to: 2, data: { e: 1 } }, 0)).toEqual([{ to: B, msg: { t: 'rtc', from: 1, data: { e: 1 } } }]);
+    expect(room.message(A, { t: 'rtc', to: 1, data: {} }, 0)).toEqual([]);
+    expect(room.message(A, { t: 'rtc', to: 9, data: {} }, 0)).toEqual([]);
+    expect(room.message(A, { t: 'rtc', to: null as never, data: {} }, 0)).toEqual([]);
+    expect(room.message(A, { t: 'rtc', to: 2, data: 'x'.repeat(MAX_SIGNAL) }, 0)).toEqual([]);
+  });
+
+  it('is only for people in the call', () => {
+    const room = call();
+    room.message(A, { t: 'voice', on: false }, 0);
+    expect(room.message(A, { t: 'rtc', to: 2, data: {} }, 0)).toEqual([]);
+    expect(room.message(B, { t: 'rtc', to: 1, data: {} }, 0)).toEqual([]);
+    expect(room.message(C, { t: 'voice', on: true }, 0)).toEqual([]);
+  });
+
+  it('moves along to another seat, telling people where they sit first', () => {
+    const room = call();
+    room.message(A, { t: 'teams', on: true }, 0);
+    const outs = room.message(A, { t: 'sit', seat: 'p2' }, 0);
+    expect(voices(room)).toEqual([2, 1, null, null]);
+    expect(outs.findIndex((o) => o.msg.t === 'welcome')).toBeLessThan(outs.findIndex((o) => o.msg.t === 'room'));
+    room.message(A, { t: 'sit', seat: 'p4' }, 0);
+    expect(voices(room)).toEqual([2, null, null, 1]);
+  });
+
+  it('goes on through the match and into the next one', () => {
+    const room = call();
+    room.message(A, { t: 'start' }, 0);
+    expect(voices(room).slice(0, 2)).toEqual([1, 2]);
+    room.data.phase = 'over';
+    room.message(A, { t: 'rematch' }, 1_000);
+    room.message(B, { t: 'rematch' }, 1_000);
+    expect(room.data.phase).toBe('playing');
+    expect(voices(room).slice(0, 2)).toEqual([1, 2]);
+    room.data.phase = 'over';
+    room.message(A, { t: 'lobby' }, 2_000);
+    expect(voices(room).slice(0, 2)).toEqual([1, 2]);
+  });
+});
+
+describe('cards, dice and coins', () => {
+  const gear = { corgi: { hero: 'hana', grade: 'mythic' }, cat: { grade: 'epic', die: 'star' }, penguin: {}, turtle: {} } as const;
+  const play = (room: RoomCore) => {
+    for (let i = 0; i < 5_000 && room.data.phase === 'playing'; i++) room.tick(room.data.wakeAt!);
+    expect(room.data.phase).toBe('over');
+  };
+  const table = (classic = false) => {
+    const room = RoomCore.create('ABCD');
+    room.join(A, 'Ana', 0);
+    room.join(B, 'Budi', 0);
+    room.setBelongings(A, { gear, wallet: 'wallet-a' });
+    room.setBelongings(B, { gear, wallet: 'wallet-b' });
+    if (classic) room.message(A, { t: 'classic', on: true }, 0);
+    return room;
+  };
+
+  it('brings each player the gear for the seat they sit in, and keeps their wallet private', () => {
+    const room = table();
+    expect(room.view().seats.slice(0, 2).map((s) => s.gear)).toEqual([gear.corgi, gear.cat]);
+    room.message(A, { t: 'sit', seat: 'p2' }, 0);
+    expect(room.view().seats.slice(0, 2).map((s) => s.gear)).toEqual([gear.corgi, gear.cat]);
+    const outs = [...room.join(A, 'Ana', 0), ...room.message(A, { t: 'start' }, 0)];
+    expect(JSON.stringify(outs)).not.toContain('wallet');
+    expect(stateOf(outs)!.state.players.map((p) => p.gear)).toEqual([gear.corgi, gear.cat]);
+  });
+
+  it('leaves everything at home in a Classic match, which only the host can choose', () => {
+    const room = table(true);
+    expect(room.view().classic).toBe(true);
+    expect(msgs(room.message(B, { t: 'classic', on: false }, 0), 'error')).toHaveLength(1);
+    const { state } = stateOf(room.message(A, { t: 'start' }, 0))!;
+    expect(state.config.skills).toBe(false);
+    expect(state.players.every((p) => !p.gear)).toBe(true);
+  });
+
+  it('pays everyone who stayed to the end, once', () => {
+    const room = table();
+    room.message(A, { t: 'start' }, 0);
+    expect(room.takePayouts()).toEqual([]);
+    play(room);
+    const winner = room.data.game!.winner!.playerId;
+    const due = room.takePayouts();
+    expect(due.map((p) => [p.wallet, p.won, p.online])).toEqual([
+      ['wallet-a', winner === 'p1', true],
+      ['wallet-b', winner === 'p2', true],
+    ]);
+    expect(room.takePayouts()).toEqual([]);
+    room.message(A, { t: 'rematch' }, 0);
+    room.message(B, { t: 'rematch' }, 0);
+    play(room);
+    expect(room.takePayouts()).toHaveLength(2);
+  });
+
+  it('pays nothing to someone who left, and counts one profile in two tabs as one person', () => {
+    const left = table();
+    left.message(A, { t: 'start' }, 0);
+    left.leave(B, 0);
+    play(left);
+    expect(left.takePayouts().map((p) => [p.wallet, p.online])).toEqual([['wallet-a', true]]);
+    const twice = table();
+    twice.setBelongings(B, { gear, wallet: 'wallet-a' });
+    twice.message(A, { t: 'start' }, 0);
+    play(twice);
+    expect(twice.takePayouts()).toMatchObject([{ wallet: 'wallet-a', won: true, online: false }]);
+  });
+
+  it('pays a match against bots as one', () => {
+    const room = RoomCore.create('ABCD');
+    room.join(A, 'Ana', 0);
+    room.setBelongings(A, { gear, wallet: 'wallet-a' });
+    room.message(A, { t: 'start' }, 0);
+    play(room);
+    expect(room.takePayouts()).toMatchObject([{ online: false }]);
   });
 });

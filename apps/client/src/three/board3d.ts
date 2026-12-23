@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { sound } from '../audio/sound';
-import { BOARD, isCountry, tileAt, wondersOwned } from '@dicenasty/engine';
-import type { GameState, PlayerId } from '@dicenasty/engine';
+import { BOARD, allied, isCountry, tileAt, wondersOwned } from '@dicenasty/engine';
+import type { DieId, GameState, PlayerId } from '@dicenasty/engine';
 import { TOKEN_COLOR } from '../format';
 import { el, reducedMotion, scaled, sleep } from '../view/dom';
 import type { BoardRenderer, Purse } from '../view/renderer';
@@ -18,11 +18,13 @@ import { Surf } from './surf';
 import type { Mood, Theme } from './theme';
 import { TileLabels } from './labels';
 import { TEAM } from '../view/teams';
+import { DIE_SIZE, FACE_VALUES, StarShow, makeDie } from './dice';
+import { Hero } from './hero';
+import type { Ending } from './hero';
 import { GOLD, building, cachedMaterials, mat, token, wonder } from './models';
 import { release } from './release';
-import { LOT, TileFace, dieFaceTextures, loadFlag } from './textures';
+import { LOT, TileFace, loadFlag } from './textures';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Fleet, type Obstacle } from './sailing';
 import { createWater, waveHeight } from './water';
@@ -86,8 +88,6 @@ const CORNER_SPOTS: [number, number][][] = [
 /** The lacquer band around the board, in a colour that belongs to the world. */
 const LACQUER: Record<Theme, string> = { nusantara: '#0c6b56', sakura: '#a01c33', mediterranean: '#1b4fae', alpine: '#1f3f73', volcano: '#5a1f46' };
 
-/** Which die face shows each value: BoxGeometry face order is +x, -x, +y, -y, +z, -z. */
-const FACE_VALUES = [2, 5, 1, 6, 3, 4];
 const FACE_NORMALS = [
   new THREE.Vector3(1, 0, 0),
   new THREE.Vector3(-1, 0, 0),
@@ -98,7 +98,6 @@ const FACE_NORMALS = [
 ];
 const UP = new THREE.Vector3(0, 1, 0);
 const FLASH_GOLD = new THREE.Color('#ffb627');
-const DIE_SIZE = 0.62;
 const DIE_REST_Y = DIE_SIZE / 2 + 0.02;
 
 interface Hop {
@@ -113,6 +112,11 @@ interface TokenView {
   group: THREE.Group;
   hop: Hop | null;
   out: boolean;
+  hero: Hero | null;
+  /** How the match ended for them. */
+  end: Ending;
+  /** Heroes make room when they share a tile. */
+  shares: boolean;
 }
 
 interface DieAnim {
@@ -146,6 +150,11 @@ function throwHeight(k: number): number {
   }
   return 0;
 }
+
+/** A pair of dice lifting off after a double, turning once and settling again. */
+const LIFT_MS = 1_150;
+const HERO_SIZE = 0.8;
+const HERO_SHARED = 0.64;
 
 interface Particle {
   mesh: THREE.Mesh;
@@ -205,7 +214,12 @@ export class Board3D implements BoardRenderer {
   private readonly hoverFrame = hoverFrame();
   private readonly buildings = new Map<number, { key: string; group: THREE.Group; appear: number }>();
   private readonly tokens = new Map<PlayerId, TokenView>();
-  private readonly dice: THREE.Mesh[] = [];
+  private readonly dice: THREE.Group[] = [];
+  /** Every kind of die thrown so far, one pair each. */
+  private readonly diceKinds = new Map<DieId, THREE.Object3D[]>();
+  private readonly diceRest: THREE.Quaternion[] = [];
+  private starShow: StarShow | null = null;
+  private liftAt = 0;
   private readonly diceAnim: (DieAnim | null)[] = [null, null];
   private readonly particles: Particle[] = [];
   private readonly flashes = new Map<number, number>();
@@ -501,20 +515,14 @@ export class Board3D implements BoardRenderer {
   }
 
   private buildDice(): void {
-    const geo = new RoundedBoxGeometry(DIE_SIZE, DIE_SIZE, DIE_SIZE, 4, DIE_SIZE * 0.16);
-    // Lacquered ivory: a clearcoat over a slightly rough base catches the studio light on the rounded edges.
-    const materials = FACE_VALUES.map((v) => {
-      const { map, bump } = dieFaceTextures(v);
-      return new THREE.MeshPhysicalMaterial({ map, bumpMap: bump, bumpScale: 2.2, roughness: 0.4, clearcoat: 1, clearcoatRoughness: 0.12 });
-    });
     for (let i = 0; i < 2; i++) {
-      const die = new THREE.Mesh(geo, materials);
-      die.castShadow = true;
+      const die = new THREE.Group();
       die.position.copy(diceSpot(i));
-      die.quaternion.copy(this.restingQuaternion(i === 0 ? 5 : 2, 0.4 - i * 0.7));
+      die.quaternion.copy((this.diceRest[i] = this.restingQuaternion(i === 0 ? 5 : 2, 0.4 - i * 0.7)));
       this.dice.push(die);
       this.scene.add(die);
     }
+    this.useDice('ivory');
   }
 
   /** Centre of the building lot: the part of the tile away from the camera, so labels stay in front. */
@@ -539,6 +547,11 @@ export class Board3D implements BoardRenderer {
     this.marks.setOwned(new Map([...setTiles(state)].map(([tile, owner]) => [tile, color(owner)])));
     this.renderBuildings(state);
     this.renderTokens(state);
+    if (this.firstRender) {
+      // Everyone's dice are painted now, in the quiet before the first throw.
+      for (const { gear } of state.players) if (gear?.die) this.useDice(gear.die);
+      this.useDice(state.players[state.current].gear?.die ?? 'ivory');
+    }
     this.renderer.domElement.style.cursor = '';
     this.firstRender = false;
   }
@@ -584,13 +597,22 @@ export class Board3D implements BoardRenderer {
     for (const p of state.players) {
       let view = this.tokens.get(p.id);
       if (!view) {
-        view = { group: token(p.token, p.team === undefined ? undefined : TEAM[p.team].color), hop: null, out: false };
+        view = { group: token(p.token, p.team === undefined ? undefined : TEAM[p.team].color), hop: null, out: false, hero: null, end: null, shares: false };
+        // Classic matches switch the abilities off, not the looks.
+        const hero = p.gear?.hero;
+        if (hero) {
+          const { group } = view;
+          // Until the figure has arrived, the explorer's face stands in for it.
+          view.hero = new Hero(hero, TOKEN_COLOR[p.token], () => group.getObjectByName('face')?.removeFromParent());
+          group.add(view.hero.group);
+        }
         this.scene.add(view.group);
         this.tokens.set(p.id, view);
       }
       if (!this.shownAt.has(p.id)) this.shownAt.set(p.id, p.position);
       view.out = p.bankrupt;
       view.group.visible = !p.bankrupt;
+      view.end = state.winner ? (allied(state, p.id, state.winner.playerId) ? 'win' : 'lose') : null;
     }
     this.placeTokens(true);
   }
@@ -605,6 +627,7 @@ export class Board3D implements BoardRenderer {
     for (const [pos, ids] of byTile) {
       ids.forEach((id, i) => {
         const view = this.tokens.get(id)!;
+        view.shares = ids.length > 1;
         if (view.hop) return;
         const target = this.tokenSpot(pos, i, ids.length);
         view.group.userData.target = target;
@@ -688,8 +711,11 @@ export class Board3D implements BoardRenderer {
   }
 
   /** Throws both dice from the camera side: they fall, bounce three times as they slide in, tumble and settle. */
-  async rollDice(values: [number, number]): Promise<void> {
+  async rollDice(values: [number, number], kind: DieId = 'ivory'): Promise<void> {
     const ms = reducedMotion() ? 80 : 1_250;
+    this.useDice(kind);
+    const show = kind === 'star' && !reducedMotion() ? this.stars() : null;
+    show?.throw();
     values.forEach((v, i) => {
       const base = diceSpot(i);
       const reach = 1.5 + Math.random() * 0.5;
@@ -708,8 +734,50 @@ export class Board3D implements BoardRenderer {
         from,
         wobble: travel.clone().applyAxisAngle(UP, Math.PI / 2),
       };
+      this.diceRest[i] = this.diceAnim[i]!.target;
     });
-    await sleep(ms + 200);
+    if (!show) return sleep(ms + 200);
+    // The dice touch down for good a little before the throw is over.
+    await sleep(ms * 0.62);
+    if (this.gone) return;
+    show.land();
+    this.dimAround(values[0] === values[1] ? 2_100 : 900, values[0] === values[1]);
+    await sleep(ms * 0.38 + 260);
+    if (values[0] !== values[1] || this.gone) return;
+    show.supernova();
+    sound.play('festival');
+    this.liftAt = performance.now();
+    await sleep(LIFT_MS + 150);
+  }
+
+  private stars(): StarShow {
+    if (!this.starShow) {
+      this.starShow = new StarShow(diceSpot(0).add(diceSpot(1)).multiplyScalar(0.5));
+      this.scene.add(this.starShow.group);
+    }
+    return this.starShow;
+  }
+
+  /** The Dynasty Star's stage: the board goes dark around the dice, and a double gets its word. */
+  private dimAround(ms: number, double: boolean): void {
+    const { x, y } = this.screenPoint(0.15, 0.4, 0.15);
+    const stage = document.createElement('div');
+    stage.className = 'star-stage';
+    stage.style.cssText = `--x:${x.toFixed(0)}px;--y:${y.toFixed(0)}px;--ms:${scaled(ms).toFixed(0)}ms`;
+    if (double) stage.append(Object.assign(document.createElement('b'), { textContent: 'DOUBLE!' }));
+    this.el.append(stage);
+    void sleep(ms).then(() => stage.remove());
+  }
+
+  /** Swaps the pair on the table for another kind. */
+  private useDice(kind: DieId): void {
+    let pair = this.diceKinds.get(kind);
+    if (!pair) {
+      const first = makeDie(kind);
+      this.diceKinds.set(kind, (pair = [first, makeDie(kind, first)]));
+      this.dice.forEach((die, i) => die.add(pair![i]));
+    }
+    for (const [id, dice] of this.diceKinds) for (const die of dice) die.visible = id === kind;
   }
 
   /** Orientation with `value` facing up, turned by `yaw` around the vertical. */
@@ -1169,10 +1237,13 @@ export class Board3D implements BoardRenderer {
     const moving =
       this.particles.length > 0 ||
       this.diceAnim.some(Boolean) ||
+      this.liftAt > 0 ||
       [...this.buildings.values()].some((b) => b.appear) ||
       [...this.tokens.values()].some((v) => v.hop || (v.group.userData.target && v.group.position.distanceToSquared(v.group.userData.target as THREE.Vector3) > 1e-6));
+    // A hero breathes all the time; its small shadow may lag a few frames behind.
+    const breathing = this.frames % 4 === 0 && [...this.tokens.values()].some((v) => v.hero?.ready && !v.out);
     // One frame more after everything has come to rest.
-    if (moving || this.wasMoving || --this.shadowRest <= 0) {
+    if (moving || breathing || this.wasMoving || --this.shadowRest <= 0) {
       this.renderer.shadowMap.needsUpdate = true;
       this.shadowRest = SHADOW_REST;
     }
@@ -1202,12 +1273,14 @@ export class Board3D implements BoardRenderer {
         const k = clamp01((now - view.hop.start) / view.hop.duration);
         g.position.lerpVectors(view.hop.from, view.hop.to, k);
         g.position.y += Math.sin(Math.PI * k) * view.hop.height;
-        const squash = 1 + Math.sin(Math.PI * k) * 0.12;
+        const squash = view.hero?.ready ? 1 : 1 + Math.sin(Math.PI * k) * 0.12;
         g.scale.set(1 / squash, squash, 1 / squash);
+        view.hero?.update(now, view.hop, k, null, HERO_SIZE);
       } else {
         const target = g.userData.target as THREE.Vector3 | undefined;
         if (target) g.position.lerp(target, 0.2);
         g.scale.setScalar(1);
+        view.hero?.update(now, null, 0, view.end, view.shares ? HERO_SHARED : HERO_SIZE);
       }
     }
 
@@ -1233,6 +1306,20 @@ export class Board3D implements BoardRenderer {
       die.position.y = anim.base.y + throwHeight(k);
       if (k >= 1) this.diceAnim[i] = null;
     }
+    if (this.liftAt) {
+      const k = clamp01((now - this.liftAt) / scaled(LIFT_MS));
+      const turn = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI * 2 * k * k * (3 - 2 * k));
+      this.dice.forEach((die, i) => {
+        die.quaternion.copy(turn).multiply(this.diceRest[i]);
+        // They rise, grow and move apart so neither hides the other.
+        const up = Math.sin(Math.PI * k) ** 0.6;
+        die.position.lerpVectors(diceSpot(1 - i), diceSpot(i), 1 + up * 0.45);
+        die.position.y = diceSpot(i).y + up * 0.8;
+        die.scale.setScalar(1 + up * 0.85);
+      });
+      if (k >= 1) this.liftAt = 0;
+    }
+    this.starShow?.update(now, this.dice, this.camera, (this.renderer.domElement.height / 2) * this.camera.projectionMatrix.elements[5]);
 
     for (const [index, b] of this.buildings) {
       if (!b.appear) continue;

@@ -135,7 +135,8 @@ export function emojiTexture(emoji: string, size = 128): THREE.CanvasTexture {
   return texture;
 }
 
-const PIPS: Record<number, [number, number][]> = {
+/** Where the pips of each value sit on its face. */
+export const PIPS: Record<number, [number, number][]> = {
   1: [[0.5, 0.5]],
   2: [[0.27, 0.27], [0.73, 0.73]],
   3: [[0.27, 0.27], [0.5, 0.5], [0.73, 0.73]],

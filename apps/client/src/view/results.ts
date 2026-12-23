@@ -1,7 +1,9 @@
 import { netWorth, playerById } from '@dicenasty/engine';
 import type { GameState, Player, PlayerId, TeamId } from '@dicenasty/engine';
+import { REMATCH_MS } from '@dicenasty/room';
+import type { Reward, RoomView } from '@dicenasty/room';
 import { TOKEN_COLOR, WIN_TEXT, money } from '../format';
-import { posed } from './crew';
+import { amount, bust, coin, standing } from './card';
 import { el, reducedMotion } from './dom';
 import type { Tally } from './tally';
 import { TEAM, TEAMS, teamBadge, teamWorth } from './teams';
@@ -86,16 +88,28 @@ function weather(outcome: Outcome): HTMLElement {
   return box;
 }
 
-const button = (label: string, kind: string, onClick: () => void): HTMLButtonElement => {
+const button = (label: string | Node, kind: string, onClick: () => void): HTMLButtonElement => {
   const b = el('button', { class: ['btn', kind], type: 'button' }, label);
   b.addEventListener('click', onClick);
   return b;
 };
 
 export interface ResultActions {
-  again: () => void;
+  /** Plays again; online it says ready, or takes that back. */
+  again: (on: boolean) => void;
   leave: { label: string; run: () => void };
+  /** Online: back to the lobby with everyone, for the host. */
+  lobby?: () => void;
 }
+
+/** A button whose second word gives way on low screens, where there is room for one only. */
+const short = (label: string, drop: 'first' | 'last', onClick: () => void): HTMLButtonElement => {
+  const at = drop === 'first' ? label.indexOf(' ') + 1 : label.lastIndexOf(' ');
+  const [a, b] = [label.slice(0, at), label.slice(at)];
+  const node = button(drop === 'first' ? el('span', {}, el('span', { class: 'wide' }, a), b) : el('span', {}, a, el('span', { class: 'wide' }, b)), 'btn--ghost', onClick);
+  node.setAttribute('aria-label', label);
+  return node;
+};
 
 /** The end of a match: who won and why, everyone's standing, the best feats, and what to do next. */
 export class Results {
@@ -103,6 +117,15 @@ export class Results {
   readonly outcome: Outcome;
   private readonly again: HTMLButtonElement;
   private readonly back: HTMLButtonElement;
+  private readonly lobby: HTMLButtonElement | null;
+  private readonly coins = el('p', { class: 'results__coins', 'aria-live': 'polite', hidden: true });
+  private readonly rows = new Map<PlayerId, HTMLElement>();
+  /** Online: this screen has said it is ready. */
+  private ready = false;
+  /** When the next match starts whoever has answered, in performance.now() time. */
+  private startsAt: number | null = null;
+  private count = '';
+  private ticking = 0;
 
   constructor(host: HTMLElement, state: GameState, tally: Tally, here: readonly PlayerId[], actions: ResultActions) {
     const { playerId, team, reason } = state.winner!;
@@ -117,10 +140,13 @@ export class Results {
     const heroes = stars.slice(0, 2);
     const color = heroes[0].team === undefined ? TOKEN_COLOR[heroes[0].token] : TEAM[heroes[0].team].color;
 
-    this.again = button('PLAY AGAIN', 'btn--gold', actions.again);
+    this.again = button('PLAY AGAIN', 'btn--gold results__again', () => actions.again(!this.ready));
+    this.lobby = actions.lobby ? short('TO LOBBY', 'first', actions.lobby) : null;
+    if (this.lobby) this.lobby.hidden = true;
     this.back = button('RESULTS', 'btn--gold btn--small results__back', () => this.toggle(true));
     this.back.hidden = true;
     const awards = tally.awards(state);
+    const view = short('VIEW BOARD', 'first', () => this.toggle(false));
 
     this.el = el(
       'section',
@@ -138,7 +164,7 @@ export class Results {
             'div',
             { class: ['results__stage', heroes.length > 1 && 'is-pair'] },
             el('div', { class: 'results__podium', 'aria-hidden': 'true' }),
-            ...heroes.map((p, i) => el('figure', { class: 'results__hero', style: `--pc:${TOKEN_COLOR[p.token]};--i:${i}` }, posed(p.token, lost ? 'lose' : 'win'), el('figcaption', {}, p.name))),
+            ...heroes.map((p, i) => el('figure', { class: 'results__hero', style: `--pc:${TOKEN_COLOR[p.token]};--i:${i}` }, standing(p, lost ? 'lose' : 'win'), el('figcaption', {}, p.name))),
           ),
           el('p', { class: 'results__why' }, el('b', {}, lost ? `${who} wins` : this.outcome === 'winner' || team !== undefined ? `${who} wins!` : WIN_TEXT[reason]), lost || this.outcome === 'winner' || team !== undefined ? el('span', {}, WIN_TEXT[reason]) : null),
         ),
@@ -146,6 +172,7 @@ export class Results {
           'div',
           { class: 'results__board' },
           el('p', { class: 'results__verdict' }, verdict(state, tally, here)),
+          this.coins,
           this.table(state, tally, here),
           awards.length
             ? el(
@@ -157,7 +184,7 @@ export class Results {
                 }),
               )
             : null,
-          el('div', { class: 'results__actions' }, this.again, button(actions.leave.label, 'btn--ghost', actions.leave.run), button('VIEW BOARD', 'btn--ghost', () => this.toggle(false))),
+          el('div', { class: ['results__actions', actions.lobby && 'results__actions--room'] }, this.again, this.lobby, actions.lobby ? short(actions.leave.label, 'last', actions.leave.run) : button(actions.leave.label, 'btn--ghost', actions.leave.run), view),
         ),
       ),
     );
@@ -168,6 +195,14 @@ export class Results {
     this.again.focus({ preventScroll: true });
   }
 
+  /** What the match earned, or why it earned nothing. */
+  setReward(reward: Reward | null): void {
+    this.coins.hidden = false;
+    if (!reward) this.coins.replaceChildren('No connection, so this match earned no coins.');
+    else if (!reward.total) this.coins.replaceChildren(`You have earned all of today's coins ${reward.limit === 'solo' ? 'against bots. Online matches still pay.' : 'for matches. Come back tomorrow.'}`);
+    else this.coins.replaceChildren(coin(), el('b', { class: 'num' }, `+${amount(reward.total)}`), el('span', {}, reward.parts.map((x) => `${x.label} ${x.coins}`).join(' · ')), el('small', { class: 'num' }, `You have ${amount(reward.coins)}`));
+  }
+
   /** Steps aside so the final board can be looked at, or comes back. */
   private toggle(on: boolean): void {
     this.el.hidden = !on;
@@ -176,7 +211,34 @@ export class Results {
     (on ? this.again : this.back).focus({ preventScroll: true });
   }
 
+  /** Online: who is ready to play again, and how long the others have. */
+  setRoom(room: RoomView, you: PlayerId | null): void {
+    if (room.phase !== 'over') return;
+    const here = room.seats.filter((s) => s.kind === 'human' && s.connected);
+    const ready = here.filter((s) => s.again);
+    this.ready = ready.some((s) => s.id === you);
+    // Only people at the table can ask for another match.
+    this.again.hidden = !here.some((s) => s.id === you);
+    if (this.lobby) this.lobby.hidden = room.host !== you;
+    for (const [id, row] of this.rows) row.classList.toggle('is-ready', ready.some((s) => s.id === id));
+    this.startsAt = ready.length ? (this.startsAt ?? performance.now() + REMATCH_MS) : null;
+    this.count = here.length > 1 ? ` ${ready.length}/${here.length}` : '';
+    this.tick();
+  }
+
+  private tick(): void {
+    clearTimeout(this.ticking);
+    const left = this.startsAt === null ? null : Math.max(0, Math.ceil((this.startsAt - performance.now()) / 1000));
+    this.again.classList.toggle('is-waiting', this.ready);
+    this.again.replaceChildren(
+      el('span', {}, this.ready ? `READY${this.count}` : 'PLAY AGAIN'),
+      ...(left === null ? [] : [el('small', { class: 'num' }, this.ready ? `Starts in ${left} s` : `${this.count.trim()} ready · ${left} s`)]),
+    );
+    if (left) this.ticking = window.setTimeout(() => this.tick(), 250);
+  }
+
   remove(): void {
+    clearTimeout(this.ticking);
     this.el.remove();
     this.back.remove();
   }
@@ -187,14 +249,16 @@ export class Results {
     const row = (p: Player, i: number, place: number | null) => {
       const worth = netWorth(state, p);
       const out = tally.outRound(p.id);
-      return el(
+      const node = el(
         'li',
         { class: ['results__row', p.id === state.winner!.playerId && place !== null && 'is-first', here.length === 1 && here[0] === p.id && 'is-you'], style: `--i:${i};--pc:${TOKEN_COLOR[p.token]};--part:${p.bankrupt ? 0 : Math.max(0.02, worth / top)}` },
         place === null ? null : el('span', { class: 'results__place num' }, String(place)),
-        el('span', { class: 'results__face', 'aria-hidden': 'true' }, posed(p.token)),
+        el('span', { class: 'results__face', 'aria-hidden': 'true' }, bust(p)),
         el('span', { class: 'results__name' }, p.name, here.length === 1 && here[0] === p.id ? el('em', {}, 'You') : null),
         p.bankrupt ? el('b', { class: 'results__out' }, ...(out ? ['Out', el('span', {}, ` in round ${out}`), el('i', { 'aria-hidden': 'true' }, ` R${out}`)] : ['Bankrupt'])) : counting(worth, 1_100 + i * 160),
       );
+      this.rows.set(p.id, node);
+      return node;
     };
     if (state.winner!.team === undefined) return el('ol', { class: 'results__table' }, ...order.map((p, i) => row(p, i, i + 1)));
     // Two sides: the winners first, each with what they were worth together.
@@ -229,7 +293,7 @@ export function knockedOut(host: HTMLElement, state: GameState, player: Player, 
     el(
       'div',
       { class: 'knockout__card', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Out of money', style: `--pc:${TOKEN_COLOR[player.token]}` },
-      el('div', { class: 'knockout__art', 'aria-hidden': 'true' }, posed(player.token, 'lose')),
+      el('div', { class: 'knockout__art', 'aria-hidden': 'true' }, standing(player, 'lose')),
       el('h2', {}, alone ? "You're out of money" : `${player.name} is out of money`),
       el(
         'p',

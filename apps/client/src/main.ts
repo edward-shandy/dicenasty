@@ -1,11 +1,12 @@
 import './style.css';
-import type { PlayerId } from '@dicenasty/engine';
+import type { Gear, PlayerId } from '@dicenasty/engine';
 import { CODE_PATTERN } from '@dicenasty/room';
 import type { RoomView } from '@dicenasty/room';
 import { sound } from './audio/sound';
 import { Game } from './game';
 import { OnlineRoom, createRoom } from './net/online';
 import type { StateMessage } from './net/online';
+import { voiceOffered } from './net/voice';
 import { MOODS, THEMES, moodFor, themeFor } from './three/theme';
 import type { Mood, Theme } from './three/theme';
 import { webglAvailable } from './three/webgl';
@@ -15,6 +16,8 @@ import type { Seat } from './view/hud';
 import { preventPageZoom } from './view/fullscreen';
 import { showHelp } from './view/help';
 import { renderHome } from './view/home';
+import { closeShop, openShop } from './view/shop';
+import { wallet } from './net/profile';
 import { Lobby } from './view/lobby';
 import { Menu } from './view/menu';
 import { renderSetup, savedName } from './view/setup';
@@ -57,7 +60,7 @@ let trips = 0;
 let voyage: Voyage | null = null;
 
 /** Three.js and the models download only for a 3D game, so the home screen and the 2D board stay light. */
-async function loadBoard3D(seed: number, patience: number, least: number, playIntro: () => boolean): Promise<(() => BoardRenderer) | null> {
+async function loadBoard3D(seed: number, patience: number, least: number, gear: (Gear | undefined)[], playIntro: () => boolean): Promise<(() => BoardRenderer) | null> {
   if (view !== '3d') return null;
   const theme = themeOf(seed);
   voyage?.end();
@@ -66,7 +69,7 @@ async function loadBoard3D(seed: number, patience: number, least: number, playIn
     await trip.opened;
     const [{ Board3D }, { loadMatch }] = await Promise.all([import('./three/board3d'), import('./three/stages')]);
     trip.codeIsHere();
-    const { land, first } = loadMatch(theme);
+    const { land, first } = loadMatch(theme, [...new Set(gear.flatMap((g) => g?.hero ?? []))]);
     await land;
     // On a slow connection the match starts anyway, and the islands rise from the sea when they arrive.
     await Promise.race([first, trip.impatience(patience)]);
@@ -101,8 +104,12 @@ function setRoomParam(code: string | null): void {
 
 async function startGame(seats: Seat[], seed = randomSeed()): Promise<void> {
   current?.dispose();
+  closeShop();
+  // The first person at this device plays with this browser's card and die.
+  const owner = seats.findIndex((s) => !s.bot);
+  seats = seats.map((s, i) => ({ ...s, gear: i === owner ? wallet.gear(s.token) : undefined }));
   const mine = ++trips;
-  const make3D = await loadBoard3D(seed, PATIENCE_MS, TRIP_MS, () => true);
+  const make3D = await loadBoard3D(seed, PATIENCE_MS, TRIP_MS, seats.map((s) => s.gear), () => true);
   // The player went somewhere else while the match was loading.
   if (mine !== trips) return;
   const game = new Game(host, seats, seed, make3D, (s, sd) => void startGame(s, sd), showSetup);
@@ -121,6 +128,7 @@ function leaveAll(): void {
   current = null;
   room?.close();
   room = null;
+  menu.setVoice(null);
   setRoomParam(null);
 }
 
@@ -131,6 +139,7 @@ function showHome(): void {
     play: () => showSetup(),
     online: () => showSetup(null, undefined, true),
     help: showHelp,
+    shop: openShop,
   });
 }
 
@@ -163,16 +172,34 @@ function joinRoom(code: string, name: string): void {
   let lastRoom: RoomView | null = null;
   let lobby: Lobby | null = null;
   let game: Promise<Game> | null = null;
+  /** The match on screen; a state from another one means a rematch has started. */
+  let playing: number | null = null;
   const leave = () => showHome();
+  // Coins need a profile to go to, so everyone who sits down gets one.
+  net.profile = () => wallet.code;
+  void wallet.open().catch(() => {});
+  // The room only needs to hear about cards and dice; coins it counts itself.
+  let brought = '';
+  const tellGear = () => {
+    const now = JSON.stringify([wallet.code, wallet.profile?.loadout, wallet.profile?.cards]);
+    if (now === brought) return;
+    brought = now;
+    net.sendProfile();
+  };
+  net.whenClosed(wallet.onChange(tellGear));
   menu.setContext({ leave: { label: 'Leave room', run: leave }, line: net });
+  menu.setVoice(null);
+
+  const endGame = () => {
+    if (!game) return;
+    void game.then((g) => g.dispose());
+    game = null;
+    current = null;
+    menu.setContext({ leave: { label: 'Leave room', run: leave }, line: net });
+  };
 
   const showLobby = (view: RoomView) => {
-    if (game) {
-      void game.then((g) => g.dispose());
-      game = null;
-      current = null;
-      menu.setContext({ leave: { label: 'Leave room', run: leave }, line: net });
-    }
+    endGame();
     warmUp();
     lobby ??= new Lobby(host, code, {
       rename: (n) => {
@@ -181,37 +208,44 @@ function joinRoom(code: string, name: string): void {
       },
       setSeats: (count) => net.send({ t: 'seats', count }),
       setTeams: (on) => net.send({ t: 'teams', on }),
+      setClassic: (on) => net.send({ t: 'classic', on }),
+      wear: () => openShop('cards'),
       sit: (seat) => net.send({ t: 'sit', seat }),
       start: () => net.send({ t: 'start' }),
       leave,
-    });
+    }, you && voiceOffered() ? net.voice : null);
     lobby.update(view, you);
   };
 
   /** Who dropped out and who is on auto play. */
   const showSeats = (g: Game, view: RoomView) => {
+    g.setRoom(view);
+    g.setCall(net.voice.inCall);
     for (const s of view.seats) {
       g.setPresence(s.id, s.kind !== 'human' || s.connected);
       g.setAuto(s.id, s.kind === 'human' && !!s.auto);
     }
   };
 
-  const openGame = async (first: StateMessage): Promise<Game> => {
-    // Coming straight from the lobby means the match just began; anyone joining later goes straight to the board.
-    const fresh = !!lobby;
+  const openGame = async (first: StateMessage, rematch: boolean): Promise<Game> => {
+    // Coming straight from the lobby or the last match means this one just began; anyone joining later goes straight to the board.
+    const fresh = !!lobby || rematch;
     lobby = null;
-    const make3D = await loadBoard3D(first.state.seed, PATIENCE_ONLINE_MS, TRIP_ONLINE_MS, () => fresh && performance.now() - first.receivedAt < INTRO_GRACE_MS);
+    closeShop();
+    const make3D = await loadBoard3D(first.state.seed, PATIENCE_ONLINE_MS, TRIP_ONLINE_MS, first.state.players.map((p) => p.gear), () => fresh && performance.now() - first.receivedAt < INTRO_GRACE_MS);
     if (room !== net) return new Promise<never>(() => {});
     const seats: Seat[] = first.state.players.map((p) => {
       const seat = lastRoom?.seats.find((s) => s.id === p.id);
-      return { id: p.id, name: p.name, token: p.token, bot: seat?.kind === 'bot', you: p.id === you, team: p.team };
+      return { id: p.id, name: p.name, token: p.token, bot: seat?.kind === 'bot', gear: p.gear, you: p.id === you, team: p.team };
     });
     const g = new Game(host, seats, first.state.seed, make3D, () => {}, () => {}, {
       you,
       initial: first.state,
       send: (action) => net.send({ t: 'action', action }),
       setAuto: (on) => net.send({ t: 'auto', on }),
-      onAgain: () => net.send({ t: 'rematch' }),
+      onAgain: (on) => net.send({ t: 'rematch', on }),
+      onLobby: () => net.send({ t: 'lobby' }),
+      emote: (emote) => net.send({ t: 'emote', emote }),
       onLeave: leave,
     });
     current = g;
@@ -223,15 +257,36 @@ function joinRoom(code: string, name: string): void {
     return g;
   };
 
-  net.onWelcome = (y) => (you = y);
+  /** Who is in the call and who is talking, on the cards of whichever screen is up. */
+  const showCall = () => {
+    lobby?.setCall(net.voice.inCall);
+    current?.setCall(net.voice.inCall);
+  };
+  net.voice.onSeats = showCall;
+  net.onWelcome = (y) => {
+    const first = you === null;
+    you = y;
+    // Voice is for the people at the table; watchers have no seat to talk from.
+    menu.setVoice(y && voiceOffered() ? net.voice : null);
+    if (first && y) net.voice.rejoin();
+  };
   net.onRoom = (view) => {
     lastRoom = view;
     if (view.phase === 'lobby') showLobby(view);
     else void game?.then((g) => showSeats(g, view));
+    net.voice.update(view, you);
   };
   net.onState = (msg) => {
-    game ??= openGame(msg);
+    const rematch = !!game && playing !== msg.state.seed;
+    if (rematch) endGame();
+    playing = msg.state.seed;
+    game ??= openGame(msg, rematch);
     void game.then((g) => g.receive(msg));
+  };
+  net.onEmote = (from, emote) => void game?.then((g) => g.showEmote(from, emote));
+  net.onReward = (reward) => {
+    wallet.setCoins(reward.coins);
+    void game?.then((g) => g.setReward(reward));
   };
   net.onError = (message) => void game?.then((g) => g.rejected(message));
   net.onLink = (up) => {

@@ -1,4 +1,4 @@
-import type { Parity } from '@dicenasty/engine';
+import type { DieId, Parity } from '@dicenasty/engine';
 import { el, reducedMotion, sleep } from './dom';
 
 const PIPS: Record<number, number[]> = {
@@ -35,7 +35,8 @@ export class DiceView {
     this.dice.forEach((die, i) => this.face(die, values[i]));
   }
 
-  async roll(values: [number, number]): Promise<void> {
+  async roll(values: [number, number], kind: DieId = 'ivory'): Promise<void> {
+    this.el.dataset.die = kind;
     const ms = reducedMotion() ? 60 : 650;
     this.dice.forEach((d) => d.classList.add('is-rolling'));
     const spin = setInterval(() => this.dice.forEach((d) => this.face(d, 1 + Math.floor(Math.random() * 6))), 70);

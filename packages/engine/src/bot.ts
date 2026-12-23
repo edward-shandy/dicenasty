@@ -80,8 +80,7 @@ export function strategicValue(state: GameState, me: PlayerId, index: number): n
   }
 
   // A side of the board almost all ours is close to a Side Sweep; almost all a rival's needs blocking.
-  const side = SIDES.find((s) => s.includes(index))!;
-  const rest = side.filter((i) => i !== index);
+  const rest = SIDES.find((s) => s.includes(index))?.filter((i) => i !== index) ?? [];
   const mineOnSide = rest.filter(ours).length;
   if (rest.every((i) => !owner(i) || ours(i))) value += mineOnSide * tile.price * 0.25;
   for (const p of state.players) {

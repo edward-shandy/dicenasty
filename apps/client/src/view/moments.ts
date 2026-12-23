@@ -1,4 +1,4 @@
-import { ECONOMY, GROUPS, allied, isCountry, isProperty, ownsGroup, playerById, rentFor, tileAt } from '@dicenasty/engine';
+import { ECONOMY, GROUPS, allied, isCountry, isProperty, levelCost, ownsGroup, playerById, priceRate, rentFor, tileAt } from '@dicenasty/engine';
 import type { GameState, GroupId, PlayerId } from '@dicenasty/engine';
 import { CORNER_ICON, GROUP_COLOR, WONDER_ICON, money, tileName } from '../format';
 import { el } from './dom';
@@ -16,7 +16,7 @@ export function landingOn(before: GameState, playerId: PlayerId, index: number):
   const tile = tileAt(index);
   if (!isProperty(tile)) return { text: '', tone: 'special' };
   const prop = before.properties[index];
-  if (!prop) return { text: `For sale ${money(tile.price)}`, tone: 'free' };
+  if (!prop) return { text: `For sale ${money(levelCost(tile, 0, priceRate(before, playerById(before, playerId), tile)))}`, tone: 'free' };
   if (prop.owner === playerId) return { text: 'Yours', tone: 'mine' };
   if (allied(before, prop.owner, playerId)) return { text: `${playerById(before, prop.owner).name}'s place, no rent`, tone: 'mine' };
   return { text: `Rent ${money(rentFor(before, index))}`, tone: 'rent' };

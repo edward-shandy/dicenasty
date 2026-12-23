@@ -1,10 +1,33 @@
 import { DurableObject } from 'cloudflare:workers';
-import { CID_PATTERN, CLOSE_NOT_FOUND, CLOSE_REPLACED, CODE_ALPHABET, CODE_PATTERN, PING, PONG, RoomCore } from '@dicenasty/room';
-import type { ClientMessage, Out, RoomData } from '@dicenasty/room';
+import {
+  CID_PATTERN,
+  CLOSE_NOT_FOUND,
+  CLOSE_REPLACED,
+  CODE_ALPHABET,
+  CODE_PATTERN,
+  MAX_SIGNAL,
+  PING,
+  PONG,
+  PROFILE_OPS,
+  ProfileRuleError,
+  RoomCore,
+  newProfile,
+  newProfileCode,
+  readProfileCode,
+  rewardOnline,
+  rewardSolo,
+  runProfile,
+  seatGear,
+} from '@dicenasty/room';
+import type { ClientMessage, Out, Profile, ProfileOp, ProfileReply, ProfileRequest, Reward, RoomData, SeatGear } from '@dicenasty/room';
 
 interface Env {
   ROOM: DurableObjectNamespace<Room>;
+  PROFILE: DurableObjectNamespace<PlayerProfile>;
   ASSETS: Fetcher;
+  /** Optional Cloudflare TURN key: relays the voice chat where a phone network or firewall blocks a direct link. */
+  TURN_KEY_ID?: string;
+  TURN_KEY_API_TOKEN?: string;
 }
 
 interface Attachment {
@@ -16,6 +39,68 @@ const json = (body: unknown, status = 200): Response => new Response(JSON.string
 const randomCode = (): string => Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
 
 const roomStub = (env: Env, code: string) => env.ROOM.get(env.ROOM.idFromName(code));
+
+/** Fair numbers for packs, which players spend coins on. */
+const random = (): number => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
+
+/** The name a profile is stored under: a hash, so a room or a log that knows it can't open the profile. */
+async function walletName(code: string): Promise<string> {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code));
+  return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+const profileStub = (env: Env, wallet: string) => env.PROFILE.get(env.PROFILE.idFromName(wallet));
+
+/** One Durable Object per player: coins, cards, dice and what they have on. Nothing in it says who they are. */
+export class PlayerProfile extends DurableObject<Env> {
+  private profile: Profile | null = null;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    ctx.blockConcurrencyWhile(async () => {
+      this.profile = (await ctx.storage.get<Profile>('profile')) ?? null;
+    });
+  }
+
+  /** Runs one request from the player's own page; null when there is no such profile. */
+  async run(op: ProfileOp, req: ProfileRequest): Promise<Omit<ProfileReply, 'code'> | { error: string } | null> {
+    if (op === 'create') this.profile ??= newProfile();
+    if (!this.profile) return null;
+    // Works on a copy, so a refused request changes nothing.
+    const next = structuredClone(this.profile);
+    try {
+      const result = runProfile(next, op, req, random, Date.now());
+      if (op !== 'load') await this.keep(next);
+      return { profile: next, ...result };
+    } catch (err) {
+      if (err instanceof ProfileRuleError) return { error: err.code };
+      throw err;
+    }
+  }
+
+  async gear(): Promise<SeatGear | null> {
+    return this.profile && seatGear(this.profile);
+  }
+
+  /** Called by a room when a match ends. */
+  async reward(online: boolean, won: boolean): Promise<Reward | null> {
+    if (!this.profile) return null;
+    const next = structuredClone(this.profile);
+    try {
+      const reward = online ? rewardOnline(next, won, Date.now()) : rewardSolo(next, won, Date.now());
+      await this.keep(next);
+      return reward;
+    } catch (err) {
+      if (err instanceof ProfileRuleError) return null;
+      throw err;
+    }
+  }
+
+  private async keep(profile: Profile): Promise<void> {
+    this.profile = profile;
+    await this.ctx.storage.put('profile', profile);
+  }
+}
 
 /** One Durable Object per room code: it owns the room's state, sockets and timers. */
 export class Room extends DurableObject<Env> {
@@ -62,15 +147,18 @@ export class Room extends DurableObject<Env> {
   }
 
   async webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
-    if (!this.core || typeof raw !== 'string' || raw.length > 4_096) return;
+    if (!this.core || typeof raw !== 'string' || raw.length > MAX_SIGNAL + 1_000) return;
     let msg: ClientMessage;
     try {
       msg = JSON.parse(raw) as ClientMessage;
     } catch {
       return;
     }
+    if (msg?.t === 'profile') return this.readProfile(this.cidOf(ws), msg.code);
     this.deliver(this.core.message(this.cidOf(ws), msg, Date.now()));
-    await this.save();
+    // These only pass through; there is nothing new to keep.
+    if (msg?.t !== 'rtc' && msg?.t !== 'emote') await this.save();
+    await this.payOut();
   }
 
   async webSocketClose(ws: WebSocket): Promise<void> {
@@ -85,6 +173,32 @@ export class Room extends DurableObject<Env> {
     if (!this.core) return;
     this.deliver(this.core.tick(Date.now()));
     await this.save();
+    await this.payOut();
+  }
+
+  /** Looks up what this player brings to the table. */
+  private async readProfile(cid: string, raw: unknown): Promise<void> {
+    const code = readProfileCode(raw);
+    if (!code || !this.core) return;
+    const wallet = await walletName(code);
+    const gear = await profileStub(this.env, wallet).gear();
+    if (!gear) return;
+    this.deliver(this.core.setBelongings(cid, { gear, wallet }));
+    await this.save();
+  }
+
+  /** Pays everyone who finished the match that has just ended. */
+  private async payOut(): Promise<void> {
+    const due = this.core?.takePayouts() ?? [];
+    if (!due.length) return;
+    // Marked as paid before any money moves: a restart in between may cost a reward but never pays it twice.
+    await this.ctx.storage.put('room', this.core!.data);
+    await Promise.all(
+      due.map(async ({ cid, wallet, online, won }) => {
+        const reward = await profileStub(this.env, wallet).reward(online, won);
+        if (reward) this.deliver([{ to: cid, msg: { t: 'reward', reward } }]);
+      }),
+    );
   }
 
   private async dropped(ws: WebSocket): Promise<void> {
@@ -138,6 +252,44 @@ function withLinkPreview(page: Response, url: URL): Response {
     .transform(page);
 }
 
+/** Public STUN servers tell a browser its own address, which is enough for a direct voice link on most home Wi-Fi. */
+const STUN = { urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] };
+
+/** The servers a browser needs to set up the voice chat; with a TURN key, also relay credentials for one day. */
+async function iceServers(env: Env): Promise<Response> {
+  const servers: unknown[] = [STUN];
+  if (env.TURN_KEY_ID && env.TURN_KEY_API_TOKEN) {
+    try {
+      const res = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/generate-ice-servers`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ ttl: 86_400 }),
+      });
+      if (res.ok) servers.push(...[((await res.json()) as { iceServers?: unknown }).iceServers ?? []].flat());
+    } catch {
+      // The relay is a bonus: without it voice still works wherever a direct link does.
+    }
+  }
+  return new Response(JSON.stringify({ iceServers: servers }), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+}
+
+/** `POST /api/profile/<op>`. The recovery code travels in the body, never in the address. */
+async function profileApi(env: Env, op: ProfileOp, request: Request): Promise<Response> {
+  let req: ProfileRequest;
+  try {
+    const text = await request.text();
+    req = text.length > 2_000 ? {} : ((JSON.parse(text) as ProfileRequest) ?? {});
+  } catch {
+    return json({ error: 'bad-request' }, 400);
+  }
+  const code = op === 'create' ? newProfileCode((below) => Math.floor(random() * below)) : readProfileCode(req.code);
+  if (!code) return json({ error: 'no-profile' }, 404);
+  const result = await profileStub(env, await walletName(code)).run(op, req);
+  if (!result) return json({ error: 'no-profile' }, 404);
+  if ('error' in result) return json(result, 409);
+  return json(op === 'create' ? { ...result, code } : result);
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -149,6 +301,9 @@ export default {
       }
       return json({ error: 'No free room code, try again' }, 503);
     }
+    const op = url.pathname.match(/^\/api\/profile\/(\w+)$/)?.[1] as ProfileOp | undefined;
+    if (op) return request.method === 'POST' && PROFILE_OPS.includes(op) ? profileApi(env, op, request) : json({ error: 'bad-request' }, 405);
+    if (url.pathname === '/api/turn') return iceServers(env);
     const match = url.pathname.match(/^\/api\/rooms\/([A-Za-z]{4})\/ws$/);
     if (match) {
       const code = match[1].toUpperCase();

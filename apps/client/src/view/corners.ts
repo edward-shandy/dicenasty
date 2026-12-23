@@ -1,9 +1,10 @@
-import { BOARD, ECONOMY, GROUPS, SKILLS, allied, hasSkill, heldBySide, isCountry, isProperty, playerById, rentFor, sideCountries, tileAt, upgradeOptions, wondersOwned } from '@dicenasty/engine';
+import { BOARD, ECONOMY, GROUPS, SKILLS, allied, hasSkill, heldBySide, isCountry, isProperty, levelCost, playerById, priceRate, propertyTile, rentFor, sideCountries, takeoverCost, tileAt, upgradeOptions, wondersOwned } from '@dicenasty/engine';
 import type { GameState, Player, PlayerId } from '@dicenasty/engine';
 import { LEVEL_NAME, TOKEN_COLOR, WONDER_ICON, money, tileColor, tileName } from '../format';
-import { posed } from './crew';
+import { bust } from './card';
 import { el } from './dom';
 import { FLAG_URL } from './flags';
+import { stake } from './reach';
 
 export type Corner = 'start' | 'island' | 'festival' | 'jet';
 
@@ -39,7 +40,7 @@ const guests = (label: string, people: { player: Player; note: string }[]): HTML
         'div',
         { class: 'guests' },
         el('span', { class: 'guests__label' }, label),
-        ...people.map(({ player, note }) => el('span', { class: 'guest', style: `--pc:${TOKEN_COLOR[player.token]}` }, el('i', { 'aria-hidden': 'true' }, posed(player.token)), el('b', {}, player.name), el('small', {}, note))),
+        ...people.map(({ player, note }) => el('span', { class: 'guest', style: `--pc:${TOKEN_COLOR[player.token]}` }, el('i', { 'aria-hidden': 'true' }, bust(player)), el('b', {}, player.name), el('small', {}, note))),
       )
     : null;
 
@@ -125,6 +126,7 @@ export interface Destination {
 /** The most tempting places to fly to, best first. */
 export function destinations(state: GameState, playerId: PlayerId, tiles: readonly number[], count = 4): Destination[] {
   const me = playerById(state, playerId);
+  const cost = (tile: number) => levelCost(propertyTile(tile), 0, priceRate(state, me, propertyTile(tile)));
   const scored: (Destination & { score: number })[] = [];
   const add = (tile: number, why: string, score: number) => scored.push({ tile, why, score });
   for (const tile of tiles) {
@@ -133,12 +135,22 @@ export function destinations(state: GameState, playerId: PlayerId, tiles: readon
     if (t.kind === 'festival' && sideCountries(state, playerId).length) add(tile, 'Host a festival', 22);
     if (!isProperty(t)) continue;
     const held = state.properties[tile];
+    const goal = stake(state, playerId, tile);
+    // Winning beats everything, even paying the rent first; stopping a rival comes next.
+    if (goal?.kind === 'win' && me.cash >= (held ? rentFor(state, tile) + takeoverCost(state, tile, me) : cost(tile))) {
+      add(tile, 'Wins the match!', 1_000);
+      continue;
+    }
+    if (goal?.kind === 'stop' && !held && me.cash >= cost(tile)) {
+      add(tile, 'Stops a rival!', 400);
+      continue;
+    }
     if (!held) {
-      if (t.price > me.cash) continue;
+      if (cost(tile) > me.cash) continue;
       const wonders = wondersOwned(state, playerId);
       const completes = isCountry(t) && GROUPS[t.group].every((i) => i === tile || heldBySide(state, playerId, i));
       if (completes) add(tile, 'Completes a set', 100 + t.price / 100);
-      else if (t.kind === 'wonder') add(tile, wonders === 3 ? 'Fourth Wonder wins!' : `Wonder, ${money(t.price)}`, wonders === 3 ? 500 : 60 + wonders * 15);
+      else if (t.kind === 'wonder') add(tile, wonders === 3 ? 'Fourth Wonder wins!' : `Wonder, ${money(cost(tile))}`, wonders === 3 ? 500 : 60 + wonders * 15);
       else add(tile, `For sale, ${money(t.price)}`, 20 + t.price / 200);
     } else if (allied(state, held.owner, playerId)) {
       const options = upgradeOptions(state, tile, me);
@@ -158,7 +170,7 @@ export function boardingPass(state: GameState, playerId: PlayerId, tiles: readon
     el(
       'div',
       { class: 'pass__head' },
-      el('span', { class: 'pass__face', 'aria-hidden': 'true' }, posed(me.token)),
+      el('span', { class: 'pass__face', 'aria-hidden': 'true' }, bust(me)),
       el('span', { class: 'pass__field' }, el('small', {}, 'Passenger'), el('b', {}, me.name)),
       el('span', { class: 'pass__field' }, el('small', {}, 'Class'), el('b', {}, 'First')),
       el('span', { class: 'pass__field' }, el('small', {}, 'To'), el('b', {}, 'Anywhere')),
@@ -209,7 +221,7 @@ export function cornerBanner(corner: Corner, player: Player, title: string, sub:
   return el(
     'div',
     { class: 'corner-banner', role: 'status', style: `--plate:${CORNER_COLOR[corner]};--pc:${TOKEN_COLOR[player.token]};background-image:url("${cornerUrl(corner)}")` },
-    el('span', { class: 'corner-banner__face', 'aria-hidden': 'true' }, posed(player.token, corner === 'island' ? 'lose' : undefined)),
+    el('span', { class: 'corner-banner__face', 'aria-hidden': 'true' }, bust(player, corner === 'island' ? 'sad' : 'calm')),
     el('span', { class: 'corner-banner__text' }, el('b', {}, title), el('span', {}, sub)),
   );
 }

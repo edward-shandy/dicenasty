@@ -1,5 +1,6 @@
 """Renders each character's portrait on a transparent ground, for the player cards, and packs it for the game.
-With a pose after the name (corgi-win, corgi-lose) it renders the larger picture for the results screen.
+With a pose after the name (corgi-win, corgi-lose) it renders the larger picture for the results screen, and with a
+feeling (corgi-happy, corgi-angry ...) the small face for the player cards and emotes.
 
 blender -b --factory-startup --python portraits.py -- <render_dir> <apps/client/src/assets/crew> [samples] [name[-pose] ...]
 """
@@ -19,15 +20,21 @@ OUT, DST = args[:2]
 SAMPLES = int(args[2]) if len(args) > 2 else 120
 SIZE = (440, 400)
 BIG = (720, 720)
+SMALL = (320, 320)
+FEELINGS = ("calm", "happy", "laugh", "love", "shock", "sad", "angry")
 QUALITY = 84
 
 # Which way each one looks, and how far the camera steps back to fit ears, cap and paw.
 POSE = dict(corgi=(-10, 1.0, -0.06), cat=(8, 1.0, 0.1), penguin=(12, 1.0, 0.0), turtle=(-8, 1.0, 0.0))
 
 os.makedirs(DST, exist_ok=True)
-for name in args[3:] or [n + p for p in ("", "-win", "-lose") for n in POSE]:
+for name in args[3:] or [n + p for p in ("", "-win", "-lose", *(f"-{f}" for f in FEELINGS)) for n in POSE]:
     who, _, pose = name.partition("-")
     turn, k, dx = POSE[who]
+    feeling = pose if pose in FEELINGS else None
+    crew.FACE = None if feeling == "calm" else feeling
+    if feeling:
+        pose = ""
     reset()
     crew.BITS.clear()
     sky(42, -140, 0.16, 0)
@@ -38,13 +45,15 @@ for name in args[3:] or [n + p for p in ("", "-win", "-lose") for n in POSE]:
     floor.visible_camera = False
     o = getattr(crew, who)(pose or "hello")
     o.rotation_euler = (0, 0, math.radians(turn if pose != "lose" else turn * 0.5))
-    if pose:
+    if feeling:
+        camera((0, -6.6, 1.1), (0, 0, 0.99), 196)
+    elif pose:
         camera((0, -6.6, 1.1), (0, 0, 0.79), 150)
     else:
         camera((dx, -6.6 * k, 1.06), (dx, 0, 0.945), 164)
     bpy.context.scene.render.film_transparent = True
     path = f"{OUT}/{name}.png"
-    render(path, *(BIG if pose else SIZE), SAMPLES, 0.35)
+    render(path, *(SMALL if feeling else BIG if pose else SIZE), SAMPLES, 0.35)
     im = bpy.data.images.load(path)
     im.pixels[0]  # reads the PNG before the format changes
     im.file_format, im.filepath_raw = "WEBP", f"{DST}/{name}.webp"

@@ -1,8 +1,10 @@
 import { sound } from '../audio/sound';
+import type { Voice } from '../net/voice';
 import { el } from './dom';
 import { fullscreenOffered, install, installLabel, installOffered, isFullscreen, onFullscreenChange, onInstallChange, toggleFullscreen } from './fullscreen';
 import { showHelp } from './help';
 import { ICON } from './icons';
+import { drawMic } from './mic';
 import { tips } from './tips';
 import { Pulse } from './pulse';
 import type { Line } from './pulse';
@@ -37,6 +39,9 @@ export class Menu {
   private readonly mute = iconButton(ICON.speaker, 'Mute');
   private readonly full = iconButton(ICON.expand, 'Full screen', 'rail__full');
   private readonly autoButton = iconButton(ICON.robot, 'Auto play', 'rail__auto');
+  private readonly micButton = iconButton(ICON.mic, 'Join voice chat', 'rail__mic');
+  private readonly callRow: HTMLElement;
+  private voice: Voice | null = null;
   private readonly slider = el('input', { type: 'range', min: '1', max: '2.6', step: '0.01', 'aria-label': 'Zoom' });
   private readonly zoomRow: HTMLElement;
   private readonly soundRows: HTMLElement[];
@@ -48,7 +53,8 @@ export class Menu {
 
   constructor() {
     this.autoButton.append(el('b', { 'aria-hidden': 'true' }, 'AUTO'));
-    this.rail.append(this.toggle, this.mute, this.full, this.autoButton, this.pulse.el);
+    this.rail.append(this.toggle, this.mute, this.full, this.autoButton, this.micButton, this.pulse.el);
+    this.micButton.addEventListener('click', () => this.voice?.press());
     this.autoButton.addEventListener('click', () => this.ctx.auto?.set(!this.ctx.auto.on));
     this.toggle.setAttribute('aria-expanded', 'false');
     this.toggle.addEventListener('click', (e) => {
@@ -116,6 +122,7 @@ export class Menu {
       this.switchRow(ICON.music, 'Music', () => sound.musicOn, () => sound.toggleMusic()),
       this.switchRow(ICON.bell, 'Sound effects', () => sound.sfxOn, () => sound.toggleSfx()),
     ];
+    this.callRow = this.switchRow(ICON.mic, 'Voice chat', () => !!this.voice && this.voice.state !== 'off', () => (this.voice?.state === 'off' ? this.voice.join() : this.voice?.leave()));
     this.card.append(
       el(
         'div',
@@ -123,6 +130,7 @@ export class Menu {
         el('h2', { class: 'menu__title' }, 'Menu'),
         this.switchRow(ICON.speaker, 'Sound', () => !sound.muted, () => sound.toggleMute()),
         ...this.soundRows,
+        this.callRow,
         this.switchRow(ICON.bulb, 'Tips', () => tips.on, () => tips.setOn(!tips.on)),
         this.switchRow(ICON.pulse, 'Ping & FPS', () => this.pulse.on, () => this.pulse.setOn(!this.pulse.on)),
         this.zoomRow,
@@ -136,7 +144,9 @@ export class Menu {
     });
     addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && !this.card.hidden) this.setOpen(false);
-      if (!this.ctx.board || (e.target as HTMLElement).closest?.('input, textarea')) return;
+      if ((e.target as HTMLElement).closest?.('input:not([type=checkbox]), textarea')) return;
+      if (e.code === 'KeyM' && !e.repeat && !e.metaKey && !e.ctrlKey && this.voice && this.voice.state !== 'off') this.voice.press();
+      if (!this.ctx.board) return;
       if (e.key === '+' || e.key === '=') this.zoomBy(1.25);
       if (e.key === '-') this.zoomBy(0.8);
     });
@@ -163,6 +173,14 @@ export class Menu {
     this.setOpen(false);
   }
 
+  /** The online room's voice chat, for people at the table; null everywhere else. */
+  setVoice(voice: Voice | null): void {
+    if (voice === this.voice) return;
+    this.voice = voice;
+    voice?.onChange(() => this.voice === voice && this.sync());
+    this.sync();
+  }
+
   private zoomBy(factor: number): void {
     const board = this.ctx.board;
     if (board?.setZoom) board.setZoom((board.zoom ?? 1) * factor);
@@ -173,6 +191,10 @@ export class Menu {
     this.mute.setAttribute('aria-label', sound.muted ? 'Unmute' : 'Mute');
     this.mute.title = sound.muted ? 'Unmute' : 'Mute';
     this.mute.classList.toggle('is-off', sound.muted);
+    // On the board only during a call, when muting has to be quick; joining is in the lobby and in the menu.
+    this.micButton.hidden = !this.voice || !this.ctx.board || this.voice.state === 'off';
+    this.callRow.hidden = !this.voice;
+    if (this.voice) drawMic(this.micButton, this.voice);
     const auto = this.ctx.auto;
     this.autoButton.hidden = !auto?.offered;
     this.autoButton.classList.toggle('is-on', !!auto?.on);

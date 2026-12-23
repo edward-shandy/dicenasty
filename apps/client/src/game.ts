@@ -1,5 +1,5 @@
 import { wordmark } from './view/wordmark';
-import { BOARD, ECONOMY, RuleError, SKILL_TEXT, WONDER_TILES, WORLD_TEXT, botAction, createGame, heldBySide, investedValue, playerById, step, rentFor, wondersOwned } from '@dicenasty/engine';
+import { BOARD, DICE, ECONOMY, RuleError, SKILL_TEXT, WONDER_TILES, WORLD_TEXT, botAction, characterOf, createGame, heldBySide, investedValue, newReaches, playerById, step, rentFor, sideOf, wondersOwned } from '@dicenasty/engine';
 import { savedRules } from './view/setup';
 import type { Action, GameEvent, GameState, PlayerId } from '@dicenasty/engine';
 import { sound } from './audio/sound';
@@ -15,12 +15,18 @@ import { preloadLandmark } from './view/landmarks';
 import { landingOn, moneyPin, rentPin, rentTimes, setBanner, setBroken, setCompleted, targetPin, type ColourSet } from './view/moments';
 import { Popups } from './view/popup';
 import { cornerBanner, isCorner, preloadCorner, type Corner } from './view/corners';
-import { posed } from './view/crew';
+import { standing } from './view/card';
+import { luckBanner } from './view/luck';
+import { failureText, wallet } from './net/profile';
 import { Results, knockedOut, outcomeFor } from './view/results';
 import { Tally } from './view/tally';
 import { tips, type TipId } from './view/tips';
 import type { StateMessage } from './net/online';
 import { TURN_MS } from '@dicenasty/room';
+import type { Emote, Reward, RoomView } from '@dicenasty/room';
+import { Emotes } from './view/emotes';
+import { feelings } from './view/feelings';
+import { WIN_NAME, crownPin, hunters, reachBanner, spoiled } from './view/reach';
 
 /** How an online game talks to its room; the server runs the engine, so moves are sent rather than applied. */
 export interface OnlineLink {
@@ -30,7 +36,11 @@ export interface OnlineLink {
   send(action: Action): void;
   /** Asks the server to play this seat, or to hand it back. */
   setAuto(on: boolean): void;
-  onAgain(): void;
+  /** Ready for another match in the same room, or not after all. */
+  onAgain(on: boolean): void;
+  /** Host only: takes everyone back to the lobby. */
+  onLobby(): void;
+  emote(emote: Emote): void;
   onLeave(): void;
 }
 
@@ -85,6 +95,12 @@ export class Game {
   private salaryShown = false;
   private readonly tally = new Tally();
   private results: Results | null = null;
+  private reward: Reward | null = null;
+  /** The room as the server last described it, for the results screen. */
+  private room: RoomView | null = null;
+  private readonly emotes: Emotes | null;
+  /** The crowns over tiles that would win someone the match, and what they stand for. */
+  private crowns: { key: string; down: (() => void)[] } = { key: '', down: [] };
   /** The card that tells someone here they are out while the match goes on. */
   private knockout: HTMLElement | null = null;
   private readonly inbox: StateMessage[] = [];
@@ -128,9 +144,12 @@ export class Game {
     private readonly onSetup: (seats: Seat[]) => void,
     private readonly online: OnlineLink | null = null,
   ) {
-    this.state = online ? online.initial : createGame({ seed, players: seats.map(({ id, name, token }) => ({ id, name, token })), config: { ...savedRules(), teams: seats.some((s) => s.team !== undefined) } });
+    this.state = online ? online.initial : createGame({ seed, players: seats.map(({ id, name, token, gear }) => ({ id, name, token, ...(gear && { gear }) })), config: { ...savedRules(), teams: seats.some((s) => s.team !== undefined) } });
     this.players = new PlayersView(this.state, seats);
     this.popups = new Popups(host);
+    const me = online?.you ? seats.find((s) => s.id === online.you) : undefined;
+    this.emotes = online && me ? new Emotes(host, characterOf(playerById(this.state, me.id)), (e) => online.emote(e)) : null;
+    if (this.emotes && me) this.players.sayWith(me.id, (card) => this.emotes!.toggle(card));
     this.roll.onRoll = (aim) => this.act(aim ? { type: 'ROLL', playerId: this.decider, aim } : { type: 'ROLL', playerId: this.decider });
 
     this.idle.listen(this.listeners.signal);
@@ -232,6 +251,7 @@ export class Game {
     this.popups.close();
     this.popups.closeDetail();
     this.results?.remove();
+    this.emotes?.close();
     this.knockout?.remove();
     this.resizeObserver.disconnect();
     this.pinObserver.disconnect();
@@ -355,6 +375,20 @@ export class Game {
   private render(pickable: number[] = []): void {
     this.board.render(this.state, pickable);
     this.players.render(this.state);
+    this.markReaches();
+  }
+
+  /** Keeps a crown over every tile that would win someone the match, and a note on that player's card. */
+  private markReaches(): void {
+    const s = this.state;
+    const on = s.winner ? [] : hunters(s);
+    const byTile = new Map<number, PlayerId[]>();
+    for (const h of on) for (const r of h.reaches) byTile.set(r.tile, [...new Set([...(byTile.get(r.tile) ?? []), h.playerId])]);
+    const key = JSON.stringify([...byTile]);
+    if (key === this.crowns.key) return;
+    for (const down of this.crowns.down) down();
+    this.crowns = { key, down: [...byTile].map(([tile, ids]) => this.board.pin(tile, crownPin(s, ids))) };
+    this.players.setReach(new Set(on.flatMap((h) => sideOf(s, h.playerId).filter((p) => !p.bankrupt).map((p) => p.id))));
   }
 
   /** Shows whatever the current decision needs: roll button, popup, tile picker, or a bot move. */
@@ -495,9 +529,11 @@ export class Game {
     const winner = playerById(s, playerId);
     const outcome = outcomeFor(s, this.here.map((x) => x.id));
     this.knockout?.remove();
+    this.emotes?.close();
+    this.markReaches();
     this.popups.closeDetail();
     this.setPrompt(`${team === undefined ? winner.name : TEAM[team].name} wins!`);
-    for (const p of s.players) posed(p.token, outcome === 'defeat' ? 'lose' : 'win');
+    for (const p of s.players) standing(p, outcome === 'defeat' ? 'lose' : 'win');
     sound.play(outcome === 'defeat' ? 'lose' : 'win');
     for (const p of s.players.filter((x) => (team === undefined ? x.id === playerId : x.team === team && !x.bankrupt))) {
       this.board.beam(p.position, TOKEN_COLOR[p.token]);
@@ -506,9 +542,33 @@ export class Game {
     await sleep(1_500);
     if (this.gone || this.state !== s) return;
     this.results = new Results(this.host, s, this.tally, this.here.map((x) => x.id), {
-      again: () => (this.online ? this.online.onAgain() : this.onNewGame(this.seats)),
+      again: (on) => (this.online ? this.online.onAgain(on) : this.onNewGame(this.seats)),
       leave: this.wayOut,
+      lobby: this.online?.onLobby,
     });
+    if (this.room) this.results.setRoom(this.room, this.online?.you ?? null);
+    if (this.reward) this.results.setReward(this.reward);
+    else if (!this.online) void this.collect(s);
+  }
+
+  /** Online: what the match paid; it can arrive before the results are up. */
+  setReward(reward: Reward): void {
+    this.reward = reward;
+    this.results?.setReward(reward);
+  }
+
+  /** A match on this device pays the player whose cards were in it. */
+  private async collect(s: GameState): Promise<void> {
+    const me = this.here[0];
+    if (!me) return;
+    const won = sideOf(s, s.winner!.playerId).some((p) => p.id === me.id);
+    try {
+      const { reward } = await wallet.run('solo', { won });
+      if (reward) this.setReward(reward);
+    } catch (err) {
+      console.info('No coins for this match:', failureText(err));
+      if ((err as { code?: string }).code === 'offline') this.results?.setReward(null);
+    }
   }
 
   /** Applies an action, animates what happened, then moves on to the next decision. */
@@ -594,6 +654,27 @@ export class Game {
     void this.next();
   }
 
+  /** Online: who is ready for another match, and who the host is. */
+  setRoom(room: RoomView): void {
+    this.room = room;
+    this.results?.setRoom(room, this.online?.you ?? null);
+  }
+
+  /** Online: who is in the voice chat, and who is talking. */
+  setCall(call: ReadonlyMap<PlayerId, boolean>): void {
+    this.players.setCall(call);
+  }
+
+  /** Online: someone pulls a face. */
+  showEmote(from: PlayerId, emote: Emote): void {
+    const card = this.players.card(from);
+    if (this.gone || !card || !this.emotes) return;
+    const { name } = this.seat(from);
+    sound.play('emote');
+    this.emotes.show(from, name, characterOf(playerById(this.state, from)), emote, card);
+    this.players.feel(from, emote);
+  }
+
   /** Online: shows a player's connection state on their card. */
   setPresence(id: PlayerId, connected: boolean): void {
     this.players.setPresence(id, connected);
@@ -632,6 +713,30 @@ export class Game {
       if (this.gone) return;
     }
     showState();
+    await this.warnReach(next, before);
+  }
+
+  /** Someone has come within one tile of winning, or has just been stopped. */
+  private async warnReach(next: GameState, before: GameState): Promise<void> {
+    if (next.winner) return;
+    for (const r of spoiled(before, next)) {
+      const { name, team } = playerById(next, r.playerId);
+      this.toast(`😮‍💨 ${team === undefined ? name : TEAM[team].name}'s ${WIN_NAME[r.reaches[0].reason]} is off`);
+    }
+    for (const r of newReaches(before, next)) {
+      if (this.gone) return;
+      const side = sideOf(next, r.playerId);
+      sound.play('reach');
+      const color = TOKEN_COLOR[playerById(next, r.playerId).token];
+      this.players.feel(r.playerId, 'laugh');
+      this.markReaches();
+      for (const { tile } of r.reaches.slice(0, 4)) this.board.beam(tile, color);
+      const banner = reachBanner(next, r, side.some((p) => this.isLocalHuman(p.id)));
+      this.toasts.after(banner);
+      await sleep(2_400);
+      banner.classList.add('is-leaving');
+      void sleep(300).then(() => banner.remove());
+    }
   }
 
   private async animate(e: GameEvent, next: GameState, showState: () => void): Promise<void> {
@@ -640,7 +745,7 @@ export class Game {
       case 'ROLLED':
         this.setPrompt(`${name(e.playerId)} rolls${e.roll.aim ? ` (aiming ${e.roll.aim})` : ''}…`);
         sound.play('dice');
-        return this.board.rollDice(e.roll.dice);
+        return this.board.rollDice(e.roll.dice, playerById(next, e.playerId).gear?.die);
       case 'MOVED': {
         const tile = BOARD[e.to];
         if ('id' in tile) preloadLandmark(tile.id);
@@ -650,8 +755,18 @@ export class Game {
       }
       case 'TURN_STARTED':
         return;
+      // These can come between the throw and the walk, before the new state may be shown.
+      case 'DIE_BONUS':
+        sound.play('coin');
+        this.players.feel(e.playerId, 'happy');
+        this.players.floatCash(e.playerId, e.amount);
+        this.toast(`🎲 ${DICE[e.die].ability?.title ?? DICE[e.die].name} pays ${name(e.playerId)} ${money(e.amount)}`);
+        return sleep(400);
+      case 'LUCK':
+        return this.showLuck(e, next);
     }
     showState();
+    if (e.type !== 'SALARY') for (const [id, f] of feelings(e)) this.players.feel(id, f);
     switch (e.type) {
       case 'SALARY':
         if (!this.salaryShown) return this.paySalary(e.playerId, e.amount, playerById(next, e.playerId).position);
@@ -778,6 +893,17 @@ export class Game {
         this.board.flash(e.tile);
         this.players.floatCash(e.playerId, e.amount);
         return sleep(350);
+      case 'INHERITED': {
+        sound.play('takeover');
+        for (const t of e.tiles) this.board.flash(t);
+        this.board.coins(e.fromId, e.playerId);
+        this.toast(`🗝️ ${name(e.playerId)} gets ${e.tiles.length === 1 ? tileName(e.tiles[0]) : `all ${e.tiles.length} places`} of ${name(e.fromId)}`);
+        await sleep(1_200);
+        const sets = new Map(e.tiles.map((t) => setCompleted(this.before, next, t)).flatMap((x) => (x ? [[x.group, x] as const] : [])));
+        // Several sets at once get one party, for the dearest.
+        const set = [...sets.values()].pop();
+        return set && this.celebrateSet(e.playerId, set, next);
+      }
       case 'BANKRUPT':
         sound.play('bankrupt');
         this.toast(`💸 ${name(e.playerId)} went bankrupt`);
@@ -786,6 +912,18 @@ export class Game {
       default:
         return;
     }
+  }
+
+  /** Luck strikes: the character takes the screen for a moment. Rooms count on it being 1.5 seconds. */
+  private async showLuck(e: Extract<GameEvent, { type: 'LUCK' }>, next: GameState): Promise<void> {
+    sound.play('reach');
+    this.players.feel(e.playerId, 'laugh');
+    if (e.luck === 'ROYAL_PAYDAY' || e.luck === 'LUCKY_PAW' || e.luck === 'TREASURE_TIDE') this.players.floatCash(e.playerId, e.amount);
+    const banner = luckBanner(e, playerById(next, e.playerId));
+    this.toasts.after(banner);
+    await sleep(1_500);
+    banner.classList.add('is-leaving');
+    void sleep(300).then(() => banner.remove());
   }
 
   /** A corner's own banner crosses the screen; a little quicker for the others' turns. */
@@ -832,6 +970,7 @@ export class Game {
   /** START pays out: light, a fountain of coins and the amount, right where the player stands. */
   private async paySalary(id: PlayerId, amount: number, tile: number): Promise<void> {
     sound.play('salary');
+    this.players.feel(id, 'happy');
     this.board.flash(tile);
     this.board.beam(tile, '#ffd34d');
     this.board.fountain(tile, id);

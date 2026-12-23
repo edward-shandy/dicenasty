@@ -59,15 +59,17 @@ Land prices run from $1,000 (Vietnam) to $4,400 (Indonesia), and Wonders cost $3
 - **Takeover:** after paying rent on a rival's country (not a Landmark), you may force-buy it for 1.5× what they invested. If your laps allow it, you can build on it right away.
 - **Wonders:** buy only, no building, and they can't be taken over. Rent grows with how many Wonders the owner holds ($1,000 → $10,000).
 - **Fortune Cards:** a 20-card deck of 14 kinds (see *Twists*). It reshuffles when it runs out.
-- **Bankruptcy:** if you can't pay, your cheapest properties are sold automatically at 50% of what you invested. If that still isn't enough, the creditor gets everything you have left and you're out.
+- **Bankruptcy:** if you can't pay, your cheapest properties are sold automatically at 50% of what you invested. If even selling everything wouldn't cover it, you're out: the player you owe takes over your places as they stand, along with your cash. What you owe the bank (tax, cards) is paid by selling only.
 
 ### Win conditions
 
 1. **Last tycoon standing:** every rival is bankrupt.
 2. **Triple Crown:** own 3 complete colour groups.
-3. **Side Sweep:** own every country and Wonder on one side of the board.
+3. **Side Sweep:** own every country on one side of the board. The Wonder there doesn't count.
 4. **Wonder Collector:** own all 4 Wonders.
 5. **Richest:** if none of these happen within 25 rounds, the player with the highest net worth (cash plus invested value) wins.
+
+**One step away:** when a player or team is one tile from winning, everyone is told how, the card shows *1 TO WIN* and a crown hangs over the tile until it is over. Buying, taking over and flying all say when a tile wins the match or stops a rival.
 
 ### 2 vs 2
 
@@ -84,7 +86,7 @@ In the engine it is `config.teams`; `allied`, `sideOf` and `heldBySide` in `rule
 
 ### Twists
 
-Both world events and explorer skills are on by default. Local games can turn either off on the start screen (remembered per browser); online rooms always use both. In the engine they are `config.events` and `config.skills`, and the classic-rules tests turn them off.
+Both world events and abilities are on by default. Local games can turn either off on the start screen (remembered per browser). Online, the host can pick *Classic*, which turns off every ability: explorer skills, cards and dice. The looks stay. In the engine they are `config.events` and `config.skills`, and the classic-rules tests turn them off.
 
 **Fortune Cards** (`packages/engine/src/data/fortune.ts`, ×2 means two copies in the deck):
 
@@ -122,6 +124,35 @@ Both world events and explorer skills are on by default. Local games can turn ei
 | Penguin | Icebreaker | Never pays Tax; stranded 1 turn instead of 3, with free bail |
 | Turtle | Thick Shell | Pays 10% less rent |
 
+### Cards, dice and coins (M9)
+
+Numbers and texts live in `packages/engine/src/data/gear.ts` (abilities) and `packages/room/src/profile.ts` (coins, prices, odds).
+
+**Coins** come only from playing and nothing costs real money: online win 150, online without a win 60 (10 paid matches a day), against bots 20 (5 a day), and 100 more for the first win of the day. Days start at midnight UTC.
+
+**Explorer Pack**, 300 coins, one card: Rare 75%, Epic 20%, Legend 4%, Mythic 1%, with a Mythic within 80 packs at the latest. A card you already have turns into 5 / 20 / 100 / 400 shards, and 30 / 120 / 500 / 2,000 shards buy the card you want.
+
+**Cards.** The four explorers come as Rare, Epic and Legend, and your best card counts whenever you sit in that seat. Heroes are Mythic: you bring one instead of the seat's explorer, with a piece of their own, and keep the seat's colour. The skill is the same in every grade; the luck is ⅓, ⅔ or all of the number below. Without a card there is a skill but no luck.
+
+| Character | Skill | Luck (full strength) |
+|---|---|---|
+| Corgi, *Raja Corgi* | Homecoming | Royal Payday, 20%: START pays twice |
+| Cat, *Fortune Cat* | Sharp Eye | Lucky Paw, 50%: a Fortune Card also pays $1,500 |
+| Penguin, *Frost King* | Icebreaker | Slip Away, 8%: no rent |
+| Turtle, *Magma Guardian* | Thick Shell | Magma Armor, 35%: a takeover of your country fails |
+| **Hana** (Mythic) | Swift Blade: takeovers cost 15% less | Petal Guard, 15%: rent is halved |
+| Captain Kai, Sari, Raka | Rules are ready, art isn't: shown as *Coming soon* and in no pack | |
+
+**Dice** (each player's own dice are thrown on everyone's screen):
+
+| Die | Coins | Ability | A roll turns into a double |
+|---|---|---|---|
+| Ivory | free | | |
+| Jade | 800 | A missed ODD / EVEN aim re-rolls 10% more often | 1% |
+| Ice | 1,500 | Half bail | 2% |
+| Lava | 3,000 | Every double pays $200 | 3% |
+| **Dynasty Star** | 20,000 | Every double pays $400, and three doubles in a row no longer strand you | 5% |
+
 ## Popups (landing flow)
 
 Every landing opens a centred card over the board in the style of the concept art: cream panel with gold trim, a country illustration, a name ribbon with the flag, a price line, a teal primary button and a red secondary button.
@@ -142,6 +173,8 @@ Every landing opens a centred card over the board in the style of the concept ar
 Landing on a corner also sends its picture across the screen with who it happened to, for everyone at the table. Tapping a corner on the board tells what it does and who it touches right now (laps, castaways, running festivals, waiting passengers).
 
 A match ends on a full-screen result: **Victory** with the winners on a podium, **Defeat** with your own explorer in the rain, or simply the winner's name when several people share the screen. Beside it are the reason, everyone's standing and up to three awards from the match (top landlord, biggest bill, raider, builder, globetrotter). Going bankrupt while others play on shows a smaller card that lets you keep watching.
+
+Online, *PLAY AGAIN* means "I'm ready": the button counts who is, ready players are ticked in the standings, and the next match starts when everyone is, or 20 s after the first (`REMATCH_MS`; people who said nothing start on auto). The host can take everyone back to the lobby instead.
 
 Each popup has a turn timer (e.g. 15s, after which Pass is picked automatically). The server only accepts the choice from the player whose turn it is.
 
@@ -184,6 +217,7 @@ npm run sim         # balance report: 1000 bot games, 4 normal bots
 npm run sim -- 2000 2   # 2000 games, 2 players
 npm run sim -- 800 4 hard,easy,easy,easy   # mixed levels rotate seats each game and report wins per level
 npm run sim -- 2000 4 normal teams      # 2 vs 2
+npm run sim -- 4000 4 normal gear=legend+star   # one seat (rotating) brings gear: rare, epic, legend, hana, and/or a die
 npx tsx packages/engine/scripts/tune.ts '[{}, {"reserveScale":0.3}]' 400   # grid-search BOT_TUNING against easy bots
 ```
 
@@ -208,6 +242,7 @@ legalActions(game);     // every valid choice; step() throws RuleError on anythi
 | `src/data/economy.ts` | Every tunable number (prices, rent, salary, limits) |
 | `src/data/fortune.ts` | Fortune deck and card texts |
 | `src/data/world.ts` | World events and explorer skills: decks, numbers and texts |
+| `src/data/gear.ts` | Heroes, card grades, luck and dice: every number and text |
 | `src/rules.ts` | Pure calculators: costs, rent, takeover price, build options, win checks |
 | `src/engine.ts` | `createGame`, `step`, `legalActions`, `defaultAction` (used on timeouts) |
 | `src/bot.ts` | Bots at three levels (see *Bots* below); `BOT_TUNING` holds the knobs `scripts/tune.ts` searches |
@@ -230,6 +265,8 @@ Plain TypeScript and DOM, built with Vite, with no framework. The board is a Thr
 | `src/three/downloads.ts` | Bytes received so far, for the loading screen |
 | `src/three/kit.ts` | Loads the building and Wonder models once, joins their parts into one mesh per material, fits them to a size, and repaints suburban roofs in the owner's colour |
 | `src/three/models.ts` | Buildings per level, wonders, tokens (hand-built fallbacks if a model fails to load) |
+| `src/three/dice.ts` | The five dice in 3D, and the Dynasty Star's trail, ring of light and supernova on a double |
+| `src/three/hero.ts` | Hana's piece: her model, its painted shading, and the clips for standing, hopping, winning and being sad |
 | `src/three/water.ts` | The sea: swell that bends, steepens and breaks over a baked sea bed, short waves from a wind spectrum rendered into two textures, light absorbed with depth, caustics, foam, sun glints and boat wakes; also the lagoon inside the board. `waveHeight()` is the same swell in JS |
 | `src/three/theme.ts` | The five worlds and three hours of the day, and `themeFor(seed)` / `moodFor(seed)`, which pick the ones a match gets |
 | `src/three/lights.ts` | Lamps after dark: finds the windows, lanterns and lava on the islands, bakes the light they throw on the ground and the sea, and draws their halos, the fireflies and the floating lanterns |
@@ -241,6 +278,11 @@ Plain TypeScript and DOM, built with Vite, with no framework. The board is a Thr
 | `src/view/board.ts` | 2D fallback: 9×9 board grid, tile rendering, token walk/fly animations |
 | `src/view/popup.ts` | Postcard popups: Buy, Upgrade, Takeover, Stranded, Jet Travel, Grand Festival, Fortune, and a tile Detail card (any tile, clicked outside a picking step: landmark, rent/cost table, owner, or what a special tile does). A landmark picture is preloaded while the player is still walking; its labels stand above it on narrow screens, and on low screens the picture stands beside the facts |
 | `src/view/corners.ts` | The insides of the four corners' popups (boarding pass, festival hosts, castaway's days) and the banner for landing on one |
+| `src/view/feelings.ts` / `emotes.ts` | How each event makes the explorers look on their cards, and the faces players send online |
+| `src/view/card.ts` / `shop.ts` | The cards themselves, and the shop: packs, collection, dice and the recovery code |
+| `src/view/luck.ts` | The ribbon that crosses the screen when luck strikes |
+| `src/net/profile.ts` | This browser's wallet: its recovery code and the last profile the server sent |
+| `src/view/reach.ts` | Who is one tile from winning: the alarm, the crowns over tiles, and what a purchase would decide |
 | `src/view/results.ts` / `tally.ts` | The result screen and the knocked-out card; `Tally` follows the events of a match for the awards |
 | `src/view/teams.ts` | 2 vs 2: names, badges and the bar that weighs both teams |
 | `src/view/home.ts` | Title screen: three belts of landmark postcards drift behind the logo, the four tokens sail on CSS waves; Play, Play online, How to play |
@@ -280,7 +322,7 @@ Notes:
 - **Opening shot.** A match opens on the main island and pulls back to the board in 3 seconds. A tap skips it, and it doesn't play with reduced motion or when joining a match already under way. `Game` waits for `board.opened` before the first turn; online the room allows for it with `OPENING_MS`.
 - `water.setLand` bakes every island's height into the sea bed, so waves bend around the real coastlines and break on their beaches. Haze is measured from the board (not the camera), so the farther phone camera doesn't fog the sea.
 - Lighting follows Chef Intern: a `RoomEnvironment` PMREM for soft reflections, a warm key light with soft shadows, a cool fill light and neutral tone mapping, which keeps the toy-like colours. The sun direction matches the shade baked into the islands.
-- The landmark pictures are made in Blender by `tools/blender/landmarks` (`landmarks.py`, `pacific.py`, `europe.py`, `americas.py` and `wonders.py` are the scenes, `extras.py` their shared props, `stage.py` the picture size and quality). `tools/blender/landmarks/build.sh [name …]` renders and packs all of them or just the ones named; `DRAFT=1` makes quick previews. The explorers' portraits, also cheering and defeated, come from `tools/blender/voyage/portraits.py`. The four corners' pictures (`corners.py`, run with `corners.sh`) are built from the board's own models: `voyage/glb.py` brings a game model into a render.
+- The landmark pictures are made in Blender by `tools/blender/landmarks` (`landmarks.py`, `pacific.py`, `europe.py`, `americas.py` and `wonders.py` are the scenes, `extras.py` their shared props, `stage.py` the picture size and quality). `tools/blender/landmarks/build.sh [name …]` renders and packs all of them or just the ones named; `DRAFT=1` makes quick previews. The explorers' portraits, also cheering and defeated, and their seven faces for cards and emotes (`src/assets/crew/faces`) come from `tools/blender/voyage/portraits.py`. The four corners' pictures (`corners.py`, run with `corners.sh`) are built from the board's own models: `voyage/glb.py` brings a game model into a render.
 - The islands, boats, board frame and sky traffic are our own, made in Blender by `tools/blender/world` (`lib.py` is the mesh toolkit, `islands.py` the islands and vehicles, `board.py` the board frame and the four Wonders, `corners.py` the four corner scenes). Run `tools/blender/world/build.sh [name …]` to rebuild and pack all of them or just the ones named; don't edit the GLBs by hand. Each island also gets a `.json` height map for the sea and the boats.
 - The buildings on the board are [Kenney](https://kenney.nl) kits (CC0): City Kit Suburban (House, Villa) and City Kit Commercial (Hotel, Landmark). Only the models we use live in `apps/client/public/models/<kit>/`, each kit with its own `Textures/colormap.png` and `License.txt`. To add one, copy the `.glb` from the kit's `Models/GLB format`, pack it and list it in `BUILDINGS`.
 - **Every model is packed** with `node tools/pack-glb.mjs <dir> <dir>` (meshopt, about a quarter of the size), because Cloudflare doesn't compress `.glb` files. `src/three/loader.ts` is the one place that loads them. Browsers keep models and `/assets` for good (`public/_headers`); `vite.config.ts` puts a hash of the models folder in their addresses, so a changed model is fetched again. `test/models.test.ts` guards the packing and the size.
@@ -311,6 +353,13 @@ Phone handling follows the rules already proven in Chef Intern:
 
 ### Online (`packages/room`, `apps/server`)
 
+- **Emotes:** your own card, marked 💬, opens six faces of your explorer (`src/view/emotes.ts`). Everyone in the room sees the face in a bubble beside your card; the server passes on one per player every 1.2 s (`EMOTE_GAP_MS`).
+- **Profiles** (`packages/room/src/profile.ts`, the `PlayerProfile` Durable Object): coins, cards and dice are kept on the server, one small object per player. There is no login and no name in it. A 16-letter recovery code, made on the first visit and kept in the browser, is the only way in, so losing both the browser and the code loses the profile. The server draws the packs, checks every purchase and pays for online matches itself; the room never shows a player's code to the others. Matches against bots are reported by the browser, which is why they pay little: at most 5 a day, 90 s apart. Without the server the game plays as before, with plain explorers and ivory dice.
+- **Rematch:** the same room starts a new match with a new seed; see *Popups* for how it begins.
+- **Voice chat** (`src/net/voice.ts`, ported from Chef Intern): *Join voice* in the lobby, or the switch in the menu, joins the call; it lasts through the match, the rematch and back in the lobby. During a call a microphone button sits beside the board to mute (or press `M`), everyone in the call has a small microphone by their name, and a green ring shows who is talking. The choice is remembered, and the next room is joined muted.
+  - Voices go straight from player to player (WebRTC, at most three links each); the room only passes on the signals browsers need to find each other (`voice` and `rtc` messages, at most `MAX_SIGNAL` characters). Whoever refuses the microphone still hears the others. The microphone is open only while someone can hear it, and the music plays more softly during a call.
+  - Browsers allow the microphone only on `https://` and `localhost`, so a phone opening the dev server by its network address sees no voice chat.
+  - Direct links fail on some phone networks and office firewalls. A free Cloudflare TURN key fixes that by relaying the sound: create one under *Realtime → TURN* in the Cloudflare dashboard, then run `npx wrangler secret put TURN_KEY_ID` and `npx wrangler secret put TURN_KEY_API_TOKEN` (locally, put both in `.dev.vars` beside `wrangler.jsonc`). `GET /api/turn` then hands out relay credentials for a day. Without the key everything else works the same.
 - **Flow:** Start screen → *Online* → *Create a room* (server hands out a 4-letter code without I/O/L) or *Join* with a friend's code; `?room=CODE` links open the room directly. In the lobby the host picks 2–4 players or 2 vs 2 and starts, and everyone can move to a free seat; open seats become bots.
 - **Server-authoritative:** one Durable Object per room code (`apps/server/src/index.ts`) wraps `RoomCore` (`packages/room/src/room.ts`). Clients only send intents (`{ t: 'action', action }`); the room checks it is that seat's turn, runs `step()`, and broadcasts the new state. The RNG state is blanked before sending so dice can't be predicted.
 - **Playback:** each client queues incoming states and animates their `events` exactly like a local game (`Game.receive` in `game.ts`), so every screen shows the same moves. Join and reconnect send `sync: true` to jump straight to the current state.
@@ -334,7 +383,35 @@ Phone handling follows the rules already proven in Chef Intern:
 
 Local games pick the level on the start screen (saved per browser); online rooms use Normal for empty seats and for players who are away.
 
-### Balance snapshot (2 vs 2, normal bots)
+### Balance snapshot (M9, normal bots)
+
+4,000 games per row, one seat with gear against the same bots without; ±0.7 points. Gear makes games no shorter or longer (20.5 against 20.2 rounds).
+
+| Gear | Wins, 4 players (fair 25%) | Wins, 2 vs 2 (fair 50%) |
+|---|---|---|
+| none | 24.2% | 50.0% |
+| Rare / Epic / Legend card | 25.6% / 26.1% / 26.7% | Legend 50.8% |
+| Dynasty Star | 26.7% | |
+| Hana | 24.5% | |
+| Hana + Dynasty Star | 25.2% | 51.6% |
+| Legend + Dynasty Star | 29.1% | 54.1% |
+
+Hana is no stronger than a plain explorer here, so she is the first candidate for a buff.
+
+### Balance snapshot (M8, normal bots)
+
+Since a bankrupt player's places go to the creditor and a Side Sweep needs countries only, matches are more often won by a collection:
+
+| Players | Rounds | Last Standing | Triple Crown | Wonder Collector | Side Sweep | Richest | Warnings per game |
+|---|---|---|---|---|---|---|---|
+| 4 | 20.5 | 38.8% | 12.8% | 10.5% | 5.6% | 32.3% | 1.0 |
+| 3 | 19.9 | 52.9% | 6.3% | 7.0% | 4.0% | 29.8% | 0.7 |
+| 2 | 18.4 | 65.4% | 1.3% | 4.2% | 1.3% | 28.0% | 0.3 |
+| 2 vs 2 | 14.1 | 28.1% | 33.9% | 17.8% | 11.5% | 8.7% | 1.6 |
+
+Teams win 50.1% / 49.9%. With two players a collection is still rare: each can block the other. The older snapshots below are from before this change.
+
+### Balance snapshot (2 vs 2, before M8, normal bots)
 
 5,000 games: 15.7 rounds on average, and the teams win 50.4% / 49.6% (49.6% / 50.4% with Hard bots). Win reasons: Last Standing 42%, Triple Crown 26%, Wonder Collector 16%, Richest 13%, Side Sweep 2.8%. Sets are much easier to finish together, which makes these games shorter. Seats start with $20,000 / $22,000 / $22,000 / $23,000 (`teamSeatCash`).
 
@@ -351,7 +428,6 @@ Local games pick the level on the start screen (saved per browser); online rooms
 1,000 four-bot games: 21.7 rounds on average, 3.9 takeovers and 2.4 bankruptcies per game. Win reasons: Last Standing 46%, Richest 43%, Wonder Collector 8%, Triple Crown 3%, Side Sweep 0.4%.
 
 - **Seat fairness:** `seatCashBonus` went from 500 to 2,000 per later seat. Seats now win 25% / 25% / 25% / 26% (2 players: 50% / 50%); at 500 it was 30% / 25% / 24% / 21% (55% / 45%).
-- **Still open:** Side Sweep is close to impossible once bots block it, and Triple Crown is rare; M5 content (Fortune cards, world events) is the place to make set wins more reachable.
 
 ## Roadmap
 
@@ -365,4 +441,6 @@ Local games pick the level on the start screen (saved per browser); online rooms
 | **M5 Content** ✅ | Explorer skills, world events, Fortune deck 7 → 14 kinds, per-country illustrations | Games feel varied; sims show no runaway card, event or skill |
 | **M6 Polish** ✅ (local) | Sound, first-game tips, phone layout (portrait and landscape, safe areas, full screen / Home Screen), share sheet + link previews, app icons, deploy config | Shareable link for friends (verified with two phone-sized tabs against the production build in `wrangler dev`; the live link needs the push) |
 | **M7 World** | One themed world per match with a realistic sea; lighter downloads and a low-power mode for phones; realistic landmark pictures for all 24 tiles; effects for landing, colour sets and START; sunset and night; sea and shore sounds; auto play for players who are away. All built; still to do: a check on a real mid-range phone | All five worlds run smoothly on a mid-range phone and every Buy popup has its new picture |
+| **M8 Drama** | Collection wins within reach and a warning one step before; 3D faces that react on the player cards; emotes and play again in the same room; voice chat | Two people play two matches in a row in one room |
+| **M9 Collection** | Coins, Explorer Packs, cards with grades and luck, five dice, a shop, profiles without a login, and the first hero, Hana, as a 3D piece. All built; still to do: art for Captain Kai, Sari and Raka, and a check on real phones | A player earns coins online, opens a pack and brings what they got into the next match |
 | **2 vs 2 and corners** | Team mode on one device and online, bots that play for the team, new result and knocked-out screens, 3D corner tiles with their own pictures, popups and banners. All built; still to do: online on different devices | Two friends on their own phones win a match together |

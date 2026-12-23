@@ -5,12 +5,16 @@ import { el } from './dom';
 import { FLAG_URL } from './flags';
 import { fullscreenOffered, fullscreenWorks, install, installLabel, installOffered, isFullscreen, onFullscreenChange, onInstallChange, toggleFullscreen } from './fullscreen';
 import { ICON } from './icons';
+import { wallet } from '../net/profile';
+import { amount, coin, diePicture } from './card';
+import type { ShopTab } from './shop';
 import { LANDMARKS, landmarkUrl } from './landmarks';
 
 export interface HomeActions {
   play(): void;
   online(): void;
   help(): void;
+  shop(tab?: ShopTab): void;
 }
 
 /** One drifting postcard: the landmark scene, its flag as a stamp, and where it is. */
@@ -81,10 +85,29 @@ export function renderHome(host: HTMLElement, actions: HomeActions): void {
     el('div', { class: 'home-boat', style: `--i:${i}`, 'aria-hidden': 'true' }, el('span', { class: 'home-boat__rider' }, TOKEN_EMOJI[token]), el('span', { class: 'home-boat__hull' })),
   );
 
+  const stall = (picture: Node, label: string, tab: ShopTab) => {
+    const b = el('button', { class: 'home-stall', type: 'button' }, picture, el('span', {}, label));
+    b.addEventListener('click', () => actions.shop(tab));
+    return b;
+  };
+  const purse = el('button', { class: 'home__purse shop__pill', type: 'button', 'aria-label': 'Your coins' });
+  purse.addEventListener('click', () => actions.shop('pack'));
+  const count = () => {
+    // Home has been replaced by another screen.
+    if (!purse.isConnected && shown) return off();
+    purse.hidden = !wallet.profile;
+    purse.replaceChildren(coin(), el('b', { class: 'num' }, amount(wallet.profile?.coins ?? 0)));
+  };
+  let shown = false;
+  const off = wallet.onChange(count);
+  count();
+  const shelf = el('div', { class: 'home__shelf' }, stall(el('i', { class: 'home-stall__cards', 'aria-hidden': 'true' }, el('i'), el('i')), 'Cards', 'pack'), stall(diePicture('star'), 'Dice', 'dice'));
+
   host.replaceChildren(
     el(
       'main',
       { class: 'home' },
+      purse,
       el('div', { class: 'home__sun', 'aria-hidden': 'true' }),
       el('div', { class: 'home__belts', 'aria-hidden': 'true' }, belt(ids.slice(0, third), false), belt(ids.slice(third, third * 2), true), belt(ids.slice(third * 2), false)),
       el(
@@ -94,11 +117,13 @@ export function renderHome(host: HTMLElement, actions: HomeActions): void {
         wordmark('xl'),
         el('p', { class: 'home__tag' }, 'Roll the dice. Rule the board.'),
         el('div', { class: 'home__actions' }, play, online),
+        shelf,
         el('div', { class: 'home__more' }, help, ...screenButtons()),
       ),
       el('div', { class: 'home__sea', 'aria-hidden': 'true' }, el('div', { class: 'home__wave home__wave--back' }), ...boats, el('div', { class: 'home__wave home__wave--front' })),
       el('p', { class: 'home__foot' }, '20 countries · 4 Wonders · 2–4 players'),
     ),
   );
+  shown = true;
   play.focus({ preventScroll: true });
 }

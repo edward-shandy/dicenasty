@@ -235,10 +235,73 @@ def crown(root, z, r=0.17, y=-0.02, tilt=0):
         add(c, ball((math.cos(a) * r * 1.05, math.sin(a) * r * 1.05, 0.04), (0.026, 0.026, 0.022)), bit("gem" + g, g, 0.05, coat=1.0))
 
 
+# A feeling for the small faces on the player cards and in emotes, over whatever the body does; None keeps the pose's own.
+FACE = None
+GLEE = ("happy", "laugh", "love")
+
+
+def heart(at, r):
+    """A plump heart facing the viewer."""
+    v, f, n, rings = [], [], 40, 7
+    for k in range(rings):
+        a = k / (rings - 1) * math.pi / 2
+        for i in range(n):
+            t = i / n * math.tau
+            x, z = math.sin(t) ** 3, (13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t)) / 16
+            v.append((at[0] + x * r * math.cos(a), at[1] - 0.55 * r * math.sin(a), at[2] + (z * math.cos(a) + 0.1) * r))
+    for k in range(rings - 1):
+        for i in range(n):
+            j = (i + 1) % n
+            f.append((k * n + i, k * n + j, (k + 1) * n + j, (k + 1) * n + i))
+    return np.array(v), f
+
+
+def tear(s, x, z, r):
+    well = bit("tear", "#8fdcff", 0.02, coat=1.0, glow=0.35)
+    t, _ = s.front(x, z, 0.01)
+    s.bare.append((t, r * 1.4))
+    add(s.o, ball(t, (r, r * 0.85, r * 1.3)), well)
+    add(s.o, tube([t, t + np.array([0, 0.002, r * 1.15]), t + np.array([0, 0.006, r * 2.4])], [r * 0.85, r * 0.5, 0.002], 10), well)
+
+
+def mouth(s, x, z, w, h):
+    """The mouth that goes with FACE; False leaves it to the pose."""
+    if FACE is None:
+        return False
+    if FACE in GLEE:
+        k = 1.3 if FACE == "laugh" else 1.15
+        smile(s, x, z, w * k, h * k)
+    elif FACE == "shock":
+        smile(s, x, z - 0.01, w * 0.58, h * 0.95, tongue=False)
+    else:
+        frown(s, z + 0.01, w * 0.8, x)
+    return True
+
+
 def eyes(s, x, z, r, squash=1.12, pose="hello"):
     """Big glossy eyes with a warm ring and two highlights; joy closes them, sorrow wells up in them."""
+    pose = {"happy": "win", "laugh": "win", "sad": "lose"}.get(FACE, FACE or pose)
+    if pose == "shock":
+        r *= 1.16
     for sx in (-1, 1):
         p, n = s.front(sx * x, z)
+        if FACE == "laugh":
+            tear(s, sx * (x + r * 1.35), z - r * 0.35, 0.026)
+        if pose == "love":
+            s.bare.append((p, r * 1.25))
+            add(s.o, heart(p + np.array([0, -0.012, 0]), r * 1.3), bit("heart", "#ff2d55", 0.12, coat=1.0, glow=0.25))
+            continue
+        if pose in ("angry", "shock"):
+            # Brows drawn together and down over the eyes, or flying up.
+            lift = (lambda k: 1.12 + 0.52 * k) if pose == "angry" else (lambda k: 1.85 - 0.3 * k * k)
+            # On a small head a raised brow would float off the top, so it settles just below the edge.
+            up = 1.0
+            while any(s.tree.ray_cast(Vector((sx * (x + k * r * 1.05), -4, z + r * lift(k) * up + 0.02)), Vector((0, 1, 0)))[0] is None for k in np.linspace(-1, 0.95, 9)):
+                up -= 0.04
+            brow = [s.front(sx * (x + k * r * 1.05), z + r * lift(k) * up, 0.016)[0] for k in np.linspace(-1, 0.95, 9)]
+            for q in brow[1::3]:
+                s.bare.append((q, r * 0.42))
+            add(s.o, tube(brow, [0.012] + [0.02 if pose == "angry" else 0.014] * 7 + [0.009], 8), bit("brow", "#3a1f16", 0.6))
         if pose == "win":
             s.bare.append((p, r * 1.0))
             arc = []
@@ -251,11 +314,7 @@ def eyes(s, x, z, r, squash=1.12, pose="hello"):
             brow = [s.front(sx * (x + k * r * 0.95), z + r * (1.62 - 0.5 * k), 0.012)[0] for k in np.linspace(-1, 0.9, 9)]
             s.bare.append((brow[4], r * 0.6))
             add(s.o, tube(brow, [0.008] + [0.014] * 7 + [0.007], 8), bit("brow", "#3a1f16", 0.6))
-            well = bit("tear", "#8fdcff", 0.02, coat=1.0, glow=0.35)
-            t, _ = s.front(sx * (x + r * 0.45), z - r * 1.55, 0.01)
-            s.bare.append((t, 0.036))
-            add(s.o, ball(t, (0.026, 0.022, 0.034)), well)
-            add(s.o, tube([t, t + np.array([0, 0.002, 0.03]), t + np.array([0, 0.006, 0.062])], [0.022, 0.013, 0.002], 10), well)
+            tear(s, sx * (x + r * 0.45), z - r * 1.55, 0.026)
         c = p + np.array([0, 0.3 * r, 0])
         s.bare.append((p, r * 1.05))
         add(s.o, ball(c, (r, r * 0.8, r * squash)), bit("eye", "#120a08", 0.05, coat=1.0))
@@ -307,7 +366,9 @@ def corgi(pose="hello"):
     p, _ = s.front(0, 0.955)
     s.bare.append((p, 0.06))
     add(s.o, ball(p + np.array([0, -0.005, 0.0]), (0.062, 0.05, 0.045)), bit("nose", "#1a1110", 0.18, coat=0.8))
-    if pose == "lose":
+    if mouth(s, 0, 0.835, 0.1, 0.078):
+        pass
+    elif pose == "lose":
         frown(s, 0.835, 0.062)
     else:
         smile(s, 0, 0.83, *((0.12, 0.092) if pose == "win" else (0.095, 0.072)))
@@ -358,7 +419,9 @@ def cat(pose="hello"):
     p, _ = s.front(0, 0.935)
     s.bare.append((p, 0.035))
     add(s.o, ball(p, (0.036, 0.03, 0.026)), bit("pink nose", "#ef7f86", 0.3, coat=0.5))
-    if pose == "lose":
+    if mouth(s, 0, 0.848, 0.074, 0.062):
+        pass
+    elif pose == "lose":
         frown(s, 0.868, 0.045)
     else:
         smile(s, 0, 0.853 if pose == "hello" else 0.84, *((0.092, 0.078) if pose == "win" else (0.062, 0.052)))
@@ -398,7 +461,7 @@ def penguin(pose="hello"):
     s.bare.append((p, 0.09))
     beak = bit("beak", "#ff9a1f", 0.3, coat=0.4, sss=0.2)
     add(s.o, ball(p + np.array([0, -0.03, 0.012]), (0.095, 0.12, 0.036)), beak)
-    low = 0.035 if pose == "win" else 0.0  # beak open in a cheer
+    low = 0.035 if pose == "win" or FACE in GLEE or FACE == "shock" else 0.0  # beak open in a cheer
     add(s.o, ball(p + np.array([0, -0.02, -0.03 - low]), (0.07, 0.085, 0.028)), bit("beak low", "#e87c10", 0.35))
     if low:
         add(s.o, ball(p + np.array([0, -0.012, -0.022]), (0.066, 0.07, 0.036)), bit("mouth", "#5b1520", 0.45))
@@ -442,13 +505,14 @@ def turtle(pose="hello"):
     c = paint("#6cbf45", ("#3f8f33", spots), ("#c9e67f", blob(0, 0.86, 0.22, 0.08, -0.1, 0.5)), ("#f5e3a4", blob(0, 0.40, 0.235, 0.33, -0.1, 0.12)), ("#f59a7e", both(blob(0.235, 0.955, 0.05, 0.035, -0.05, 0.5))))
     s = Skin(parts, c, tinted("turtle skin", 0.42, 0.2, 0.15, bump=0.004))
     eyes(s, 0.15, 1.075, 0.076, 1.15, pose)
+    grin = mouth(s, 0, 0.905, 0.095, 0.066)
     if pose == "win":
         smile(s, 0, 0.895, 0.115, 0.078)
         crown(s.o, 1.225, 0.165, -0.1)
-    elif pose == "lose":
+    elif pose == "lose" and not grin:
         frown(s, 0.925, 0.085)
     w = [(math.sin(a) * 0.14, 0, -math.cos(a) * 0.055) for a in np.linspace(-1.15, 1.15, 13)]
-    if pose == "hello":
+    if pose == "hello" and not grin:
         add(s.o, tube([s.front(x, 0.955 + z, 0.0)[0] for x, _, z in w], [0.006] + [0.0095] * 11 + [0.006], 8), bit("mouth", "#5b1520", 0.45))
     for sx in (-1, 1):
         q, _ = s.front(sx * 0.03, 1.0)

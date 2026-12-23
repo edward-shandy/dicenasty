@@ -1,0 +1,149 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CARDS,
+  DIE_PRICE,
+  EARN,
+  PACK,
+  PROFILE_CODE,
+  ProfileRuleError,
+  SHARDS,
+  craft,
+  gearFor,
+  newProfile,
+  newProfileCode,
+  openPack,
+  owns,
+  readProfileCode,
+  rewardOnline,
+  rewardSolo,
+  runProfile,
+  showProfileCode,
+  splitCard,
+} from '../src';
+import type { Profile } from '../src';
+
+const DAY = 86_400_000;
+const NOON = Date.UTC(2026, 11, 23, 12);
+const rich = (coins = 1e9): Profile => ({ ...newProfile(), coins });
+const why = (run: () => unknown): string => {
+  try {
+    run();
+  } catch (err) {
+    if (err instanceof ProfileRuleError) return err.code;
+    throw err;
+  }
+  return 'fine';
+};
+
+/** A small fixed-seed generator, so the odds are checked on the same draws every time. */
+function rng(seed: number) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
+  };
+}
+
+describe('packs', () => {
+  it('cost coins and refuse an empty purse', () => {
+    const p = rich(PACK.price);
+    openPack(p, () => 0.5);
+    expect(p.coins).toBe(0);
+    expect(why(() => openPack(p, () => 0.5))).toBe('poor');
+    expect(p.packs).toBe(1);
+  });
+
+  it('come up with the odds shown to players', () => {
+    expect(Object.values(PACK.odds).reduce((a, b) => a + b)).toBeCloseTo(1);
+    const n = 200_000;
+    const random = rng(1);
+    const seen = { rare: 0, epic: 0, legend: 0, mythic: 0 };
+    // Without the guarantee, which would add Mythics.
+    for (let i = 0; i < n; i++) seen[splitCard(openPack({ ...rich(), dry: 0 }, random).card).grade] += 1;
+    for (const [grade, odds] of Object.entries(PACK.odds)) expect(seen[grade as keyof typeof seen] / n).toBeCloseTo(odds, 2);
+  });
+
+  it('bring a Mythic within 80, and start counting again after one', () => {
+    const p = rich();
+    for (let i = 1; i < PACK.mythicWithin; i++) expect(splitCard(openPack(p, () => 0.99).card).grade).toBe('rare');
+    expect(openPack(p, () => 0.99).card).toBe('hana-mythic');
+    expect(p.dry).toBe(0);
+    expect(splitCard(openPack(p, () => 0.99).card).grade).toBe('rare');
+  });
+
+  it('turn a card you have into shards, which buy the one you want', () => {
+    const p = rich();
+    expect(openPack(p, () => 0.99)).toEqual({ card: 'turtle-rare', shards: 0 });
+    expect(openPack(p, () => 0.99)).toEqual({ card: 'turtle-rare', shards: SHARDS.duplicate.rare });
+    expect(why(() => craft(p, 'corgi-rare'))).toBe('poor');
+    p.shards = SHARDS.craft.rare;
+    craft(p, 'corgi-rare');
+    expect(owns(p, 'corgi-rare')).toBe(true);
+    expect(p.shards).toBe(0);
+    expect(why(() => craft(p, 'corgi-rare'))).toBe('owned');
+  });
+
+  it('never hold a hero without art, by pack or by shards', () => {
+    expect(CARDS).toHaveLength(13);
+    expect(why(() => craft({ ...rich(), shards: 1e6 }, 'raka-mythic'))).toBe('unknown');
+  });
+});
+
+describe('dice and what a player has on', () => {
+  it('are bought once and only worn when owned', () => {
+    const p = rich(DIE_PRICE.star);
+    const run = (op: 'die' | 'equip', req: object) => runProfile(p, op, req, () => 0, NOON);
+    expect(why(() => run('equip', { loadout: { die: 'star' } }))).toBe('locked');
+    run('die', { die: 'star' });
+    expect(p.coins).toBe(0);
+    expect(why(() => run('die', { die: 'star' }))).toBe('owned');
+    expect(why(() => run('die', { die: 'jade' }))).toBe('poor');
+    expect(why(() => run('die', { die: 'gold' }))).toBe('unknown');
+    expect(why(() => run('equip', { loadout: { hero: 'hana' } }))).toBe('locked');
+    run('equip', { loadout: { die: 'star' } });
+    expect(gearFor(p, 'corgi')).toEqual({ die: 'star' });
+  });
+
+  it("use the best card of the seat's explorer, or the hero anywhere", () => {
+    const p = rich();
+    p.cards = { 'cat-rare': 1, 'cat-epic': 2, 'hana-mythic': 1 };
+    expect(gearFor(p, 'cat')).toEqual({ grade: 'epic' });
+    expect(gearFor(p, 'corgi')).toEqual({});
+    p.loadout.hero = 'hana';
+    expect(gearFor(p, 'corgi')).toEqual({ hero: 'hana', grade: 'mythic' });
+  });
+});
+
+describe('coins', () => {
+  it('pay online matches up to a daily limit, with a bonus for the first win of the day', () => {
+    const p = newProfile();
+    expect(rewardOnline(p, false, NOON).total).toBe(EARN.onlineFinish);
+    expect(rewardOnline(p, true, NOON).total).toBe(EARN.onlineWin + EARN.firstWin);
+    expect(rewardOnline(p, true, NOON).total).toBe(EARN.onlineWin);
+    for (let i = 3; i < EARN.onlineADay; i++) rewardOnline(p, false, NOON);
+    expect(rewardOnline(p, true, NOON)).toMatchObject({ total: 0, limit: 'online' });
+    expect(rewardOnline(p, true, NOON + DAY).total).toBe(EARN.onlineWin + EARN.firstWin);
+  });
+
+  it('pay five matches against bots a day, and none that ended too soon to be real', () => {
+    const p = newProfile();
+    let now = NOON;
+    for (let i = 0; i < EARN.soloADay; i++) {
+      expect(rewardSolo(p, false, now).total).toBe(EARN.solo);
+      expect(why(() => rewardSolo(p, false, now + 1_000))).toBe('too-soon');
+      now += EARN.soloGapMs;
+    }
+    expect(rewardSolo(p, true, now)).toMatchObject({ total: 0, limit: 'solo' });
+    expect(p.coins).toBe(EARN.solo * EARN.soloADay);
+  });
+});
+
+describe('recovery codes', () => {
+  it('read back however people type them', () => {
+    const code = newProfileCode((n) => Math.floor(Math.random() * n));
+    expect(code).toMatch(PROFILE_CODE);
+    expect(readProfileCode(` ${showProfileCode(code).toLowerCase()} `)).toBe(code);
+    for (const bad of ['', 'ABCD', undefined, 7, `${code}A`]) expect(readProfileCode(bad)).toBeNull();
+  });
+});

@@ -1,5 +1,7 @@
 import type { PlayerId } from '@dicenasty/engine';
 import type { RoomView } from '@dicenasty/room';
+import type { Voice } from '../net/voice';
+import { callMark, lobbyMic } from './mic';
 import { crewCard, crewPage } from './crew';
 import { el } from './dom';
 import { teamRow } from './setup';
@@ -10,6 +12,10 @@ export interface LobbyActions {
   setSeats(count: number): void;
   /** Host only: 2v2, or everyone for themselves. */
   setTeams(on: boolean): void;
+  /** Host only: abilities off. */
+  setClassic(on: boolean): void;
+  /** Opens this player's cards and dice. */
+  wear(): void;
   /** Moves to another seat; the host can trade places with whoever sits there. */
   sit(seat: PlayerId): void;
   start(): void;
@@ -25,11 +31,13 @@ export class Lobby {
   private readonly link = el('p', { class: 'lobby__link', hidden: true }, 'Reconnecting…');
   private readonly nameInput: HTMLInputElement;
   private room: RoomView | null = null;
+  private readonly cards = new Map<PlayerId, HTMLElement>();
 
   constructor(
     host: HTMLElement,
     readonly code: string,
     private readonly actions: LobbyActions,
+    voice: Voice | null,
   ) {
     this.nameInput = el('input', { class: 'crew-card__name', type: 'text', maxlength: 12, 'aria-label': 'Your name', autocomplete: 'nickname', spellcheck: 'false' });
     this.nameInput.addEventListener('change', () => actions.rename(this.nameInput.value.trim()));
@@ -65,7 +73,7 @@ export class Lobby {
           { class: 'lobby__code' },
           el('span', { class: 'lobby__label' }, 'Room code'),
           el('div', { class: 'lobby__letters', 'aria-label': `Room code ${code.split('').join(' ')}` }, ...code.split('').map((c) => el('b', { 'aria-hidden': 'true' }, c))),
-          copy,
+          el('div', { class: 'lobby__buttons' }, copy, voice && lobbyMic(voice)),
         ),
         this.link,
         this.seatsEl,
@@ -76,6 +84,11 @@ export class Lobby {
 
   setLink(up: boolean): void {
     this.link.hidden = up;
+  }
+
+  /** Who is talking in the voice chat; the card itself says who is in it. */
+  setCall(call: ReadonlyMap<PlayerId, boolean>): void {
+    for (const [id, card] of this.cards) card.classList.toggle('is-talking', !!call.get(id));
   }
 
   update(room: RoomView, you: PlayerId | null): void {
@@ -91,6 +104,7 @@ export class Lobby {
       const chips = [
         seat.id === room.host ? el('span', { class: 'chip chip--host' }, 'HOST') : null,
         isYou ? el('span', { class: 'chip chip--you' }, 'YOU') : null,
+        seat.voice === null ? null : callMark(),
         seat.kind === 'human' && !seat.connected ? el('span', { class: 'chip' }, 'offline') : null,
       ];
       const human = seat.kind === 'human';
@@ -103,13 +117,15 @@ export class Lobby {
         move.addEventListener('click', () => this.actions.sit(seat.id));
         foot.append(move);
       }
-      const card = crewCard(seat.token, i + 1, label, foot);
+      const card = crewCard(seat.token, i + 1, label, foot, human ? seat.gear : undefined, isYou ? this.actions.wear : undefined);
       card.classList.toggle('is-off', !inGame);
       card.classList.toggle('is-open', inGame && !human);
       card.classList.toggle('is-you', isYou);
+      this.cards.set(seat.id, card);
       return card;
     });
     this.seatsEl.classList.toggle('crew--teams', room.teams);
+    this.seatsEl.classList.toggle('crew--no-skills', room.classic);
     this.seatsEl.replaceChildren(...(room.teams ? teamRow(TEAMS.map((t) => cards.filter((_, i) => teamOfSeat(i) === t))) : cards));
 
     const taken = room.seats.reduce((max, s, i) => (s.kind === 'human' ? i + 1 : max), 0);
@@ -130,11 +146,18 @@ export class Lobby {
         b.addEventListener('click', () => this.actions.setTeams(on));
         return b;
       });
+      const powers = [false, true].map((off) => {
+        const b = el('button', { type: 'button', 'aria-pressed': String(room.classic === off), title: off ? 'Classic: skills, cards and dice do nothing' : 'Skills, cards and dice count' }, off ? 'Classic' : 'On');
+        b.addEventListener('click', () => this.actions.setClassic(off));
+        return b;
+      });
       this.count.replaceChildren(
         el('b', {}, 'Mode'),
         el('div', { class: 'segmented', role: 'group', 'aria-label': 'Game mode' }, ...modes),
         el('b', {}, 'Players'),
         el('div', { class: 'segmented', role: 'group', 'aria-label': 'Number of players' }, ...counts),
+        el('b', {}, 'Abilities'),
+        el('div', { class: 'segmented', role: 'group', 'aria-label': 'Skills, cards and dice' }, ...powers),
       );
       this.controls.replaceChildren(start);
       this.status.textContent = room.teams ? 'Swap seats to choose who plays with whom. Bots fill the open ones.' : 'Share the code, then start when everyone is in.';
@@ -142,7 +165,7 @@ export class Lobby {
       this.count.replaceChildren();
       this.controls.replaceChildren();
       const hostName = room.seats.find((s) => s.id === room.host)?.name;
-      this.status.textContent = you ? `Waiting for ${hostName ?? 'the host'} to start…` : 'The room is full, so you are watching.';
+      this.status.textContent = you ? `${room.classic ? 'Classic match: no abilities. ' : ''}Waiting for ${hostName ?? 'the host'} to start…` : 'The room is full, so you are watching.';
     }
     if (first && mine) this.nameInput.focus();
   }

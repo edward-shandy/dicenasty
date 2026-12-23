@@ -1,4 +1,4 @@
-import type { GameState, PlayerId } from '@dicenasty/engine';
+import type { DieId, GameState, PlayerId } from '@dicenasty/engine';
 
 /** Who money comes from or goes to in a coin effect; 'bank' for salary, tax and purchases. */
 export type Purse = PlayerId | 'bank';
@@ -13,7 +13,8 @@ export interface BoardRenderer {
   /** Steps tile by tile; `onStart` runs the moment the token reaches START, and the walk waits for it. */
   walk(playerId: PlayerId, to: number, onStart?: () => Promise<void>): Promise<void>;
   fly(playerId: PlayerId, to: number): Promise<void>;
-  rollDice(values: [number, number]): Promise<void>;
+  /** Throws the dice; everyone brings their own kind. */
+  rollDice(values: [number, number], die?: DieId): Promise<void>;
   flash(tile: number): void;
   coins(from: Purse, to: Purse): void;
   /** Marks the tile a roll leads to and the way there; null takes the mark away. */

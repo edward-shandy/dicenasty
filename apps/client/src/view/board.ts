@@ -1,9 +1,10 @@
 import { sound } from '../audio/sound';
 import { BOARD, TILE_COUNT, isCountry, rentFor } from '@dicenasty/engine';
-import type { GameState, PlayerId, Tile } from '@dicenasty/engine';
+import type { DieId, GameState, PlayerId, Tile } from '@dicenasty/engine';
 import { CORNER_ICON, LEVEL_MARK, LEVEL_NAME, TOKEN_COLOR, TOKEN_EMOJI, WONDER_ICON, money, tileColor } from '../format';
 import { CORNER_COLOR, cornerUrl, isCorner as corner } from './corners';
 import { DiceView } from './dice';
+import { face } from './feelings';
 import { el, reducedMotion, scaled, sleep } from './dom';
 import type { BoardRenderer } from './renderer';
 import { FLAG_URL } from './flags';
@@ -119,7 +120,7 @@ export class BoardView implements BoardRenderer {
     for (const p of state.players) {
       let token = this.tokens.get(p.id);
       if (!token) {
-        token = el('div', { class: 'token', style: `--pc:${TOKEN_COLOR[p.token]}` }, el('div', { class: 'token__body' }, TOKEN_EMOJI[p.token]));
+        token = el('div', { class: 'token', style: `--pc:${TOKEN_COLOR[p.token]}` }, el('div', { class: 'token__body' }, p.gear?.hero ? face(p.gear.hero) : TOKEN_EMOJI[p.token]));
         token.setAttribute('aria-label', p.name);
         this.el.append(token);
         this.tokens.set(p.id, token);
@@ -188,8 +189,8 @@ export class BoardView implements BoardRenderer {
     await sleep(ms);
   }
 
-  rollDice(values: [number, number]): Promise<void> {
-    return this.dice.roll(values);
+  rollDice(values: [number, number], die?: DieId): Promise<void> {
+    return this.dice.roll(values, die);
   }
 
   target(tile: number | null, color = '#ffc61a', path: number[] = []): void {

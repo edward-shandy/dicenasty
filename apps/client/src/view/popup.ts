@@ -3,6 +3,7 @@ import type { ActiveWorldEvent, BuildOption, FortuneCardId, GameState, Level, Pe
 import { CARD_TINT, LEVEL_ICON, LEVEL_NAME, TOURISM_NAME, WORLD_ICON, money, tileColor, worldTitle } from '../format';
 import { CORNER_COLOR, boardingPass, castawayDays, choice, cornerArt, cornerFacts, isCorner, venues } from './corners';
 import { el, sleep } from './dom';
+import { stakeStrip } from './reach';
 import { FLAG_URL } from './flags';
 import { LANDMARKS, landmarkUrl } from './landmarks';
 
@@ -31,7 +32,7 @@ interface CardSpec {
   postmark?: [string, string];
   ribbon: string;
   title: string;
-  sub?: string;
+  sub?: string | HTMLElement;
   body?: HTMLElement[];
   actions: HTMLElement[];
   className?: string;
@@ -217,7 +218,7 @@ export class Popups {
         'div',
         { class: 'postcard__info' },
         el('h2', { class: 'postcard__title num' }, spec.title),
-        spec.sub ? el('p', { class: 'postcard__sub' }, spec.sub) : null,
+        typeof spec.sub === 'string' ? el('p', { class: 'postcard__sub' }, spec.sub) : spec.sub,
         ...(spec.body ?? []),
         el('div', { class: 'postcard__actions' }, ...spec.actions),
       ),
@@ -266,7 +267,8 @@ export class Popups {
         postmark: ['Land price', money(tile.price)],
         ribbon: tile.name,
         title: '',
-        sub: isCountry(tile) ? `${me.name}, pick how much to build right away.` : `${me.name}, nobody can take a Wonder over. Collect all four to win.`,
+        // What is at stake matters more than how the card works.
+        sub: stakeStrip(state, me.id, p.tile) ?? (isCountry(tile) ? `${me.name}, pick how much to build right away.` : `${me.name}, nobody can take a Wonder over. Collect all four to win.`),
         body: [isCountry(tile) ? (p.options.length > 1 ? pick.node : el('span')) : tourism(wondersOwned(state, me.id) + 1), facts],
         actions: [button('BUY', '', () => onBuy(pick.selected().level)), button('PASS', 'coral', onPass)],
       },
@@ -323,7 +325,7 @@ export class Popups {
         postmark: ['Owned by', owner.name],
         ribbon: tile.name,
         title: `Take over for ${money(p.cost)}?`,
-        sub: `${owner.name} gets ${money(p.cost)} and you get ${tile.name} with its ${LEVEL_NAME[level]}.`,
+        sub: stakeStrip(state, me.id, p.tile) ?? `${owner.name} gets ${money(p.cost)} and you get ${tile.name} with its ${LEVEL_NAME[level]}.`,
         body: [el('div', { class: 'facts num' }, el('span', {}, 'Cash after ', el('b', {}, money(me.cash - p.cost))))],
         actions: [button('TAKE OVER', '', onTake), button('PASS', 'coral', onPass)],
       },

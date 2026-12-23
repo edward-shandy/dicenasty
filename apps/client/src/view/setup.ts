@@ -1,8 +1,12 @@
-import { BOT_LEVELS, type BotLevel, type GameConfig } from '@dicenasty/engine';
+import { BOT_LEVELS, HERO_IDS } from '@dicenasty/engine';
+import type { BotLevel, GameConfig, HeroId } from '@dicenasty/engine';
 import type { Mood, Theme } from '../three/theme';
-import { crewCard, crewPage, portrait } from './crew';
+import { wallet } from '../net/profile';
+import { cardName } from './card';
+import { crewCard, crewPage, dressCard, portrait } from './crew';
 import { el } from './dom';
 import type { Seat } from './hud';
+import { openShop } from './shop';
 import { TEAM, TEAMS, swapPartners, teamOfSeat } from './teams';
 import { MOOD_NAME, WORLD_NAME } from './voyage';
 
@@ -78,7 +82,9 @@ export function renderSetup(
   let teams = previous ? previous.some((p) => p.team !== undefined) : localStorage.getItem(TEAMS_KEY) === '1';
   const seats = DEFAULT_SEATS.map((d) => {
     const prev = previous?.find((p) => p.id === d.id);
-    return prev ? { ...prev, on: true } : { ...d, on: previous ? false : d.on };
+    // A name that came from a hero doesn't stay behind when the hero is put away.
+    const borrowed = HERO_IDS.some((h) => cardName(h, 'mythic') === prev?.name);
+    return prev ? { ...prev, ...(borrowed && { name: d.name }), on: true } : { ...d, on: previous ? false : d.on };
   });
   // Playing order: in 2v2 it decides who partners whom, so a rematch keeps the order it had.
   let order = previous && teams ? previous.map((p) => seats.findIndex((s) => s.id === p.id)) : seats.map((_, i) => i);
@@ -86,20 +92,36 @@ export function renderSetup(
   const start = el('button', { class: 'btn play__start', type: 'button' }, 'START GAME');
   const tally = el('p', { class: 'play__tally', 'aria-live': 'polite' });
   const levelRow = el('div', { class: 'play__rule play__rule--level' });
+  let ready = false;
   const syncSeats = () => {
     const bots = seats.filter((s) => s.on && s.bot).length;
     const people = seats.filter((s) => s.on && !s.bot).length;
     const count = (n: number, word: string) => (n ? `${n} ${word}${n > 1 ? 's' : ''}` : null);
     tally.textContent = [count(people, 'player'), count(bots, 'bot')].filter(Boolean).join(' · ');
     levelRow.classList.toggle('is-idle', !bots);
+    if (ready) dress();
   };
 
   const updates: (() => void)[] = [];
+  const names: HTMLInputElement[] = [];
+  let hero: { seat?: number; id?: HeroId } = {};
+  /** A seat's name; a hero goes by their own until the player types another. */
+  const called = (i: number): string => (hero.id && i === hero.seat && seats[i].name === DEFAULT_SEATS[i].name ? cardName(hero.id, 'mythic') : seats[i].name);
+  /** The first person in playing order uses this browser's card and die, and can change them here. */
+  const dress = () => {
+    const owner = order.find((i) => seats[i].on && !seats[i].bot);
+    hero = { seat: owner, id: owner === undefined ? undefined : wallet.gear(seats[owner].token)?.hero };
+    names.forEach((n, i) => {
+      if (document.activeElement !== n) n.value = called(i);
+    });
+    seats.forEach((s, i) => dressCard(cards[i], s.token, i === owner ? wallet.gear(s.token) : undefined, i === owner ? () => openShop('cards') : undefined));
+  };
   const cards = seats.map((seat, i) => {
     const name = el('input', { class: 'crew-card__name', type: 'text', value: seat.name, maxlength: 12, 'aria-label': `Player ${i + 1} name`, autocomplete: 'off', spellcheck: 'false' });
     name.addEventListener('focus', () => name.select());
     name.addEventListener('input', () => (seat.name = name.value.trim() || DEFAULT_SEATS[i].name));
-    name.addEventListener('blur', () => (name.value = seat.name));
+    name.addEventListener('blur', () => (name.value = called(i)));
+    names.push(name);
     // A match needs two players, so only the last two seats can stay empty.
     const choices = [
       { label: 'Human', on: true, bot: false },
@@ -162,6 +184,7 @@ export function renderSetup(
     order.forEach((s, place) => (cards[s].querySelector('.crew-card__seat')!.textContent = `P${place + 1}`));
     if (teams) crew.replaceChildren(...teamRow(TEAMS.map((t) => order.filter((_, place) => teamOfSeat(place) === t).map((s) => cards[s])), swap));
     else crew.replaceChildren(...cards);
+    dress();
   };
   const formats = [
     { label: 'Solo', icon: '👑', hint: 'Everyone for themselves. Only one takes the crown.', teams: false },
@@ -182,7 +205,9 @@ export function renderSetup(
     layOut();
     updates.forEach((run) => run());
   };
+  ready = true;
   setFormat(teams);
+  const off = wallet.onChange(() => (crew.isConnected ? dress() : off()));
   const ruleToggle = (key: 'skills' | 'events', label: string, hint: string) => {
     const box = el('input', { type: 'checkbox', role: 'switch' });
     box.checked = !!rules[key];
@@ -197,7 +222,7 @@ export function renderSetup(
   start.addEventListener('click', () =>
     onStart(
       order
-        .map((i) => seats[i])
+        .map((i) => ({ ...seats[i], name: called(i) }))
         .filter((s) => s.on)
         .map(({ id, name, token, bot }, place) => ({ id, name, token, bot, ...(bot && { level }), ...(teams && { team: teamOfSeat(place) }) })),
     ),
@@ -212,7 +237,7 @@ export function renderSetup(
       'div',
       { class: 'play__dock' },
       levelRow,
-      ruleToggle('skills', 'Explorer skills', 'Each explorer has a small perk'),
+      ruleToggle('skills', 'Abilities', 'Skills, cards and dice. Off is Classic'),
       ruleToggle('events', 'World events', 'A global twist every few rounds'),
       el('div', { class: 'play__go' }, start, tally),
     ),
