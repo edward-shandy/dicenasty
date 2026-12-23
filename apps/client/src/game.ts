@@ -20,6 +20,7 @@ import { Results, knockedOut, outcomeFor } from './view/results';
 import { Tally } from './view/tally';
 import { tips, type TipId } from './view/tips';
 import type { StateMessage } from './net/online';
+import { TURN_MS } from '@dicenasty/room';
 
 /** How an online game talks to its room; the server runs the engine, so moves are sent rather than applied. */
 export interface OnlineLink {
@@ -35,6 +36,10 @@ export interface OnlineLink {
 
 const LOG_LINES = 6;
 const BOT_THINK_MS = 650;
+/** How long a throw being aimed may run over the time to roll. */
+const HOLD_GRACE_MS = 3_000;
+/** On one device the clock stands still while the rules or the menu are open. */
+const PAUSES_CLOCK = '.modal--help, .modal--fs, .menu:not([hidden])';
 
 /** The one-time tip for each decision a human makes. */
 const TIP_FOR: Partial<Record<NonNullable<GameState['pending']>['type'], TipId>> = {
@@ -85,6 +90,8 @@ export class Game {
   private deadline: number | null = null;
   private readonly timer = el('span', { class: 'prompt__timer num', 'aria-hidden': 'true' });
   private timerLoop = 0;
+  /** When the clock was last looked at, to take out the time it should stand still. */
+  private clockSeen = 0;
   /** Whose Fortune card is open. */
   private reading: PlayerId | null = null;
   /** Seats auto play has taken over; their person takes them back with a button. */
@@ -94,11 +101,15 @@ export class Game {
   private readonly autoPanel = new AutoPanel((id) => this.requestAuto(id, false));
   /** Auto play as the menu shows it: one switch for everyone who plays at this screen. */
   readonly auto = ((game: Game) => ({
+    /** Nothing to switch when only bots play here, or everyone here is out. */
+    get offered(): boolean {
+      return !game.state.winner && game.livingHere.length > 0;
+    },
     get on(): boolean {
-      return game.here.some((s) => game.onAuto.has(s.id));
+      return game.livingHere.some((s) => game.onAuto.has(s.id));
     },
     set(on: boolean): void {
-      for (const s of game.here) game.requestAuto(s.id, on);
+      for (const s of game.livingHere) game.requestAuto(s.id, on);
     },
     onChange: () => {},
   }))(this);
@@ -157,6 +168,10 @@ export class Game {
     return this.seats.filter((s) => this.isLocalHuman(s.id));
   }
 
+  private get livingHere(): Seat[] {
+    return this.here.filter((s) => !playerById(this.state, s.id).bankrupt);
+  }
+
   /** Someone here turns auto play on or off; online the server decides and answers with the new seats. */
   private requestAuto(id: PlayerId, on: boolean): void {
     if (this.online) this.online.setAuto(on);
@@ -177,7 +192,8 @@ export class Game {
       tips.hide();
       this.popups.dismiss?.();
     }
-    this.toast(on ? `🤖 Auto play is on${this.here.length > 1 ? ` for ${this.seat(id).name}` : ''}` : `👋 Welcome back${this.here.length > 1 ? `, ${this.seat(id).name}` : ''}!`);
+    const late = on && this.deadline !== null && this.deadline - performance.now() < 500;
+    this.toast(on ? `${late ? "⏰ Time's up! " : '🤖 '}Auto play is on${this.here.length > 1 ? ` for ${this.seat(id).name}` : ''}` : `👋 Welcome back${this.here.length > 1 ? `, ${this.seat(id).name}` : ''}!`);
     if (this.busy || this.waiting || this.state.pending?.playerId !== id) return;
     this.popups.close();
     this.render();
@@ -328,6 +344,8 @@ export class Game {
     if (this.gone) return;
     const s = this.state;
     this.actions.replaceChildren();
+    if (!this.online) this.deadline = null;
+    this.auto.onChange();
     if (s.winner) {
       this.autoPanel.show([], true);
       this.roll.setEnabled(false);
@@ -357,6 +375,12 @@ export class Game {
       return;
     }
 
+    // The others wait for the dice, so rolling has a clock on one device too. Online the server keeps it.
+    if (!this.online && (p.type === 'ROLL' || p.type === 'STRANDED')) {
+      this.clockSeen = performance.now();
+      this.deadline = this.clockSeen + TURN_MS[p.type];
+      this.tickTimer();
+    }
     const tip = TIP_FOR[p.type];
     // Popups are built synchronously below, so the tip lands inside the one it explains.
     if (tip) queueMicrotask(() => tips.show(tip));
@@ -558,9 +582,16 @@ export class Game {
   }
 
   private tickTimer(): void {
-    const left = this.deadline === null || this.busy ? null : Math.ceil((this.deadline - performance.now()) / 1000);
+    const now = performance.now();
+    if (!this.online && this.deadline !== null && (document.hidden || document.querySelector(PAUSES_CLOCK))) this.deadline += now - this.clockSeen;
+    this.clockSeen = now;
+    const ms = this.deadline === null || this.busy ? null : this.deadline - now;
+    const left = ms === null ? null : Math.ceil(ms / 1000);
     this.timer.hidden = left === null;
-    if (left === null) return;
+    this.roll.setClock(ms === null ? null : Math.max(0, ms / TURN_MS.ROLL));
+    if (ms === null || left === null) return;
+    // Someone aiming gets to finish the throw.
+    if (!this.online && ms <= 0 && !(this.roll.holding && ms > -HOLD_GRACE_MS)) return this.setAuto(this.decider, true);
     this.timer.textContent = String(Math.max(0, left));
     this.timer.classList.toggle('is-low', left <= 5);
   }
@@ -850,7 +881,7 @@ export class Game {
   }
 
   private setPrompt(text: string): void {
-    this.prompt.replaceChildren(el('span', { class: 'prompt__ribbon' }, text, this.online ? this.timer : null));
+    this.prompt.replaceChildren(el('span', { class: 'prompt__ribbon' }, text, this.timer));
     this.tickTimer();
   }
 

@@ -1111,6 +1111,9 @@ button {
   font-size: 16px;
   vertical-align: middle;
 }
+.prompt__timer[hidden] {
+  display: none;
+}
 .prompt__timer.is-low {
   background: #e3001b;
   color: #fff;
@@ -1891,6 +1894,37 @@ body.has-board .rail {
   outline: 3px solid #fff;
   outline-offset: 2px;
 }
+/* Auto play is a mode, not a setting, so it says its name and lights up while it is on. */
+.rail__auto {
+  position: relative;
+  align-content: center;
+  gap: 0;
+}
+.rail__auto[hidden] {
+  display: none;
+}
+.rail__auto svg {
+  width: 21px;
+  height: 19px;
+}
+.rail__auto b {
+  font: 400 10px / 1 var(--font-display);
+  letter-spacing: 0.04em;
+}
+.rail__auto.is-on {
+  background: linear-gradient(#25c2b4, #0f8f86);
+  color: #fff;
+}
+.rail__auto.is-on::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  border: 3px dashed #ffd84d;
+  animation: auto-turn 6s linear infinite;
+  pointer-events: none;
+}
+@keyframes auto-turn { to { rotate: 1turn; } }
 .rail__btn.is-off {
   background: #ffe1e1;
   color: #a1121a;
@@ -2426,6 +2460,26 @@ body.has-board .menu {
   background: var(--ink);
   box-shadow: 0 calc(10 * var(--u)) calc(18 * var(--u)) rgb(0 30 50 / 0.35);
 }
+/* The time left to roll runs back along the rim. */
+@property --left {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+.roll.has-clock {
+  transition: --left 0.25s linear;
+}
+.roll.has-clock .roll__well::before {
+  content: '';
+  position: absolute;
+  inset: calc(-4 * var(--u));
+  border-radius: 50%;
+  background: conic-gradient(var(--clock, #2fe0cc) calc(var(--left) * 360deg), #0d1c3a 0);
+  box-shadow: 0 0 0 calc(2 * var(--u)) var(--ink);
+}
+.roll.is-late {
+  --clock: #ff3b4e;
+}
 .roll__button {
   position: absolute;
   inset: calc(5 * var(--u)) calc(5 * var(--u)) calc(11 * var(--u));
@@ -2875,7 +2929,6 @@ body.has-board .rail {
 
 /* The trip to the match's island. It waits a moment before showing, so a match that is ready opens straight away. */
 .voyage {
-  --p: 0;
   --sky: #7db4e6;
   --low: #e3f0f6;
   --water: #2aa6c4;
@@ -2887,8 +2940,10 @@ body.has-board .rail {
   overflow: hidden;
   background: linear-gradient(var(--sky), var(--low) 54%, var(--water) 54.2%, var(--deep));
   color: #fff;
-  animation: loading-in 0.25s both;
+  opacity: 0;
+  transition: opacity 0.3s;
 }
+.voyage--open { opacity: 1; }
 .voyage[data-theme='volcano'] { --sky: #5d8cb8; --low: #f0c8b0; --water: #2b8c96; --deep: #0a4c6b; }
 
 /* The scene always fills the screen; what doesn't fit falls off the side that matters least. */
@@ -2900,13 +2955,17 @@ body.has-board .rail {
   width: var(--w);
   aspect-ratio: 16 / 9;
   opacity: 0;
-  /* Sailing closer, without pushing the boat's flag off the screen. */
-  transform: scale(calc(1.01 + var(--p) * 0.07));
+  /* Sailing closer, without pushing the boat's flag off the screen. The script moves it every frame, so it needs no transition. */
+  transform: scale(calc(1.01 + var(--p, 0) * 0.07));
   transform-origin: 8% 60%;
-  transition: opacity 0.4s, transform 1.2s ease-out;
+  will-change: transform;
 }
+/* The picture came late: it fades in over the plain sky. Otherwise it opens together with the screen. */
+.voyage--late .voyage__stage { transition: opacity 0.4s; }
 .voyage--painted .voyage__stage { opacity: 1; }
-.voyage__scene img {
+/* The image only brings the file; a canvas shows it in the colours of the hour. */
+.voyage__scene img, .voyage__boat img { display: none; }
+.voyage__scene canvas {
   display: block;
   width: 100%;
   height: 100%;
@@ -2919,7 +2978,7 @@ body.has-board .rail {
   transform-origin: 50% 82%;
   animation: voyage-rock 4.6s ease-in-out infinite;
 }
-.voyage__boat img {
+.voyage__boat canvas {
   display: block;
   width: 100%;
   height: auto;
@@ -2935,7 +2994,7 @@ body.has-board .rail {
   top: calc(63% + var(--i) * 3.4%);
   width: clamp(14px, 2.4cqmax, 34px);
   aspect-ratio: 1;
-  background: radial-gradient(closest-side, #fff, rgb(255 255 255 / 0.5) 12%, transparent 60%);
+  background: radial-gradient(closest-side, var(--glint, #fff), rgb(from var(--glint, #fff) r g b / 0.5) 12%, transparent 60%);
   mask: conic-gradient(from -8deg, #000 16deg, transparent 0 82deg, #000 0 106deg, transparent 0 172deg, #000 0 196deg, transparent 0 262deg, #000 0 286deg, transparent 0 352deg, #000 0);
   animation: voyage-glint 2.8s calc(var(--r) * -2.8s) ease-in-out infinite;
 }
@@ -3080,7 +3139,7 @@ body.has-board .rail {
   font: 1.05em / 1 var(--font-display);
 }
 /* There: the camera dives toward the island and the board takes over. */
-.voyage--there { opacity: 0; transition: opacity 0.5s 0.05s; pointer-events: none; }
+.voyage--there { opacity: 0; transition: opacity 0.5s; pointer-events: none; }
 .voyage--there .voyage__stage { transform: translateX(-28%) scale(1.5); transition: transform 0.6s ease-in; }
 
 @media (max-aspect-ratio: 1/1) {
@@ -3111,7 +3170,6 @@ body.has-board .rail {
   .voyage__stage, .voyage--there .voyage__stage { transform: none; }
   .voyage__bar b { transform: none; }
 }
-@keyframes loading-in { from { opacity: 0; } }
 
 /* ------------------------------------------------------------------ setup and lobby: the crew in front of their next island */
 .play {
@@ -3123,9 +3181,11 @@ body.has-board .rail {
   position: fixed;
   inset: 0;
   overflow: hidden;
-  background: linear-gradient(#7db4e6, #e3f0f6 54%, #2aa6c4 54.2%, #0b6c93);
+  background: linear-gradient(var(--sky, #7db4e6), var(--low, #e3f0f6) 54%, var(--water, #2aa6c4) 54.2%, var(--deep, #0b6c93));
 }
-.play__bg img {
+.play__bg .voyage__scene { opacity: 0; transition: opacity 0.35s; }
+.play__bg .voyage__scene.is-ready { opacity: 1; }
+.play__bg canvas {
   display: block;
   width: 100%;
   height: 100%;
@@ -4271,27 +4331,13 @@ label.play__rule {
 .auto-warn__text { display: grid; font-family: var(--font-display); font-size: 17px; line-height: 1.15; }
 .auto-warn__text small { font-family: var(--font-body, inherit); font-size: 12.5px; font-weight: 700; color: var(--ink-soft); }
 @media (prefers-reduced-motion: reduce) {
-  .auto, .auto-warn, .auto__icon { animation: none; }
+  .auto, .auto-warn, .auto__icon, .rail__auto.is-on::after { animation: none; }
 }
 
 /* ------------------------------------------------------------------ the hour of the match, before it starts */
-/* The pictures are rendered by day; two washes turn them to sunset or to a night with lights on the shore. */
-.voyage[data-mood]:not([data-mood='day']) .voyage__stage::before,
-.voyage[data-mood]:not([data-mood='day']) .voyage__stage::after,
-.play__bg[data-mood]:not([data-mood='day'])::before,
-.play__bg[data-mood]:not([data-mood='day'])::after {
-  content: '';
-  position: absolute;
-  inset: -2%;
-  z-index: 2;
-  pointer-events: none;
-}
-.voyage[data-mood='sunset'] .voyage__stage::before, .play__bg[data-mood='sunset']::before { background: linear-gradient(#ffb48a, #ffd2a0 45%, #ff9f7a 62%, #7a5a9a); mix-blend-mode: multiply; }
-.voyage[data-mood='sunset'] .voyage__stage::after, .play__bg[data-mood='sunset']::after { background: radial-gradient(60% 40% at 60% 48%, rgb(255 170 80 / 0.4), transparent); mix-blend-mode: screen; }
-.voyage[data-mood='night'] .voyage__stage::before, .play__bg[data-mood='night']::before { background: linear-gradient(#26387a, #5b74bd 48%, #5876b8 74%, #1c3070); mix-blend-mode: multiply; }
-.voyage[data-mood='night'] .voyage__stage::after, .play__bg[data-mood='night']::after { background: radial-gradient(46% 11% at 60% 50%, rgb(255 176 84 / 0.42), transparent); mix-blend-mode: screen; }
-.voyage[data-mood='sunset'] { --sky: #e8a58e; --low: #ffd2a0; --water: #7d7fa6; --deep: #3a3a72; }
-.voyage[data-mood='night'] { --sky: #12204f; --low: #34508f; --water: #1c3a72; --deep: #0a1a44; }
+/* The pictures themselves are tinted in voyage.ts; here are the sky and sea that stand in until they arrive. */
+.voyage[data-mood='sunset'], .play__bg[data-mood='sunset'] { --glint: #ffdca6; --sky: #e8a58e; --low: #ffd2a0; --water: #7d7fa6; --deep: #3a3a72; }
+.voyage[data-mood='night'], .play__bg[data-mood='night'] { --glint: #a9bdf5; --sky: #12204f; --low: #34508f; --water: #1c3a72; --deep: #0a1a44; }
 
 /* ------------------------------------------------------------------ nothing on top of anything */
 /* The corner cards stay as low as they can, so the main island behind them shows its top. */
@@ -4370,16 +4416,17 @@ label.play__rule {
 /* Setup: which of the two games to play. */
 .play__format {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 14px;
-  min-height: 42px;
+  gap: 9px;
+  text-align: center;
 }
 .play__formats {
   display: flex;
   gap: 8px;
 }
 .play__formats button {
+  min-width: 132px;
   border: 0;
   border-radius: 14px;
   padding: 9px 20px 10px;
@@ -4401,6 +4448,7 @@ label.play__rule {
     0 4px 0 3px #c97a00;
 }
 .play__format small {
+  text-wrap: balance;
   font-size: 14px;
   font-weight: 800;
   text-shadow: 0 1px 3px rgb(0 30 60 / 0.7);
@@ -4572,12 +4620,6 @@ label.play__rule {
   margin-top: 14px;
 }
 
-@media (max-width: 860px) {
-  .play__format {
-    flex-direction: column;
-    gap: 6px;
-  }
-}
 @media (max-width: 760px) {
   .crew.crew--teams {
     grid-template-columns: minmax(0, 1fr);
@@ -5988,3 +6030,22 @@ body:has(.results:not([hidden]), .knockout) .rail {
     display: inline;
   }
 }
+
+/* Sideways phones have little height for the mode and its line below, so the pictures give up some. */
+@media (max-height: 460px) and (min-width: 641px) {
+  .play__format { gap: 5px; }
+  .play__formats button { min-width: 104px; padding: 4px 16px 5px; font-size: 15px; }
+  .play__format small { font-size: 12.5px; line-height: 1.2; }
+  .crew-card__art { height: 66px; }
+  .crew--teams .crew-card__art { height: 56px; }
+  .play__page:has(.crew--teams) .play__world { display: none; }
+  .play .team-side { padding-top: 4px; }
+  .play .team-side__name { margin-bottom: 4px; font-size: 16px; line-height: 1.2; }
+}
+@media (max-height: 340px) and (min-width: 641px) {
+  .play__format small { display: none; }
+  .crew-card__art { height: 58px; }
+}
+/* The shade behind the setup page takes the colour of the hour, so it never greys a sunset. */
+.play__bg[data-mood='sunset']::after { background: linear-gradient(rgb(94 40 72 / 0.4), rgb(94 40 72 / 0.04) 40%, rgb(40 24 66 / 0.6)); }
+.play__bg[data-mood='night']::after { background: linear-gradient(rgb(8 18 52 / 0.35), rgb(8 18 52 / 0.04) 40%, rgb(6 14 42 / 0.5)); }

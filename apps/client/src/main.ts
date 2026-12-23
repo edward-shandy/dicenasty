@@ -63,6 +63,7 @@ async function loadBoard3D(seed: number, patience: number, least: number, playIn
   voyage?.end();
   const trip = (voyage = new Voyage(theme, moodOf(seed), least));
   try {
+    await trip.opened;
     const [{ Board3D }, { loadMatch }] = await Promise.all([import('./three/board3d'), import('./three/stages')]);
     trip.codeIsHere();
     const { land, first } = loadMatch(theme);
@@ -109,7 +110,7 @@ async function startGame(seats: Seat[], seed = randomSeed()): Promise<void> {
   expose(game);
   menu.setContext({ board: game.boardView, auto: game.auto, leave: { label: 'Leave game', run: () => showHome() } });
   game.start();
-  voyage?.end();
+  void voyage?.reveal();
 }
 
 /** Drops whatever game or room is running and clears the room from the address bar. */
@@ -217,7 +218,7 @@ function joinRoom(code: string, name: string): void {
     expose(g);
     menu.setContext({ board: g.boardView, auto: you ? g.auto : null, leave: { label: 'Leave room', run: leave }, line: net });
     g.start();
-    voyage?.end();
+    void voyage?.reveal();
     if (lastRoom) showSeats(g, lastRoom);
     return g;
   };

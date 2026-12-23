@@ -164,8 +164,8 @@ export function renderSetup(
     else crew.replaceChildren(...cards);
   };
   const formats = [
-    { label: 'Free for all', icon: '👑', hint: 'Every explorer for themselves.', teams: false },
-    { label: '2 vs 2', icon: '🤝', hint: 'Partners share colour sets, Wonders and the win.', teams: true },
+    { label: 'Solo', icon: '👑', hint: 'Everyone for themselves. Only one takes the crown.', teams: false },
+    { label: 'Duo', icon: '🤝', hint: '2 vs 2. Partners share colour sets, Wonders and the win.', teams: true },
   ];
   const formatHint = el('small', { 'aria-live': 'polite' });
   const formatButtons = formats.map((f) => {

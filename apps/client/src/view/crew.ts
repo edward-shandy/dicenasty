@@ -37,7 +37,7 @@ export function crewPage(theme: Theme, mood: Mood, back: HTMLElement, ...content
   return el(
     'main',
     { class: 'screen play' },
-    el('div', { class: 'play__bg', 'data-mood': mood, 'aria-hidden': 'true' }, backdrop(theme)),
+    el('div', { class: 'play__bg', 'data-mood': mood, 'aria-hidden': 'true' }, backdrop(theme, mood)),
     el('div', { class: 'play__page' }, el('header', { class: 'play__top' }, back, wordmark('sm')), ...content),
   );
 }

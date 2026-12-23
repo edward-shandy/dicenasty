@@ -20,7 +20,7 @@ export interface MenuContext {
   /** What "Leave" means here, or nothing to hide it. */
   leave?: { label: string; run: () => void };
   /** Auto play for whoever plays at this screen. */
-  auto?: { readonly on: boolean; set(on: boolean): void; onChange: () => void } | null;
+  auto?: { readonly offered: boolean; readonly on: boolean; set(on: boolean): void; onChange: () => void } | null;
   /** The online room, for the ping. */
   line?: Line | null;
 }
@@ -35,6 +35,7 @@ export class Menu {
   private readonly toggle = iconButton(ICON.bars, 'Open menu', 'rail__menu');
   private readonly mute = iconButton(ICON.speaker, 'Mute');
   private readonly full = iconButton(ICON.expand, 'Full screen', 'rail__full');
+  private readonly autoButton = iconButton(ICON.robot, 'Auto play', 'rail__auto');
   private readonly zoomIn = iconButton(ICON.plus, 'Zoom in');
   private readonly zoomOut = iconButton(ICON.minus, 'Zoom out');
   private readonly zoomGroup = el('div', { class: 'rail__zoom' }, this.zoomIn, this.zoomOut);
@@ -48,7 +49,9 @@ export class Menu {
   private armed = 0;
 
   constructor() {
-    this.rail.append(this.toggle, this.mute, this.full, this.zoomGroup, this.pulse.el);
+    this.autoButton.append(el('b', { 'aria-hidden': 'true' }, 'AUTO'));
+    this.rail.append(this.toggle, this.mute, this.full, this.autoButton, this.zoomGroup, this.pulse.el);
+    this.autoButton.addEventListener('click', () => this.ctx.auto?.set(!this.ctx.auto.on));
     this.toggle.setAttribute('aria-expanded', 'false');
     this.toggle.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -151,7 +154,6 @@ export class Menu {
     const zoomable = !!ctx.board?.setZoom;
     this.zoomGroup.hidden = !zoomable;
     this.zoomRow.hidden = !zoomable;
-    this.autoRow.hidden = !ctx.auto;
     if (ctx.auto) ctx.auto.onChange = () => this.sync();
     document.body.classList.toggle('has-board', zoomable);
     if (ctx.board) ctx.board.onZoom = () => this.sync();
@@ -172,6 +174,11 @@ export class Menu {
     this.mute.setAttribute('aria-label', sound.muted ? 'Unmute' : 'Mute');
     this.mute.title = sound.muted ? 'Unmute' : 'Mute';
     this.mute.classList.toggle('is-off', sound.muted);
+    const auto = this.ctx.auto;
+    this.autoRow.hidden = this.autoButton.hidden = !auto?.offered;
+    this.autoButton.classList.toggle('is-on', !!auto?.on);
+    this.autoButton.setAttribute('aria-pressed', String(!!auto?.on));
+    this.autoButton.title = auto?.on ? 'Stop auto play' : 'Let a bot play for you';
     for (const s of this.switches) s.input.checked = s.get();
     const zoom = this.ctx.board?.zoom ?? 1;
     this.slider.value = String(zoom);
