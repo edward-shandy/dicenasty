@@ -8,7 +8,9 @@ import {
   ProfileRuleError,
   SHARDS,
   craft,
+  GIFT_MAX,
   gearFor,
+  giveCoins,
   newProfile,
   newProfileCode,
   openPack,
@@ -145,5 +147,19 @@ describe('recovery codes', () => {
     expect(code).toMatch(PROFILE_CODE);
     expect(readProfileCode(` ${showProfileCode(code).toLowerCase()} `)).toBe(code);
     for (const bad of ['', 'ABCD', undefined, 7, `${code}A`]) expect(readProfileCode(bad)).toBeNull();
+  });
+});
+
+describe('coins from the game master', () => {
+  it('adds a whole, sensible amount', () => {
+    const p = rich(50);
+    giveCoins(p, 25_000);
+    expect(p.coins).toBe(25_050);
+  });
+
+  it('refuses anything else and changes nothing', () => {
+    const p = rich(50);
+    for (const bad of [0, -5, 1.5, NaN, Infinity, GIFT_MAX + 1, '100', null, undefined]) expect(why(() => giveCoins(p, bad))).toBe('unknown');
+    expect(p.coins).toBe(50);
   });
 });

@@ -1,6 +1,6 @@
 import { DICE, DIE_IDS, GRADES, HERO_IDS } from '@dicenasty/engine';
 import type { DieId, Grade } from '@dicenasty/engine';
-import { CARDS, DIE_PRICE, EARN, PACK, SHARDS, TOKEN_IDS, TOKEN_NAME, owns, showProfileCode, splitCard } from '@dicenasty/room';
+import { CARDS, DIE_PRICE, EARN, GIFT_MAX, PACK, SHARDS, TOKEN_IDS, TOKEN_NAME, owns, showProfileCode, splitCard } from '@dicenasty/room';
 import type { CardId, Profile, ProfileReply, Pull } from '@dicenasty/room';
 import { sound } from '../audio/sound';
 import { failureText, wallet } from '../net/profile';
@@ -16,6 +16,8 @@ const TABS: { id: ShopTab; label: string }[] = [
 ];
 /** Dearest first: the shop window. */
 const SHELF: readonly DieId[] = [...DIE_IDS].reverse();
+/** `?gm` in the address shows the game master's button. It opens nothing by itself: the server asks for the key. */
+const GM = new URLSearchParams(location.search).has('gm');
 /** How long a buy button waits for the second tap that confirms it. */
 const SURE_MS = 3_500;
 
@@ -196,6 +198,7 @@ class Shop {
         el('ul', { class: 'earn' }, ...earn.map(([label, coins]) => el('li', {}, label, el('b', { class: 'num' }, `+${coins}`)))),
         el('p', { class: 'shop__fine' }, `Online, ${EARN.onlineADay} matches a day pay. Coins only come from playing: nothing here costs real money.`),
         button('🔑 Save or restore my things', 'btn--small btn--ghost', () => this.codeSheet()),
+        GM ? button('👑 Game master', 'btn--small btn--ghost', () => this.gmSheet()) : null,
       ),
     ];
   }
@@ -340,6 +343,41 @@ class Shop {
       el('p', {}, 'It replaces what this device has now.'),
       form,
       says,
+    );
+  }
+
+  // ---------------------------------------------------------------- the game master
+
+  private gmSheet(): void {
+    const key = el('input', { class: 'code__input', type: 'password', maxlength: 200, placeholder: 'Game master key', 'aria-label': 'Game master key', autocomplete: 'off' });
+    const says = el('p', { class: 'code__says', role: 'status' });
+    const give = (coins: number) =>
+      button([coin(), document.createTextNode(`+${amount(coins)}`)], 'btn--small btn--gold', () => {
+        if (this.busy) return;
+        this.busy = true;
+        says.textContent = '';
+        says.classList.remove('is-good');
+        wallet
+          .gift(key.value.trim(), coins)
+          .then(
+            () => {
+              sound.play('salary');
+              says.classList.add('is-good');
+              says.textContent = `Done. You have ${amount(wallet.profile!.coins)} coins now.`;
+            },
+            (err: unknown) => (says.textContent = failureText(err)),
+          )
+          .finally(() => (this.busy = false));
+      });
+    this.openSheet(
+      'code',
+      'Game master',
+      el('h2', {}, 'Game master'),
+      el('p', {}, 'Gives coins to the player on this device. The key is checked by the server and not kept here.'),
+      key,
+      el('div', { class: 'reveal__buttons' }, ...[1_000, 25_000, GIFT_MAX].map(give)),
+      says,
+      el('div', { class: 'reveal__buttons' }, button('CLOSE', 'btn--ghost', () => this.closeSheet())),
     );
   }
 
