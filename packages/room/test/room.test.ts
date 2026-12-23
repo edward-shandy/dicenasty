@@ -220,16 +220,34 @@ describe('animation time', () => {
 });
 
 describe('auto play', () => {
-  /** Lets time run until p1 has let `n` decisions expire; Budi's turns go to the server so they never block. */
+  /** p1 rolls but lets every other decision expire, until `n` have; Budi's turns go to the server so they never block. */
   function idle(n: number) {
     const room = started();
     room.message(B, { t: 'auto', on: true }, 1_000);
     let outs: Out[] = [];
-    for (let i = 0; i < 400 && (room.data.seats[0].missed ?? 0) < n && !room.data.seats[0].auto; i++) outs = room.tick(room.data.wakeAt!);
+    const me = room.data.seats[0];
+    for (let i = 0; i < 400 && (me.missed ?? 0) < n && !me.auto; i++) {
+      const pending = room.data.game!.pending!;
+      const missed = me.missed;
+      if (pending.playerId === 'p1' && (pending.type === 'ROLL' || pending.type === 'STRANDED')) {
+        room.message(A, { t: 'action', action: { type: 'ROLL', playerId: 'p1' } }, room.data.busyUntil);
+        // Rolling is a move, which wipes the count; put it back so two popups in different turns add up here.
+        me.missed = missed;
+      } else outs = room.tick(room.data.wakeAt!);
+    }
     return { room, outs };
   }
 
-  it('takes over after two missed decisions in a row and tells everyone', () => {
+  it('takes over at once when nobody rolls, and rolls', () => {
+    const room = started();
+    expect(room.tick(room.data.deadline! - 1)).toEqual([]);
+    const outs = room.tick(room.data.deadline!);
+    expect(room.view().seats[0].auto).toBe(true);
+    expect(msgs(outs, 'room')).toHaveLength(1);
+    expect(stateOf(outs)!.state.events[0]).toMatchObject({ type: 'ROLLED', playerId: 'p1' });
+  });
+
+  it('takes over after two other missed decisions in a row and tells everyone', () => {
     expect(idle(1).room.view().seats[0].auto).toBe(false);
     const { room, outs } = idle(MISSES_TO_AUTO);
     expect(room.view().seats[0].auto).toBe(true);
@@ -250,12 +268,12 @@ describe('auto play', () => {
 
   it('gives a fresh clock to a player who takes the seat back', () => {
     const room = started();
-    room.message(A, { t: 'auto', on: true }, 6_000);
-    expect(room.data.wakeAt).toBe(6_000 + BOT_THINK_MS);
-    const outs = room.message(A, { t: 'auto', on: false }, 6_100);
+    room.message(A, { t: 'auto', on: true }, 8_000);
+    expect(room.data.wakeAt).toBe(8_000 + BOT_THINK_MS);
+    const outs = room.message(A, { t: 'auto', on: false }, 8_100);
     expect(room.view().seats[0].auto).toBe(false);
     expect(stateOf(outs)).toMatchObject({ sync: true, msLeft: TURN_MS.ROLL });
-    expect(room.tick(6_000 + BOT_THINK_MS)).toEqual([]);
+    expect(room.tick(8_000 + BOT_THINK_MS)).toEqual([]);
   });
 
   it('starts the next match with nobody on auto, and ignores watchers', () => {

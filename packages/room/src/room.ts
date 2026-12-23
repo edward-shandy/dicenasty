@@ -7,18 +7,22 @@ import type { ClientMessage, RoomView, ServerMessage } from './protocol.js';
 export const BOT_THINK_MS = 700;
 
 /** Time for the opening shot at the start of a match, before the first turn's clock starts. */
-export const OPENING_MS = 4_000;
+export const OPENING_MS = 5_500;
 
 /** How long a dropped player's turn waits for them before the autopilot takes over. */
 export const GRACE_MS = 10_000;
 
-/** Decisions in a row a connected player lets run out before the server plays for them until they are back. */
+/**
+ * Decisions in a row a connected player lets run out before the server plays for them until they are back.
+ * Not rolling at all counts as away at once: nothing happens on the board until somebody rolls.
+ */
 export const MISSES_TO_AUTO = 2;
+const mustRoll = (type: PendingDecision['type']): boolean => type === 'ROLL' || type === 'STRANDED';
 
 /** Time a connected player gets for each kind of decision before the server plays the default. */
 export const TURN_MS: Record<PendingDecision['type'], number> = {
-  ROLL: 15_000,
-  STRANDED: 15_000,
+  ROLL: 20_000,
+  STRANDED: 20_000,
   BUY: 20_000,
   UPGRADE: 20_000,
   TAKEOVER: 20_000,
@@ -250,7 +254,7 @@ export class RoomCore {
         if (!isHost || d.phase !== 'lobby') return fail('Only the host can change seats');
         const lastTaken = d.seats.reduce((max, s, i) => (s.cid ? i + 1 : max), 0);
         const count = Number(msg.count);
-        if (d.teams) return fail('2v2 needs all four seats');
+        if (d.teams) return fail('Duo needs all four seats');
         if (!Number.isInteger(count) || count < 2 || count > 4 || count < lastTaken) return fail('Those seats are taken');
         d.seatCount = count;
         return [this.roomOut()];
@@ -330,7 +334,7 @@ export class RoomCore {
     const outs: Out[] = [];
     if (!away) {
       seat.missed = (seat.missed ?? 0) + 1;
-      if (seat.missed >= MISSES_TO_AUTO) {
+      if (seat.missed >= MISSES_TO_AUTO || mustRoll(game.pending.type)) {
         away = seat.auto = true;
         outs.push(this.roomOut());
       }

@@ -126,7 +126,7 @@ export class Lobby {
         this.actions.start();
       });
       const modes = [false, true].map((on) => {
-        const b = el('button', { type: 'button', 'aria-pressed': String(room.teams === on) }, on ? '2 vs 2' : 'Free for all');
+        const b = el('button', { type: 'button', 'aria-pressed': String(room.teams === on) }, on ? 'Duo 2v2' : 'Solo');
         b.addEventListener('click', () => this.actions.setTeams(on));
         return b;
       });

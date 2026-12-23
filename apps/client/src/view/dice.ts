@@ -222,6 +222,19 @@ export class RollControl {
     if (!on) this.cancel();
   }
 
+  /** Someone is holding the button to aim. */
+  get holding(): boolean {
+    return this.pressedAt > 0;
+  }
+
+  /** The share of the time to roll that is left, as a ring around the button; null without a clock. */
+  setClock(left: number | null): void {
+    this.el.classList.toggle('has-clock', left !== null);
+    if (left === null) return;
+    this.el.style.setProperty('--left', left.toFixed(3));
+    this.el.classList.toggle('is-late', left <= 0.25);
+  }
+
   focus(): void {
     this.button.focus({ preventScroll: true });
   }
