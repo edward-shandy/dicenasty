@@ -807,4 +807,12 @@ export default {
   'A delicate die adorned with blooming sakura, carrying the beauty of spring.': '樱花绽放其上的精致骰子，承载着春日之美。',
   'The first light of the world, set in gold and rubies.': '世间的第一缕光，镶嵌于黄金与红宝石之中。',
   'A galaxy held in gold, thrown only by the one who rules the board.': '黄金环抱的银河，唯有棋盘的主宰才能掷出。',
+  'Smooth and honest, the die of every first voyage.': '光滑而朴实，伴随每一次首航的骰子。',
+  'Carved from river jade, calm in the hand and sure of its aim.': '以河中翠玉雕成，握之沉静，出手精准。',
+  'Cut from a glacier that never melts, under the northern lights.': '取自极光之下永不消融的冰川。',
+  'Still warm from the heart of the mountain.': '来自火山之心，余温犹在。',
+  'Yours ✓': '已拥有 ✓',
+  '← All dice': '← 全部骰子',
+  'Previous die': '上一个骰子',
+  'Next die': '下一个骰子',
 } satisfies Dictionary as Dictionary;

@@ -44,15 +44,23 @@ export const diePicture = (die: DieId, attrs: Record<string, string> = {}, pair 
 /** The still picture with a gleam that passes over it now and then, for where a live die would be too much. */
 export const gleamingDie = (die: DieId): HTMLElement => el('span', { class: 'gleam', style: `--pic: url("${picture(`dice/${die}`)}")` }, diePicture(die));
 
-/** The splendid dice have a painting of their own in the shop, and a line about them. */
-export const DIE_SCENE: Partial<Record<DieId, { icon: string; line: string }>> = {
+/** Every die has a painting of its own in the shop, and a line about it. */
+export const DIE_SCENE: Readonly<Record<DieId, { icon: string; line: string }>> = {
+  ivory: { icon: '⛵', line: say('Smooth and honest, the die of every first voyage.') },
+  jade: { icon: '🎋', line: say('Carved from river jade, calm in the hand and sure of its aim.') },
+  ice: { icon: '❄️', line: say('Cut from a glacier that never melts, under the northern lights.') },
+  lava: { icon: '🌋', line: say('Still warm from the heart of the mountain.') },
   sakura: { icon: '🌸', line: say('A delicate die adorned with blooming sakura, carrying the beauty of spring.') },
   genesis: { icon: '☀️', line: say('The first light of the world, set in gold and rubies.') },
   star: { icon: '👑', line: say('A galaxy held in gold, thrown only by the one who rules the board.') },
 };
+/** The die on a small cut of its painting, for the list. */
+export const dieTile = (die: DieId): HTMLElement =>
+  el('span', { class: 'shop__stage', 'aria-hidden': 'true' }, el('img', { src: picture(`scenes/${die}-tile`), alt: '', draggable: 'false', decoding: 'async' }), gleamingDie(die));
+
 /** The painting, with its dice standing in it. */
 export const dieScene = (die: DieId, dice: HTMLElement): HTMLElement =>
-  el('div', { class: 'shop__scene' }, el('div', { class: 'shop__painting' }, el('img', { src: picture(`scenes/${die}`), alt: '', draggable: 'false', decoding: 'async', loading: 'lazy' }), dice));
+  el('div', { class: 'shop__scene' }, el('div', { class: 'shop__painting' }, el('img', { src: picture(`scenes/${die}`), alt: '', draggable: 'false', decoding: 'async' }), dice));
 
 export const GRADE_NAME: Record<Grade, string> = { rare: say('Rare'), epic: say('Epic'), legend: say('Legend'), mythic: say('Mythic') };
 export const stars = (grade: Grade): string => '★'.repeat(GRADES.indexOf(grade) + 1);
