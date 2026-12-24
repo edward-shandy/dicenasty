@@ -124,7 +124,7 @@ interface Throw {
   tumble: Tumble;
   /** Turns each die's painted faces so that its number lands on top. */
   faces: THREE.Quaternion[];
-  from: { position: THREE.Vector3; turn: THREE.Quaternion; size: number }[];
+  from: { position: THREE.Vector3; turn: THREE.Quaternion }[];
   /** Knocks shown so far. */
   hits: number;
 }
@@ -138,7 +138,6 @@ const STALE = 0.12;
 const LIFT_MS = 1_150;
 /** Dice waiting for their player hang over the table, turning. The last throw lies there this long first, in ms. */
 const POISE_WAIT = 700;
-const POISE_SIZE = 1.75;
 /** How far from a tile's middle a tap still counts for it, in CSS pixels. */
 const FINGERTIP = 46;
 const HERO_SIZE = 0.8;
@@ -765,7 +764,7 @@ export class Board3D implements BoardRenderer {
     const tumble = this.ready ?? finish(this.search);
     if (!this.ready) this.search = findTumble(DIE_SIZE);
     this.ready = null;
-    const from = this.dice.map((die) => ({ position: die.position.clone(), turn: die.quaternion.clone(), size: die.scale.x }));
+    const from = this.dice.map((die) => ({ position: die.position.clone(), turn: die.quaternion.clone() }));
     this.rollDue = this.poised = 0;
     const faces = values.map((v, i) => faceTurn(tumble.rest[i].turn, FACE_NORMALS[FACE_VALUES.indexOf(v)]));
     tumble.rest.forEach(({ position, turn }, i) => {
@@ -817,7 +816,6 @@ export class Board3D implements BoardRenderer {
       // Pulled back and up in a curve, already spinning when it leaves the hand.
       const k = 1 + t / (SCOOP / 1_000);
       const e = k * k * (3 - 2 * k);
-      die.scale.setScalar(from[i].size + (1 - from[i].size) * e);
       die.position.lerpVectors(from[i].position, die.position, e).y += Math.sin(Math.PI * k) * 0.45;
       die.quaternion.slerpQuaternions(from[i].turn, die.quaternion, e).premultiply(new THREE.Quaternion().setFromAxisAngle(ACROSS, k * k * Math.PI * 2));
     });
@@ -830,7 +828,7 @@ export class Board3D implements BoardRenderer {
     if (t >= tumble.duration) this.throwing = null;
   }
 
-  /** Lifts the dice of the player who is to throw and turns them slowly, so that they are seen from all sides. */
+  /** Lifts the dice of the player who is to throw a little and turns them slowly, at their own size. */
   private poiseDice(now: number, dt: number): void {
     const wanted = this.rollDue > 0 && now - this.rollDue > scaled(POISE_WAIT) && !this.throwing && !this.liftAt && !reducedMotion();
     if (!wanted && !this.poised) return;
@@ -840,12 +838,11 @@ export class Board3D implements BoardRenderer {
     const e = k * k * (3 - 2 * k);
     this.dice.forEach((die, i) => {
       const side = i ? 1 : -1;
-      const over = onTable(new THREE.Vector3(side * 0.88, 0.6 + Math.sin(now / 640 + i * 1.7) * 0.05, 0.62));
+      const over = onTable(new THREE.Vector3(side * 0.56, 0.5 + Math.sin(now / 640 + i * 1.7) * 0.04, 0.45));
       const lean = new THREE.Quaternion().setFromAxisAngle(ACROSS, 0.16 + Math.sin(now / 1_100 + i) * 0.1);
       const turn = lean.multiply(new THREE.Quaternion().setFromAxisAngle(UP, side * (now / 1_900) + i * 0.8));
       die.position.lerpVectors(this.diceRest[i].position, over, e);
       die.quaternion.slerpQuaternions(this.diceRest[i].turn, turn, e);
-      die.scale.setScalar(1 + (POISE_SIZE - 1) * e);
     });
   }
 
