@@ -1,6 +1,7 @@
-"""The four explorers in their Legend costumes, on a transparent ground (apps/client/src/assets/cards).
+"""The explorers in the costumes of their cards, on a transparent ground (apps/client/src/assets/cards): the four of
+the Legend cards, and `captain`, the corgi of the Epic one.
 
-    blender -b --factory-startup --python tools/blender/voyage/costumes.py -- OUT_DIR WIDTH HEIGHT SAMPLES corgi cat penguin turtle
+    blender -b --factory-startup --python tools/blender/voyage/costumes.py -- OUT_DIR WIDTH HEIGHT SAMPLES corgi cat penguin turtle captain
 """
 import math, os, sys
 import bpy
@@ -91,6 +92,103 @@ def corgi():
     add(o, ball((0.316, -0.50, 1.05), 0.066), bit("ruby", "#e3112e", 0.05, coat=1.0))
     add(o, cone((0.318, -0.50, 1.10), 0.022, 0.07), gold())
     return o, 6, (1, 0.72, 0.35)
+
+
+def captain():
+    """Captain Corgi: a navy coat with gold braid, a cocked hat with a plume, and a brass spyglass."""
+    o = crew.corgi("hello")
+    drop("scarf")
+    navy = "#1d3f86"
+    front = lambda y: y < -0.02
+    opening = lambda z: 0.045 + np.clip(z - 0.34, 0, 1) * 0.42  # the coat falls open towards the collar
+    edge = lambda x, z: np.abs(x) - opening(z)
+    coat = paint(
+        navy,
+        ("#c62331", lambda x, y, z: (1 - smooth(edge(x, z), 0.052, 0.062)) * front(y) * (z > 0.42)),  # red lapels
+        ("#f4b73a", lambda x, y, z: (1 - smooth(np.abs(edge(x, z) - 0.068), 0.008, 0.014)) * front(y)),
+        ("#fff8ea", lambda x, y, z: (1 - smooth(edge(x, z), -0.006, 0.004)) * front(y)),  # the shirt
+    )
+    parts = [ball((0, 0.02, 0.34), (0.37, 0.33, 0.42)), ball((0, -0.06, 0.53), (0.33, 0.33, 0.25))]
+    for s in (-1, 1):
+        parts += limb([(s * 0.25, -0.08, 0.58), (s * 0.28, -0.26, 0.51)], [0.168, 0.16])
+    c = Skin(parts, coat, tinted("coat", 0.62, 0.05), 0.0085, 14)
+    c.o.parent = o
+    white = bit("linen", "#fff6e6", 0.7)
+    # A ruffled neckcloth with a jewel.
+    for k, (z, w) in enumerate(((0.565, 0.082), (0.625, 0.098), (0.685, 0.084))):
+        for i in range(-3, 4):
+            foot = np.array((i * w / 3, -0.405 - 0.012 * k + 0.004 * i * i - 0.012 * (i % 2), z - 0.05 + 0.003 * i * i))
+            add(o, tube([(i * w * 0.17, -0.385 - 0.01 * k, z + 0.05), foot * 0.5 + np.array((i * w * 0.12, -0.2, (z + 0.02) / 2)), foot], [0.012, 0.02, 0.0235], 10), white)
+    ringed(o, 0.745, 0.29, 0.265, 0.045, white, -0.05, 0.02)
+    add(o, ball((0, -0.415, 0.715), (0.046, 0.03, 0.046)), gold())
+    add(o, ball((0, -0.44, 0.715), (0.03, 0.018, 0.03)), bit("ruby", "#e3112e", 0.05, coat=1.0))
+    # Sash and buckle.
+    ringed(o, 0.285, 0.385, 0.345, 0.05, surface("sash", "#c62331", "#8f1420", 24, 0.7, 0.006, 90), 0.02)
+    v, f = tube([(x, -0.385, z) for x, z in ((-0.06, 0.235), (0.06, 0.235), (0.06, 0.335), (-0.06, 0.335), (-0.06, 0.235))], [0.016] * 5, 10)
+    add(o, (v, f), gold())
+    for s in (-1, 1):
+        # Epaulettes: a cap of braid with a fringe of gold cords.
+        at = np.array((s * 0.335, -0.06, 0.70))
+        add(o, ball(at, (0.135, 0.125, 0.042), (0, s * 24, 0)), gold())
+        for i in range(17):
+            a = math.radians(-120 + i * 15) if s > 0 else math.radians(60 + i * 15)
+            q = at + np.array((math.cos(a) * 0.125, math.sin(a) * 0.118, -0.055 * math.cos(a) * s - 0.004))
+            add(o, tube([q, q + np.array((0.012 * math.cos(a), 0.012 * math.sin(a), -0.05)), q + np.array((0.012 * math.cos(a), 0.012 * math.sin(a), -0.095))], [0.0125, 0.0135, 0.011], 8), gold())
+        hoop(o, (s * 0.28, -0.345, 0.505), 0.128, 0.026, white, s * 6)
+        hoop(o, (s * 0.28, -0.315, 0.505), 0.14, 0.017, gold(), s * 6)
+        for z in (0.42, 0.50, 0.58):  # buttons beside the braid
+            x = s * (opening(z) + 0.115)
+            p, n = c.front(x, z, 0.004)
+            if p[1] > -0.44:
+                add(o, ball(p, 0.021), gold())
+    # The cocked hat, low enough to leave the ears free behind it.
+    felt = surface("felt", "#1a3672", "#142a5c", 40, 0.85, 0.004, 90)
+    u = np.linspace(-1, 1, 61)
+    def brim(k, t, out=0.0):
+        """Point on the front (k=-1) or back (k=1) flap: t runs from the head to the edge."""
+        x = 0.405 * u * (1 + 0.07 * t)
+        low = 1.205 - 0.03 * u**2
+        high = 1.25 + 0.205 * np.clip(1 - np.abs(u) ** 1.35, 0, 1) + 0.03 * np.abs(u) ** 5
+        y = -0.03 + k * (0.235 * np.sqrt(np.clip(1 - (u * 0.98) ** 2, 0, 1)) + 0.05 * t * (1 - u**2) + out)
+        return np.stack([x, y, low + (high - low) * t], 1)
+    n = len(u)
+    for k in (-1, 1):
+        rows = np.linspace(0, 1, 9)
+        v = np.concatenate([brim(k, t) for t in rows])
+        f = [(a * n + i, a * n + i + 1, (a + 1) * n + i + 1, (a + 1) * n + i) for a in range(len(rows) - 1) for i in range(n - 1)]
+        flap = add(o, (v, f), felt)
+        flap.modifiers.new("s", "SOLIDIFY").thickness = 0.026
+        add(o, tube(list(brim(k, 1.0)), [0.02] * n, 10), gold())
+        add(o, tube(list(brim(k, 0.0)), [0.014] * n, 10), gold())
+    add(o, ball((0, -0.03, 1.25), (0.24, 0.2, 0.16)), felt)
+    # An anchor in gold on the front flap.
+    def on(x, z):
+        return (x, -0.318 + 0.5 * x * x - (z - 1.3) * 0.13, z)
+    add(o, tube([on(0, 1.275), on(0, 1.40)], [0.0125, 0.0125], 10), gold())
+    add(o, tube([on(-0.04, 1.372), on(0.04, 1.372)], [0.011, 0.011], 10), gold())
+    add(o, tube([on(math.cos(a) * 0.066, 1.325 + math.sin(a) * 0.055) for a in np.linspace(math.pi * 1.02, math.tau * 0.99, 17)], [0.006] + [0.0125] * 15 + [0.006], 10), gold())
+    add(o, tube([on(math.cos(a) * 0.02, 1.42 + math.sin(a) * 0.02) for a in np.linspace(0, math.tau, 17)], [0.0075] * 17, 8), gold())
+    # The plume, curling back over the hat.
+    spine = [np.array((0.29 + 0.33 * t, -0.17 + 0.10 * t, 1.28 + 0.27 * math.sin(t * 2.45) - 0.03 * t)) for t in np.linspace(0, 1, 70)]
+    red = bit("plume", "#e2283a", 0.75, sss=0.2)
+    add(o, tube(spine, list(np.linspace(0.012, 0.004, 70)), 8), red)
+    for i in range(1, 70):
+        way = spine[i] - spine[i - 1]
+        way /= np.linalg.norm(way)
+        side = np.array((-way[2], 0, way[0]))
+        long = (0.074 + 0.018 * math.sin(i * 2.4)) * math.sin(math.pi * min(1, i / 69 * 0.86 + 0.14)) + 0.02
+        for s in (-1, 1):
+            for d in (-0.02, 0.012):
+                q = spine[i] + np.array((0, d, 0))
+                add(o, tube([q, q + side * s * long * 0.6 + way * long * 0.35, q + side * s * long + way * long * 1.05], [0.0055, 0.0065, 0.001], 6), red)
+    # The spyglass, resting on one paw.
+    a, b = np.array((0.235, -0.53, 0.43)), np.array((0.475, -0.60, 0.99))
+    leather = bit("leather", "#6b3a1c", 0.45, coat=0.3)
+    for t0, t1, r, mat in ((0, 0.3, 0.036, gold()), (0.26, 0.62, 0.046, leather), (0.58, 1.0, 0.058, leather)):
+        add(o, tube([a + (b - a) * t0, a + (b - a) * t1], [r, r], 24), mat)
+    for t, r in ((0.0, 0.043), (0.28, 0.052), (0.6, 0.064), (0.985, 0.068)):
+        add(o, tube([a + (b - a) * (t - 0.022), a + (b - a) * (t + 0.022)], [r, r], 24), gold())
+    return o, 6, (1, 0.8, 0.5)
 
 
 def cat():
@@ -232,7 +330,7 @@ for who in args[4:]:
     o.rotation_euler = (0, 0, math.radians(turn))
     light((-1.7, 1.5, 1.8), 130, rim, 1.0)
     light((1.7, 1.5, 1.6), 130, rim, 1.0)
-    dx, lens = dict(corgi=(0.0, 141), cat=(0.09, 133), penguin=(0.07, 131), turtle=(0.0, 138))[who]
-    camera((dx, -6.6, 1.0), (dx, 0, 0.86 if who != "penguin" else 0.9), lens)
+    dx, lens = dict(corgi=(0.0, 141), captain=(0.03, 131), cat=(0.09, 133), penguin=(0.07, 131), turtle=(0.0, 138))[who]
+    camera((dx, -6.6, 1.0), (dx, 0, dict(penguin=0.9, captain=0.91).get(who, 0.86)), lens)
     bpy.context.scene.render.film_transparent = True
     render(f"{OUT}/{who}.png", W, H, SAMPLES, 0.12)

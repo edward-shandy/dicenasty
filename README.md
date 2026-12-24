@@ -148,6 +148,15 @@ Numbers and texts live in `packages/engine/src/data/gear.ts` (abilities) and `pa
 
 **Cards.** The four explorers come as Rare, Epic and Legend, and your best card counts whenever you sit in that seat. Heroes are Mythic: you bring one instead of the seat's explorer, with a piece of their own, and keep the seat's colour. The skill is the same in every grade; the luck is ⅓, ⅔ or all of the number below. Without a card there is a skill but no luck.
 
+**Card levels** (`cardLevel`, `levelPrice` and `levelUp` in `profile.ts`, `luckChance` in `gear.ts`): every card you own starts at level 1 and goes up to 10, for coins. Only the luck grows, in even steps up to a third more at level 10; the skill stays the same, and a better grade always beats a lower one at the top level.
+
+| Grade | Next level costs | Level 1 to 10 |
+|---|---|---|
+| Rare | 20 × current level | 900 |
+| Epic | 40 × current level | 1,800 |
+| Legend | 80 × current level | 3,600 |
+| Mythic | 150 × current level | 6,750 |
+
 | Character | Skill | Luck (full strength) |
 |---|---|---|
 | Corgi, *Raja Corgi* | Homecoming | Royal Payday, 20%: START pays twice |
@@ -304,7 +313,8 @@ Plain TypeScript and DOM, built with Vite, with no framework. The board is a Thr
 | `src/view/popup.ts` | Postcard popups: Buy, Upgrade, Takeover, Stranded, Jet Travel, Grand Festival, Fortune, and a tile Detail card (any tile, clicked outside a picking step: landmark, rent/cost table, owner, or what a special tile does). A landmark picture is preloaded while the player is still walking; its labels stand above it on narrow screens, and on low screens the picture stands beside the facts |
 | `src/view/corners.ts` | The insides of the four corners' popups (boarding pass, festival hosts, castaway's days) and the banner for landing on one |
 | `src/view/feelings.ts` / `emotes.ts` | How each event makes the explorers look on their cards, and the faces players send online |
-| `src/view/card.ts` / `shop.ts` | The cards themselves, and the shop: packs, collection, dice and the recovery code. The dice have a list, and a page for each die with its painting, abilities and price |
+| `src/view/card.ts` / `shop.ts` | The cards themselves (one size and one gold frame for every grade and for the dice, with the foil shine), and the shop: packs, collection, dice and the recovery code. The dice have a list, and a page for each die with its painting, abilities and price |
+| `src/view/shelf.ts` / `cards.ts` / `price.ts` | The shelves with their filters that cards and dice share; the page of each card with its level, abilities and story over a painting of its home; and the price button |
 | `src/view/luck.ts` | The ribbon that crosses the screen when luck strikes |
 | `src/net/profile.ts` | This browser's wallet: its recovery code and the last profile the server sent |
 | `src/net/google.ts`, `src/view/account.ts` | The way to Google's sign-in page and back, and the notes and buttons around it |
@@ -350,7 +360,7 @@ Notes:
 - `water.setLand` bakes every island's height into the sea bed, so waves bend around the real coastlines and break on their beaches. Haze is measured from the board (not the camera), so the farther phone camera doesn't fog the sea.
 - Lighting follows Chef Intern: a `RoomEnvironment` PMREM for soft reflections, a warm key light with soft shadows, a cool fill light and neutral tone mapping, which keeps the toy-like colours. The sun direction matches the shade baked into the islands.
 - The landmark pictures are made in Blender by `tools/blender/landmarks` (`landmarks.py`, `pacific.py`, `europe.py`, `americas.py` and `wonders.py` are the scenes, `extras.py` their shared props, `stage.py` the picture size and quality). `tools/blender/landmarks/build.sh [name …]` renders and packs all of them or just the ones named; `DRAFT=1` makes quick previews. The explorers' portraits, also cheering and defeated, and their seven faces for cards and emotes (`src/assets/crew/faces`) come from `tools/blender/voyage/portraits.py`. The four corners' pictures (`corners.py`, run with `corners.sh`) are built from the board's own models: `voyage/glb.py` brings a game model into a render.
-- The paintings behind the dice in the shop (`src/assets/scenes`, a wide one and a small `-tile` for the list) are made in Blender by `tools/blender/scenes`: one file per die, with the shared sky, water, plants and light effects in `lib.py` and `flora.py`. `blender -b -P tools/blender/scenes/paint.py -- <die> <out.webp> 1.2 128` renders one; `1 24` instead gives a quick draft, and `0` samples redoes only the finishing touches.
+- The paintings behind the dice in the shop (`src/assets/scenes`, a wide one, and a small upright `-tile` for its card, cut out by `node tools/dice-grounds.mjs`) are made in Blender by `tools/blender/scenes`: one file per die, with the shared sky, water, plants and light effects in `lib.py` and `flora.py`. `blender -b -P tools/blender/scenes/paint.py -- <die> <out.webp> 1.2 128` renders one; `1 24` instead gives a quick draft, and `0` samples redoes only the finishing touches. `coast.py` and `isles.py` in the same folder paint the backdrops of the Cards tab.
 - The hub's painting (`src/assets/lobby`, wide and tall) comes from the same folder: `lobby.py` and `lobby_tall.py` put the game's own Olive Coast on a cliff. Make the raw town with `blender -b --factory-startup -P tools/blender/world/islands.py -- <dir> mediterranean`, then run `paint.py -- lobby <out.webp> 1.35 110` (`lobby_tall` at `1.2`) with `LOBBY_TOWN=<dir>/mediterranean.glb` in the environment.
 - The islands, boats, board frame and sky traffic are our own, made in Blender by `tools/blender/world` (`lib.py` is the mesh toolkit, `islands.py` the islands and vehicles, `board.py` the board frame and the four Wonders, `corners.py` the four corner scenes). Run `tools/blender/world/build.sh [name …]` to rebuild and pack all of them or just the ones named; don't edit the GLBs by hand. Each island also gets a `.json` height map for the sea and the boats.
 - The buildings on the board are [Kenney](https://kenney.nl) kits (CC0): City Kit Suburban (House, Villa) and City Kit Commercial (Hotel, Landmark). Only the models we use live in `apps/client/public/models/<kit>/`, each kit with its own `Textures/colormap.png` and `License.txt`. To add one, copy the `.glb` from the kit's `Models/GLB format`, pack it and list it in `BUILDINGS`.
@@ -429,10 +439,12 @@ Local games pick the level on the start screen (saved per browser); online rooms
 |---|---|---|
 | none | 24.2% | 50.0% |
 | Rare / Epic / Legend card | 25.6% / 26.1% / 26.7% | Legend 50.8% |
+| Legend card at level 10 | 27.3% | |
 | Genesis | 26.7% | |
 | Dynasty Star (game master) | 30.7% | |
 | Hana | 24.5% | |
 | Captain Kai / Sari / Raka | 23.4% / 24.1% / 25.1% | |
+| Captain Kai / Raka at level 10 | 23.4% / 25.2% | |
 | Hana + Genesis | 25.2% | 51.6% |
 | Legend + Genesis | 29.1% | 54.1% |
 

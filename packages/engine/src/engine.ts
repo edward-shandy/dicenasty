@@ -723,9 +723,9 @@ const dieOf = (s: GameState, player: Player): DieRules => DICE[gearOf(s, player)
 
 /** Whether the luck on this player's card strikes now. Rolls no dice for players without that card. */
 function lucky(s: GameState, player: Player, luck: CardLuckId): boolean {
-  const { grade } = gearOf(s, player);
+  const { grade, level } = gearOf(s, player);
   const character = characterOf(player);
-  return !!grade && LUCK_OF[character].luck === luck && random(s) < luckChance(character, grade);
+  return !!grade && LUCK_OF[character].luck === luck && random(s) < luckChance(character, grade, level);
 }
 
 const rollDie = (s: GameState): number => 1 + Math.floor(random(s) * 6);

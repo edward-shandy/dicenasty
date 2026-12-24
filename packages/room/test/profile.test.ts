@@ -1,19 +1,23 @@
-import { HERO_IDS } from '@dicenasty/engine';
+import { CARD_LEVELS, HERO_IDS } from '@dicenasty/engine';
 import { describe, expect, it } from 'vitest';
 import {
   CARDS,
   DIE_PRICE,
   EARN,
   EXP,
+  LEVEL_PRICE,
   PACK,
   PROFILE_CODE,
   ProfileRuleError,
   SHARDS,
+  cardLevel,
   craft,
   GIFT_MAX,
   gearFor,
   leadingToken,
   levelOf,
+  levelPrice,
+  levelUp,
   giveCoins,
   giveGmDie,
   newProfile,
@@ -90,6 +94,30 @@ describe('packs', () => {
     expect(owns(p, 'corgi-rare')).toBe(true);
     expect(p.shards).toBe(0);
     expect(why(() => craft(p, 'corgi-rare'))).toBe('owned');
+  });
+
+  it('grow level by level for coins, and carry the level into a match', () => {
+    const p = { ...newProfile(), cards: { 'corgi-rare': 1, 'hana-mythic': 1 } } as Profile;
+    expect(gearFor(p, 'corgi')).toEqual({ grade: 'rare' });
+    expect(levelPrice(p, 'corgi-rare')).toBe(LEVEL_PRICE.rare);
+    expect(why(() => levelUp(p, 'corgi-rare'))).toBe('poor');
+    expect(why(() => levelUp(p, 'cat-rare'))).toBe('locked');
+    expect(why(() => levelUp(p, 'hana-rare'))).toBe('unknown');
+    p.coins = 1_000;
+    runProfile(p, 'level', { card: 'corgi-rare' }, Math.random, 0);
+    expect(p.coins).toBe(1_000 - LEVEL_PRICE.rare);
+    expect(cardLevel(p, 'corgi-rare')).toBe(2);
+    expect(levelPrice(p, 'corgi-rare')).toBe(LEVEL_PRICE.rare * 2);
+    expect(gearFor(p, 'corgi')).toEqual({ grade: 'rare', level: 2 });
+    expect(gearFor(p, 'cat')).toEqual({});
+    p.loadout.hero = 'hana';
+    expect(gearFor(p, 'corgi')).toEqual({ hero: 'hana', grade: 'mythic' });
+    p.coins = 100_000;
+    while (levelPrice(p, 'hana-mythic') !== null) levelUp(p, 'hana-mythic');
+    expect(gearFor(p, 'cat')).toEqual({ hero: 'hana', grade: 'mythic', level: CARD_LEVELS });
+    const { coins } = p;
+    expect(why(() => levelUp(p, 'hana-mythic'))).toBe('top');
+    expect(p.coins).toBe(coins);
   });
 
   it('hold every hero, each as likely as the next', () => {

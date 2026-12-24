@@ -28,7 +28,7 @@ async function post<T>(path: string, body: object): Promise<T> {
   }
   const error = (answer as { error?: string } | null)?.error;
   if (ok && !error) return answer as T;
-  throw new ProfileFailure(['poor', 'owned', 'unknown', 'locked', 'too-soon', 'no-profile', 'not-gm', 'gm-off', 'not-google'].includes(error ?? '') ? (error as RuleCode) : 'offline');
+  throw new ProfileFailure(['poor', 'owned', 'unknown', 'locked', 'too-soon', 'top', 'no-profile', 'not-gm', 'gm-off', 'not-google'].includes(error ?? '') ? (error as RuleCode) : 'offline');
 }
 
 /**
@@ -200,6 +200,7 @@ export const failureText = (err: unknown): string =>
     owned: say('You already have that one.'),
     unknown: say("That isn't available."),
     locked: say("You don't have that one yet."),
+    top: say('This card is at its highest level.'),
     'too-soon': say('That was too quick. Try again in a moment.'),
     'no-profile': say('No player has that code. Check it and try again.'),
     'not-gm': say("That isn't the game master's key."),

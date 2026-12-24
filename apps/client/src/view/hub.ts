@@ -6,7 +6,7 @@ import { SKILL_ICON } from '../format';
 import { wallet } from '../net/profile';
 import wide from '../assets/lobby/wide.webp?url';
 import tall from '../assets/lobby/tall.webp?url';
-import { GRADE_NAME, amount, bust, cardName, characterName, coin, gleamingDie, outfitUrl, shard } from './card';
+import { GRADE_NAME, amount, bust, cardName, characterName, coin, gleamingDie, hasCostume, outfitUrl, shard } from './card';
 import { el } from './dom';
 import { openNickname } from './account';
 import { ART, ICON } from './icons';
@@ -130,13 +130,14 @@ export function renderHub(host: HTMLElement, actions: HubActions): void {
     const src = outfitUrl(character, grade)!;
     if (!picture.src.endsWith(src)) picture.src = src;
     page.dataset.grade = grade ?? 'plain';
+    page.classList.toggle('is-costumed', hasCostume(character, grade));
     name.textContent = grade ? cardName(character, grade) : characterName(character);
     name.classList.toggle('is-long', name.textContent.length > 8);
     who.setAttribute('aria-label', say`${name.textContent}. Choose your card`);
     tag.hidden = !grade;
     if (grade) {
       tag.dataset.grade = grade;
-      tag.textContent = GRADE_NAME[grade];
+      tag.textContent = `${GRADE_NAME[grade]} · ${say`Lv. ${look.gear?.level ?? 1}`}`;
     }
     const ability = skillOf(look);
     const rank = grade ? GRADES.indexOf(grade) + 1 : 0;

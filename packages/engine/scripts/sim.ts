@@ -1,7 +1,7 @@
 /**
  * Balance report: `npm run sim -- [games] [players] [levels] [teams]` plays bot games and prints outcomes.
  * End with the word `teams` for 2v2.
- * `gear=legend`, `gear=hana`, `gear=legend+star` … hands one player (a different seat every game) a card and a die,
+ * `gear=legend`, `gear=hana`, `gear=legend+star`, `gear=raka+lv10` … hands one player (a different seat every game) a card and a die,
  * and prints how often they, or their side, win.
  * `levels` is a comma list such as `normal,easy,easy,easy`; mixed lists rotate seats every game, so
  * "wins by level" measures the bot and not the seat.
@@ -19,11 +19,14 @@ const players = Number(process.argv[3] ?? 4);
 const levels = (process.argv[4] ?? 'normal').split(',') as BotLevel[];
 while (levels.length < players) levels.push(levels[levels.length - 1]);
 const teams = process.argv.includes('teams');
+/** `from=2001` starts at that seed, so a long run can be split over several processes. */
+const from = Number(process.argv.find((a) => a.startsWith('from='))?.slice(5) ?? 1);
 const mixed = new Set(levels).size > 1;
 const gearWord = process.argv.find((a) => a.startsWith('gear='))?.slice(5);
 const gear: Gear = {};
 for (const part of gearWord?.split('+') ?? []) {
   if (DIE_IDS.includes(part as DieId)) gear.die = part as DieId;
+  else if (/^lv\d+$/.test(part)) gear.level = Number(part.slice(2));
   else if (HERO_IDS.includes(part as HeroId)) gear.hero = part as HeroId;
   else gear.grade = part as Grade;
 }
@@ -41,7 +44,7 @@ const rentByTile = new Map<number, number>();
 let actions = 0;
 
 const started = Date.now();
-for (let seed = 1; seed <= games; seed++) {
+for (let seed = from; seed < from + games; seed++) {
   let takeoverCount = 0;
   let bankruptCount = 0;
   let warningCount = 0;

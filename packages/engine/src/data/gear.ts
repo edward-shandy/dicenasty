@@ -14,6 +14,8 @@ export interface Gear {
   hero?: HeroId;
   /** Grade of the card they hold for the character they play. */
   grade?: Grade;
+  /** Level of that card, 1 to CARD_LEVELS; missing means 1. */
+  level?: number;
   die?: DieId;
 }
 
@@ -41,8 +43,17 @@ export const LUCK_OF: Readonly<Record<CharacterId, { luck: CardLuckId; chance: n
 
 const GRADE_SHARE: Readonly<Record<Grade, number>> = { rare: 1 / 3, epic: 2 / 3, legend: 1, mythic: 1 };
 
-/** A card's luck, in whole percents so the card shows exactly what the engine rolls. */
-export const luckChance = (character: CharacterId, grade: Grade): number => Math.round(LUCK_OF[character].chance * GRADE_SHARE[grade] * 100) / 100;
+/** The highest level of a card. */
+export const CARD_LEVELS = 10;
+/** What all levels together add to a card's luck. Less than the step to the next grade, so a better grade always wins. */
+const LEVEL_SHARE = 1 / 3;
+
+/** A card's luck, rounded to a tenth of a percent so the card shows exactly what the engine rolls. */
+export function luckChance(character: CharacterId, grade: Grade, level = 1): number {
+  const first = Math.round(LUCK_OF[character].chance * GRADE_SHARE[grade] * 100);
+  const steps = Math.min(Math.max(level, 1), CARD_LEVELS) - 1;
+  return Math.round(first * (1 + (LEVEL_SHARE * steps) / (CARD_LEVELS - 1)) * 10) / 1000;
+}
 
 export const LUCK = {
   /** Lucky Paw: added to a Fortune Card. */
