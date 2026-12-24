@@ -807,4 +807,12 @@ export default {
   'A delicate die adorned with blooming sakura, carrying the beauty of spring.': 'Dadu anggun berhias sakura yang mekar, membawa indahnya musim semi.',
   'The first light of the world, set in gold and rubies.': 'Cahaya pertama dunia, berbingkai emas dan rubi.',
   'A galaxy held in gold, thrown only by the one who rules the board.': 'Galaksi dalam bingkai emas, hanya dilempar oleh penguasa papan.',
+  'Smooth and honest, the die of every first voyage.': 'Halus dan jujur, dadu untuk setiap pelayaran pertama.',
+  'Carved from river jade, calm in the hand and sure of its aim.': 'Dipahat dari giok sungai, tenang di tangan dan jitu bidikannya.',
+  'Cut from a glacier that never melts, under the northern lights.': 'Dipotong dari gletser abadi, di bawah cahaya aurora.',
+  'Still warm from the heart of the mountain.': 'Masih hangat dari jantung gunung berapi.',
+  'Yours ✓': 'Punyamu ✓',
+  '← All dice': '← Semua dadu',
+  'Previous die': 'Dadu sebelumnya',
+  'Next die': 'Dadu berikutnya',
 } satisfies Dictionary as Dictionary;

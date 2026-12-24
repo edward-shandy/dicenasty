@@ -6384,11 +6384,11 @@ body:has(.results:not([hidden]), .knockout) .rail {
 .grade-tag[data-grade='mythic'] { background: linear-gradient(100deg, #d92a7b, #8a31ee 55%, #2a6be6); }
 
 /* The shop, over home, setup or a lobby. */
-.shop { position: fixed; inset: 0; z-index: 70; color: #fff; }
+.shop { position: fixed; inset: 0; z-index: 70; color: #fff; outline: none; }
 .shop.is-busy { cursor: progress; }
 .shop__page { position: relative; display: flex; flex-direction: column; gap: 12px; width: min(1160px, 100%); height: 100%; margin: 0 auto; padding: max(14px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) 0 max(20px, env(safe-area-inset-left)); }
 .shop__top { display: grid; flex: none; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; }
-.shop__top > .btn { justify-self: start; }
+.shop__top > .btn { justify-self: start; white-space: nowrap; }
 .shop__purse { display: flex; justify-self: end; gap: 10px; }
 .shop__pill { display: inline-flex; align-items: center; gap: 7px; padding: 5px 15px 6px 9px; border: 0; border-radius: 99px; background: var(--cream); box-shadow: 0 0 0 3px var(--gold), 0 4px 0 3px #a8731c; color: var(--ink); font: 400 20px / 1.2 var(--font-display); }
 .shop__pill b { font-weight: 400; }
@@ -6447,18 +6447,37 @@ button.shop__slot { cursor: pointer; }
 .shop__slot.is-worn .gcard { outline: 4px solid #ffe27a; outline-offset: 4px; }
 .shop__worn { position: absolute; z-index: 3; bottom: -9px; left: 50%; translate: -50% 0; padding: 3px 13px 4px; border-radius: 99px; background: #0b7d75; box-shadow: 0 0 0 2px #fff; color: #fff; font-size: 13px; font-weight: 900; white-space: nowrap; }
 
-.shop__body[data-tab='dice'] { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: max-content; gap: 20px; align-content: start; }
-.shop__die { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 14px; align-items: center; padding: 14px 16px; border-radius: 20px; background: linear-gradient(#fffaf0, var(--cream)); box-shadow: 0 0 0 3px var(--gold), 0 10px 22px rgb(0 20 50 / 0.35); color: var(--ink); }
+.shop__body[data-tab='dice'] { display: grid; grid-template-columns: repeat(3, minmax(0, 312px)); grid-auto-rows: max-content; gap: 26px 24px; place-content: safe center; padding-block: 14px 28px; }
+/* Six dice stand in two even rows; the game master has a seventh. */
+.shop__body[data-tab='dice']:where(:has(> :nth-child(7))) { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+.shop__body[data-tab='dice']:where(:has(> :nth-child(7))) > * { grid-column: span 2; }
+.shop__body[data-tab='dice']:where(:has(> :nth-child(7))) > :nth-child(5) { grid-column: 2 / span 2; }
+.shop__tile { --edge: #6fb4ff; position: relative; display: grid; grid-template-rows: auto auto auto; justify-items: center; gap: 5px; min-width: 0; padding: 0 0 13px; border: 0; border-radius: 20px; background: linear-gradient(#fffaf0, var(--cream)); box-shadow: 0 0 0 3px var(--edge), 0 10px 22px rgb(0 20 50 / 0.38); color: var(--ink); font: inherit; text-align: center; cursor: pointer; transition: transform 0.16s var(--ease-out), box-shadow 0.16s; }
+.shop__tile[data-grade='epic'] { --edge: #b67bff; }
+.shop__tile[data-grade='legend'] { --edge: #ff9b3d; }
+.shop__tile[data-grade='mythic'] { --edge: #ffcf4d; }
+.shop__tile.is-used { box-shadow: 0 0 0 3px #fff, 0 0 0 7px #0b9d92, 0 10px 22px rgb(0 20 50 / 0.38); }
+.shop__tile:focus-visible { outline: 4px solid #fff; outline-offset: 8px; }
+.shop__tile:active { transform: scale(0.98); }
+@media (hover: hover) {
+  .shop__tile:hover { transform: translateY(-5px); }
+  .shop__tile:hover .shop__stage > img { transform: scale(1.07); }
+}
+.shop__stage { position: relative; display: block; width: 100%; aspect-ratio: 1.42; overflow: hidden; border-radius: 17px 17px 0 0; }
+.shop__stage > img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 62%; transition: transform 0.4s var(--ease-out); }
+.shop__stage > .gleam { position: absolute; top: 7%; left: 50%; height: 84%; aspect-ratio: 1; translate: -50% 0; filter: drop-shadow(0 7px 6px rgb(0 0 0 / 0.45)); }
+.shop__stage > .gleam > img { width: 100%; height: 100%; }
+.shop__tile .shop__grade { margin-top: -19px; padding: 3px 14px 4px; color: #fff; font-size: 14px; }
+.shop__name { max-width: 100%; padding: 0 8px; overflow: hidden; font: 400 21px / 1.15 var(--font-display); text-overflow: ellipsis; white-space: nowrap; }
+.shop__state { display: inline-flex; align-items: center; gap: 6px; padding: 3px 13px 4px; border-radius: 99px; background: #dfe6ea; color: #33475a; font-size: 15px; font-weight: 900; }
+.shop__state.is-used { background: #0b7d75; color: #fff; }
+.shop__state.is-price { background: #fff; box-shadow: inset 0 0 0 2px #efcf83; }
+.shop__state.is-dear { color: #8a6b4c; }
 .live-die { position: relative; display: block; aspect-ratio: 1; }
 .live-die > * { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 .live-die > canvas { opacity: 0; }
 .live-die.is-live > img { opacity: 0; }
 .live-die.is-live > canvas { opacity: 1; }
-/* A dark plate of the die's own colour, so its edges and its sparks show. */
-.shop__die > .live-die { --plate: #2c5a94; width: 100%; border-radius: 18px; background: radial-gradient(ellipse 34% 9% at 50% 84%, rgb(0 0 0 / 0.45), transparent), radial-gradient(circle at 50% 42%, var(--plate), color-mix(in srgb, var(--plate) 38%, #050a1c) 78%); box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.2), 0 3px 8px rgb(0 20 50 / 0.3); }
-.shop__die[data-die='jade'] > .live-die { --plate: #15775a; }
-.shop__die[data-die='ice'] > .live-die { --plate: #2f5fc0; }
-.shop__die[data-die='lava'] > .live-die { --plate: #8a2a1c; }
 /* A band of light crosses the die itself, cut out by its own picture. */
 .gleam { position: relative; display: block; }
 .gleam > img { display: block; }
@@ -6469,26 +6488,58 @@ button.shop__slot { cursor: pointer; }
 .shop__about .perkbox { justify-self: stretch; padding: 8px 12px 10px; box-shadow: 0 0 0 2px #f0dfb8; }
 .shop__about .perkbox p { font-size: 14px; }
 .shop__about .perkbox b { font-size: 16px; }
-/* The splendid dice: a painting with the words on its dark side. */
-.shop__die--scene { --night: #170b2e; --glow: #ff8cc6; position: relative; grid-column: 1 / -1; grid-template-columns: minmax(0, 43fr) 57fr; min-height: min(500px, 74vh); padding: 26px 30px; overflow: hidden; background: var(--night); box-shadow: 0 0 0 3px var(--gold), 0 0 34px color-mix(in srgb, var(--glow) 55%, transparent), 0 14px 26px rgb(0 20 50 / 0.4); color: #fff; }
-.shop__die--scene[data-die='star'] { --night: #0d082a; --glow: #9a4dff; }
-.shop__die--scene[data-die='genesis'] { --night: #4a162c; --glow: #ffc861; }
-.shop__die--scene > .shop__scene { --from: 0.78; position: absolute; inset: 0; container-type: size; overflow: hidden; }
+/* The page of one die: its painting fills it, with the words on the dark side. */
+.shop__body[data-tab='die'] { display: grid; grid-template-rows: minmax(min-content, 1fr); padding-block: 6px max(16px, env(safe-area-inset-bottom)); }
+.shop__die { --night: #170b2e; --deep: #6a2a9e; --glow: #ff8cc6; --ink-a: #ffc4df; --ink-b: #f59ac6; position: relative; display: grid; grid-template-columns: minmax(0, 43fr) 57fr; align-items: center; min-width: 0; padding: 30px 66px; overflow: hidden; overflow: clip; border-radius: 22px; background: var(--night); box-shadow: 0 0 0 3px var(--gold), 0 0 34px color-mix(in srgb, var(--glow) 55%, transparent), 0 14px 26px rgb(0 20 50 / 0.4); color: #fff; }
+.shop__die[data-die='star'] { --night: #0d082a; --deep: #5a24b8; --glow: #9a4dff; --ink-a: #ffd873; --ink-b: #e39a1f; }
+.shop__die[data-die='genesis'] { --night: #4a162c; --deep: #a3182e; --glow: #ffc861; --ink-a: #ffeab0; --ink-b: #ffbe4d; }
+.shop__die[data-die='lava'] { --night: #240709; --deep: #a8321a; --glow: #ff6a2c; --ink-a: #ffd9a0; --ink-b: #ff9340; }
+.shop__die[data-die='ice'] { --night: #061638; --deep: #1f62b8; --glow: #5fd0ff; --ink-a: #d2f4ff; --ink-b: #7fd3ff; }
+.shop__die[data-die='jade'] { --night: #05291f; --deep: #147a54; --glow: #5fe0a0; --ink-a: #d4ffdc; --ink-b: #7fe0a4; }
+.shop__die[data-die='ivory'] { --night: #07304a; --deep: #1c7a9c; --glow: #ffe6b0; --ink-a: #fff6e0; --ink-b: #ffdf9e; }
+.shop__scene { --from: 0.78; position: absolute; inset: 0; container-type: size; overflow: hidden; animation: scene-in 0.45s var(--ease-out); }
+@keyframes scene-in { from { opacity: 0; transform: scale(1.04); } }
 /* The painting covers its frame whatever the shape, and the dice keep their place in it. */
 .shop__painting { position: absolute; top: calc((100cqh - max(50cqw, 100cqh)) / 2); left: calc((100cqw - max(100cqw, 200cqh)) * var(--from)); width: max(100cqw, 200cqh); aspect-ratio: 2; }
 .shop__painting > img { display: block; width: 100%; height: 100%; }
 .shop__painting > .live-die { position: absolute; top: 0; left: 36.43%; width: 60%; height: 100%; aspect-ratio: auto; }
-.shop__die--scene .shop__about { position: relative; gap: 11px; }
-.shop__die--scene h3 { display: flex; align-items: center; gap: 12px; font: italic 700 clamp(29px, 3.5vw, 44px) / 1.1 Georgia, 'Times New Roman', serif; }
-.shop__die--scene h3 i { font-size: 0.86em; font-style: normal; }
-.shop__die--scene h3 span { padding: 0 0.12em 0.1em 0; background: linear-gradient(#fff, #ffc4df 55%, #f59ac6); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 2px 5px rgb(0 0 0 / 0.55)); }
-.shop__die--scene[data-die='star'] h3 span { background-image: linear-gradient(#fffbe4, #ffd873 52%, #e39a1f); }
-.shop__die--scene[data-die='genesis'] h3 span { background-image: linear-gradient(#fff, #ffeab0 55%, #ffbe4d); }
-.shop__grade { padding: 5px 20px 6px; border-radius: 99px; background: linear-gradient(#5a2a9c, #2f1262); box-shadow: 0 0 0 2px #a45bf0, 0 0 14px rgb(164 91 240 / 0.6); font: 600 16px/1.2 Georgia, 'Times New Roman', serif; }
+.shop__about { position: relative; display: grid; gap: 12px; justify-items: start; }
+.shop__about h3 { display: flex; align-items: center; gap: 12px; font: italic 700 clamp(29px, 3.5vw, 46px) / 1.1 Georgia, 'Times New Roman', serif; }
+.shop__about h3 i { font-size: 0.86em; font-style: normal; }
+.shop__about h3 span { padding: 0 0.12em 0.1em 0; background: linear-gradient(#fff, var(--ink-a) 55%, var(--ink-b)); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 2px 5px rgb(0 0 0 / 0.55)); }
+.shop__grade { position: relative; padding: 5px 20px 6px; border-radius: 99px; background: linear-gradient(#2f6fc4, #173a78); box-shadow: 0 0 0 2px #7fc0ff, 0 0 14px rgb(100 170 255 / 0.5); font: 600 16px/1.2 Georgia, 'Times New Roman', serif; }
+.shop__grade[data-grade='epic'] { background: linear-gradient(#5a2a9c, #2f1262); box-shadow: 0 0 0 2px #a45bf0, 0 0 14px rgb(164 91 240 / 0.6); }
+.shop__grade[data-grade='legend'] { background: linear-gradient(#b8481a, #6a1d10); box-shadow: 0 0 0 2px #ff9b4d, 0 0 14px rgb(255 130 50 / 0.55); }
 .shop__grade[data-grade='mythic'] { background: linear-gradient(#a3621a, #5c2a12); box-shadow: 0 0 0 2px #ffcf6b, 0 0 14px rgb(255 200 90 / 0.55); }
 .shop__line { max-width: 25em; margin: 4px 0; font: italic 17px/1.45 Georgia, 'Times New Roman', serif; text-shadow: 0 1px 4px rgb(0 0 0 / 0.7); }
-.shop__die--scene .perkbox { background: color-mix(in srgb, var(--night) 68%, transparent); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--glow) 60%, transparent); color: #fff; }
-.shop__die--scene .perkbox p + p { border-color: rgb(255 255 255 / 0.2); }
+.shop__about .perkbox { justify-self: stretch; padding: 10px 14px 12px; background: color-mix(in srgb, var(--night) 68%, transparent); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--glow) 60%, transparent); color: #fff; }
+.shop__about .perkbox p + p { border-color: rgb(255 255 255 / 0.2); }
+/* A plate of enamel in a gold rim, with a gem at either end, under the dice. */
+.shop__deal { position: absolute; bottom: 24px; left: 43%; right: 10%; display: grid; justify-items: center; gap: 6px; }
+.shop__deal small { order: -1; display: inline-flex; align-items: center; gap: 6px; padding: 2px 12px 3px; border-radius: 99px; background: rgb(0 0 0 / 0.5); font-size: 14px; font-weight: 800; }
+.shop__plate, .shop__plate.btn { --enamel: color-mix(in srgb, var(--night) 45%, var(--deep)); position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: min(290px, 100%); padding: 10px 34px 13px; border: 0; border-radius: 99px; background: radial-gradient(ellipse 60% 55% at 50% 100%, color-mix(in srgb, var(--glow) 60%, transparent), transparent), linear-gradient(var(--deep), var(--enamel)); box-shadow: inset 0 0 0 1.5px rgb(255 240 200 / 0.35), 0 0 0 4px #f0b84a, 0 0 0 5.5px #8a5212, 0 0 24px color-mix(in srgb, var(--glow) 70%, transparent), 0 8px 16px rgb(0 0 0 / 0.45); color: #fff8e6; font: 700 25px/1.2 Georgia, 'Times New Roman', serif; text-shadow: 0 2px 4px rgb(0 0 0 / 0.6); }
+.shop__plate::before, .shop__plate::after { content: ''; position: absolute; top: 50%; width: 21px; height: 21px; background: linear-gradient(135deg, #fff, var(--glow) 40%, var(--deep)); box-shadow: 0 0 0 3px #f0b84a, 0 0 0 4.5px #8a5212, 0 0 14px var(--glow); translate: 0 -50%; rotate: 45deg; }
+.shop__plate::before { left: -14px; }
+.shop__plate::after { right: -14px; }
+.shop__plate.btn:disabled { filter: saturate(0.45) brightness(0.8); opacity: 1; }
+.shop__plate.btn:active { transform: translateY(2px); }
+.shop__plate.is-sure { --deep: #c0321c; }
+.shop__plate .coin { width: 1.1em; height: 1.1em; }
+.shop__plate.shop__buy { font-family: var(--font-body); font-weight: 900; }
+/* A thin gold line all around, with a flourish in every corner. */
+.shop__frame { position: absolute; z-index: 1; inset: 8px; border: 1.5px solid #d9a24a; border-radius: 14px; pointer-events: none; }
+.shop__frame::before, .shop__frame::after { content: ''; position: absolute; inset: -5px; background: radial-gradient(circle at 5px 5px, #ffe6a0 4px, transparent 5px), radial-gradient(circle at 34px 34px, transparent 27px, #d9a24a 28px 29.5px, transparent 30.5px) 0 0 / 34px 34px, linear-gradient(#ffdf90, #d9a24a) 6px 4px / 62px 2.5px, linear-gradient(#ffdf90, #d9a24a) 4px 6px / 2.5px 62px; background-repeat: no-repeat; }
+.shop__frame::after { transform: scale(-1, 1); }
+.shop__frame { background: radial-gradient(circle at 0 100%, #ffe6a0 4px, transparent 5px), radial-gradient(circle at 100% 100%, #ffe6a0 4px, transparent 5px), linear-gradient(#d9a24a, #d9a24a) 0 100% / 62px 2.5px, linear-gradient(#d9a24a, #d9a24a) 100% 100% / 62px 2.5px, linear-gradient(#d9a24a, #d9a24a) 0 100% / 2.5px 62px, linear-gradient(#d9a24a, #d9a24a) 100% 100% / 2.5px 62px; background-repeat: no-repeat; }
+.shop__brand { display: flex; align-items: center; justify-self: center; gap: 12px; color: #f4c765; font: 700 16px/1 Georgia, 'Times New Roman', serif; letter-spacing: 0.13em; text-shadow: 0 1px 4px #000; }
+.shop__brand::before, .shop__brand::after { content: ''; width: 70px; height: 1.5px; background: linear-gradient(90deg, transparent, #e0a848); }
+.shop__brand::after { transform: scaleX(-1); }
+.shop__rule { position: relative; justify-self: stretch; height: 1.5px; margin: 2px 0 6px; background: linear-gradient(90deg, transparent, #e0a848 20% 80%, transparent); }
+.shop__rule::after { content: ''; position: absolute; top: 50%; left: 50%; width: 9px; height: 9px; background: linear-gradient(135deg, #fff, var(--glow)); box-shadow: 0 0 0 2px #e0a848; translate: -50% -50%; rotate: 45deg; }
+.shop__turn { position: absolute; top: 50%; display: grid; place-items: center; width: 44px; height: 44px; padding: 0 0 5px; border: 0; border-radius: 50%; background: rgb(255 250 240 / 0.92); box-shadow: 0 0 0 2.5px var(--gold), 0 4px 10px rgb(0 0 0 / 0.4); color: var(--ink); font: 900 30px/1 var(--font-body); translate: 0 -50%; cursor: pointer; }
+.shop__turn.is-prev { left: 10px; }
+.shop__turn.is-next { right: 10px; }
+.shop__turn:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
 .gm__die { display: flex; align-items: center; gap: 10px; }
 .gm__die img { width: 58px; margin: -12px 0; }
 .shop__buy .coin,
@@ -6568,17 +6619,27 @@ button.shop__slot { cursor: pointer; }
 @media (max-width: 760px) and (orientation: portrait) {
   .shop__page { padding-inline: 14px; }
   .shop__top { grid-template-columns: 1fr auto; }
+  .shop__top > .btn { padding-inline: 13px; font-size: 14.5px; }
+  .shop__purse { gap: 8px; }
+  .shop__pill { padding-right: 11px; font-size: 17px; }
   .shop__top .play__mode { grid-row: 2; grid-column: 1 / -1; justify-self: center; }
   .shop__body { margin: 0 -14px; padding-inline: 14px; }
-  .shop__body[data-tab='pack'],
-  .shop__body[data-tab='dice'] { grid-template-columns: minmax(0, 1fr); }
+  .shop__body[data-tab='pack'] { grid-template-columns: minmax(0, 1fr); }
+  .shop__body[data-tab='dice'] { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 16px; }
+  .shop__body[data-tab='dice'] > :nth-child(n) { grid-column: auto; }
+  .shop__body[data-tab='dice'] > :nth-child(7) { grid-column: 1 / -1; justify-self: center; width: calc(50% - 8px); }
+  .shop__tile { padding-bottom: 11px; }
+  .shop__stage { aspect-ratio: 1.3; }
+  .shop__name { font-size: 18px; }
   .shop__body[data-tab='cards'] { grid-template-columns: 1fr 1fr; gap: 20px 22px; }
   .shop__row:first-child .shop__cards { grid-template-columns: 1fr 1fr; }
-  .shop__die { grid-template-columns: 88px minmax(0, 1fr); }
   /* The painting on top, melting into the words below it. */
-  .shop__die--scene { grid-template-columns: minmax(0, 1fr); padding: 0 18px 20px; }
-  .shop__die--scene > .shop__scene { --from: 0.84; position: relative; justify-self: center; width: calc(100% + 36px); aspect-ratio: 1.24; -webkit-mask: linear-gradient(#000 78%, transparent); mask: linear-gradient(#000 78%, transparent); }
-  .shop__die--scene .shop__about { margin-top: -30px; }
+  .shop__die { grid-template-columns: minmax(0, 1fr); align-content: start; padding: 0 18px 20px; }
+  .shop__scene { --from: 0.84; position: relative; justify-self: center; width: calc(100% + 36px); height: auto; aspect-ratio: 1.12; -webkit-mask: linear-gradient(#000 80%, transparent); mask: linear-gradient(#000 80%, transparent); }
+  .shop__about { margin-top: -26px; }
+  .shop__brand { display: none; }
+  .shop__deal { position: sticky; z-index: 2; bottom: 12px; left: auto; right: auto; margin-top: 18px; }
+  .shop__turn { top: calc((100vw - 28px) / 1.12 / 2); }
   .detail .shop__sheetbody { grid-template-columns: minmax(0, 400px); justify-items: center; gap: 18px; }
   .detail .gcard { width: min(230px, 36vh); }
   .pack { width: min(180px, 23vh); }
@@ -6587,8 +6648,28 @@ button.shop__slot { cursor: pointer; }
   .shop__page { gap: 6px; padding-top: 8px; }
   .shop__top .play__mode { position: static; margin: 0; translate: none; transform: none; }
   .shop__pill { font-size: 16px; }
-  .shop__die--scene { padding: 14px 20px; }
-  .shop__die--scene .shop__about { gap: 7px; }
+  .shop__body[data-tab='dice'] { gap: 15px 16px; padding-block: 8px 18px; }
+  .shop__tile { gap: 3px; padding-bottom: 8px; border-radius: 16px; }
+  .shop__stage { aspect-ratio: 2.1; border-radius: 13px 13px 0 0; }
+  .shop__stage > .gleam { top: 3%; height: 92%; }
+  .shop__tile .shop__grade { margin-top: -15px; padding: 1px 11px 2px; font-size: 12px; }
+  .shop__name { font-size: 16px; }
+  .shop__state { padding: 1px 10px 2px; font-size: 13px; }
+  .shop__body[data-tab='die'] { padding-block: 6px max(10px, env(safe-area-inset-bottom)); }
+  .shop__die { padding: 12px 58px; }
+  .shop__about { gap: 7px; }
+  .shop__about h3 { font-size: 27px; }
+  .shop__about .shop__grade { padding: 2px 14px 3px; font-size: 13px; }
+  .shop__about .perkbox { gap: 5px; padding: 6px 11px 8px; }
+  .shop__about .perkbox p { font-size: 13px; }
+  .shop__about .perkbox p + p { padding-top: 5px; }
+  .shop__about .perkbox b { font-size: 15px; }
+  .shop__brand, .shop__rule { display: none; }
+  .shop__deal { bottom: 15px; }
+  .shop__plate, .shop__plate.btn { min-width: 210px; padding: 5px 26px 7px; font-size: 19px; }
+  .shop__plate::before, .shop__plate::after { width: 15px; height: 15px; }
+  .shop__plate::before { left: -10px; }
+  .shop__plate::after { right: -10px; }
   .shop__line { margin: 0; font-size: 14px; }
   .shop__body[data-tab='pack'] { align-items: start; }
   .shop__pack { position: sticky; top: 0; gap: 4px; }

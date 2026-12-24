@@ -4,7 +4,7 @@ import { CARDS, DIE_PRICE, EARN, GIFT_MAX, GM_DIE, PACK, SHARDS, TOKEN_IDS, TOKE
 import type { CardId, DieForSale, Profile, ProfileReply, Pull } from '@dicenasty/room';
 import { sound } from '../audio/sound';
 import { failureText, wallet } from '../net/profile';
-import { DIE_SCENE, GRADE_NAME, abilities, amount, cardName, cardView, characterName, coin, dieAbilities, diePicture, dieScene, isHero, luckByGrade, outfitUrl, shard, stars } from './card';
+import { DIE_SCENE, GRADE_NAME, abilities, amount, cardName, cardView, characterName, coin, dieAbilities, diePicture, dieScene, dieTile, isHero, luckByGrade, outfitUrl, shard, stars } from './card';
 import { googlePart } from './account';
 import { liveDie } from './livedie';
 import { el, reducedMotion, sleep } from './dom';
@@ -26,6 +26,8 @@ const shelf = (p: Profile | null): readonly DieId[] => SHELF.filter((die) => die
 const GM = new URLSearchParams(location.search).has('gm');
 /** How long a buy button waits for the second tap that confirms it. */
 const SURE_MS = 3_500;
+
+const dieGrade = (die: DieId): HTMLElement => el('b', { class: 'shop__grade', 'data-grade': DIE_GRADE[die] }, die === GM_DIE ? say('Game master') : GRADE_NAME[DIE_GRADE[die]]);
 
 const button = (label: string | Node[], kind: string, run: () => void, disabled = false): HTMLButtonElement => {
   const b = el('button', { class: ['btn', kind], type: 'button' }, ...[label].flat());
@@ -70,6 +72,10 @@ class Shop {
   private readonly off: () => void;
   private readonly before = document.activeElement as HTMLElement | null;
   private tab: ShopTab;
+  private readonly back: HTMLButtonElement;
+  /** The die whose page is open; none shows them all. */
+  private die: DieId | null = null;
+  private listTop = 0;
   private busy = false;
   /** The card or reveal lying over the shelves. */
   private sheet: HTMLElement | null = null;
@@ -78,7 +84,7 @@ class Shop {
 
   constructor(tab: ShopTab) {
     this.tab = tab;
-    const back = button(say('← Back'), 'btn--small btn--ghost', () => this.close());
+    const back = (this.back = button(say('← Back'), 'btn--small btn--ghost', () => this.leave()));
     this.tabs = TABS.map(({ id, label }) => {
       const b = el('button', { type: 'button', role: 'tab' }, label);
       b.addEventListener('click', () => this.show(id));
@@ -86,7 +92,7 @@ class Shop {
     });
     this.root = el(
       'div',
-      { class: 'shop', role: 'dialog', 'aria-modal': 'true', 'aria-label': say('Cards and dice') },
+      { class: 'shop', tabindex: '-1', role: 'dialog', 'aria-modal': 'true', 'aria-label': say('Cards and dice') },
       el('div', { class: 'play__bg', 'data-mood': 'day', 'aria-hidden': 'true' }, backdrop('sakura', 'day')),
       el(
         'div',
@@ -106,13 +112,19 @@ class Shop {
       if (e.key !== 'Escape') return;
       e.stopPropagation();
       if (this.sheet) this.closeSheet();
-      else this.close();
+      else this.leave();
     });
     document.body.append(this.root);
     this.off = wallet.onChange(() => this.render());
     this.show(tab);
     back.focus({ preventScroll: true });
     void this.load();
+  }
+
+  /** One step back: from a die to all dice, from there out of the shop. */
+  private leave(): void {
+    if (this.tab === 'dice' && this.die) this.look(null);
+    else this.close();
   }
 
   close(): void {
@@ -139,6 +151,7 @@ class Shop {
 
   private show(tab: ShopTab): void {
     this.tab = tab;
+    this.die = null;
     this.tabs.forEach((b, i) => b.setAttribute('aria-selected', String(TABS[i].id === tab)));
     this.render();
     this.body.scrollTop = 0;
@@ -169,9 +182,13 @@ class Shop {
     this.shards.textContent = p ? amount(p.shards) : '';
     this.shardPill.hidden = !p?.shards;
     const top = this.body.scrollTop;
-    this.body.dataset.tab = this.tab;
+    const one = this.tab === 'dice' && !!this.die;
+    this.body.dataset.tab = one ? 'die' : this.tab;
+    this.back.textContent = one ? say('← All dice') : say('← Back');
     this.body.replaceChildren(...{ pack: () => this.packTab(p), cards: () => this.cardsTab(p), dice: () => this.diceTab(p) }[this.tab]());
     this.body.scrollTop = top;
+    // The button that was pressed is gone now: keep the keyboard, and Escape, in the shop.
+    if (this.root.isConnected && !this.root.contains(document.activeElement)) this.root.focus({ preventScroll: true });
   }
 
   // ---------------------------------------------------------------- pack
@@ -297,32 +314,79 @@ class Shop {
   // ---------------------------------------------------------------- dice
 
   private diceTab(p: Profile | null): HTMLElement[] {
-    return shelf(p).map((die) => {
-      const has = p ? p.dice.includes(die) : die === 'ivory';
+    const dice = shelf(p);
+    if (this.die && dice.includes(this.die)) return [this.dieDetail(p, this.die, dice)];
+    return dice.map((die) => {
       const used = (p?.loadout.die ?? 'ivory') === die;
-      const action = used
-        ? el('span', { class: 'shop__used' }, say('In use ✓'))
-        : has
-          ? button(say('Use it'), 'btn--small', () => void this.run('equip', { loadout: { die } }))
-          : priceButton(DIE_PRICE[die as DieForSale], coin, p?.coins ?? 0, () => void this.run('die', { die }).then((ok) => ok && this.newDie(die)));
-      const scene = DIE_SCENE[die];
-      if (scene)
-        return el(
-          'section',
-          { class: 'shop__die shop__die--scene', 'data-die': die },
-          dieScene(die, liveDie(die, true)),
-          el(
-            'div',
-            { class: 'shop__about' },
-            el('h3', {}, el('i', { 'aria-hidden': 'true' }, scene.icon), el('span', {}, DICE[die].name)),
-            el('b', { class: 'shop__grade', 'data-grade': DIE_GRADE[die] }, die === GM_DIE ? say('Game master') : GRADE_NAME[DIE_GRADE[die]]),
-            el('p', { class: 'shop__line' }, scene.line),
-            dieAbilities(die),
-            action,
-          ),
-        );
-      return el('section', { class: 'shop__die', 'data-die': die }, liveDie(die), el('div', { class: 'shop__about' }, el('h3', {}, DICE[die].name), dieAbilities(die), action));
+      const has = p ? p.dice.includes(die) : die === 'ivory';
+      const tile = el(
+        'button',
+        { class: ['shop__tile', used && 'is-used'], type: 'button', 'data-die': die, 'data-grade': DIE_GRADE[die] },
+        dieTile(die),
+        dieGrade(die),
+        el('b', { class: 'shop__name' }, DICE[die].name),
+        used
+          ? el('span', { class: 'shop__state is-used' }, say('In use ✓'))
+          : has
+            ? el('span', { class: 'shop__state' }, say('Yours ✓'))
+            : el('span', { class: ['shop__state', 'is-price', !!p && p.coins < DIE_PRICE[die as DieForSale] && 'is-dear'] }, coin(), el('span', { class: 'num' }, amount(DIE_PRICE[die as DieForSale]))),
+      );
+      tile.addEventListener('click', () => this.look(die));
+      return tile;
     });
+  }
+
+  /** Opens the page of one die, or goes back to the list of all. */
+  private look(die: DieId | null): void {
+    const from = this.die;
+    if (!from) this.listTop = this.body.scrollTop;
+    this.die = die;
+    this.render();
+    this.body.scrollTop = die ? 0 : this.listTop;
+    if (!die && from) this.body.querySelector<HTMLElement>(`[data-die="${from}"]`)?.focus({ preventScroll: true });
+    else if (!from) this.back.focus({ preventScroll: true });
+  }
+
+  /** A die in its painting, with everything about it and what can be done with it. */
+  private dieDetail(p: Profile | null, die: DieId, dice: readonly DieId[]): HTMLElement {
+    const has = p ? p.dice.includes(die) : die === 'ivory';
+    const used = (p?.loadout.die ?? 'ivory') === die;
+    const price = die === GM_DIE ? 0 : DIE_PRICE[die];
+    const short = p && !has ? price - p.coins : 0;
+    const action = used
+      ? el('span', { class: 'shop__plate' }, say('In use ✓'))
+      : has
+        ? button(say('Use it'), 'shop__plate', () => void this.run('equip', { loadout: { die } }))
+        : priceButton(price, coin, p?.coins ?? 0, () => void this.run('die', { die }).then((ok) => ok && this.newDie(die)));
+    action.classList.add('shop__plate');
+    const turn = (by: 1 | -1, label: string) => {
+      const b = el('button', { class: ['shop__turn', by < 0 ? 'is-prev' : 'is-next'], type: 'button', 'aria-label': label }, by < 0 ? '‹' : '›');
+      b.addEventListener('click', () => {
+        this.look(dice[(dice.indexOf(die) + by + dice.length) % dice.length]);
+        this.body.querySelector<HTMLElement>(by < 0 ? '.is-prev' : '.is-next')?.focus({ preventScroll: true });
+      });
+      return b;
+    };
+    const { icon, line } = DIE_SCENE[die];
+    return el(
+      'section',
+      { class: 'shop__die', 'data-die': die, 'aria-label': DICE[die].name },
+      dieScene(die, liveDie(die, true)),
+      el(
+        'div',
+        { class: 'shop__about' },
+        el('span', { class: 'shop__brand', 'aria-hidden': 'true' }, 'DICENASTY'),
+        el('h3', {}, el('i', { 'aria-hidden': 'true' }, icon), el('span', {}, DICE[die].name)),
+        dieGrade(die),
+        el('p', { class: 'shop__line' }, line),
+        el('i', { class: 'shop__rule', 'aria-hidden': 'true' }),
+        dieAbilities(die),
+      ),
+      el('div', { class: 'shop__deal' }, action, short > 0 ? el('small', {}, coin(), say`${amount(short)} more to go`) : null),
+      el('i', { class: 'shop__frame', 'aria-hidden': 'true' }),
+      turn(-1, say('Previous die')),
+      turn(1, say('Next die')),
+    );
   }
 
   private newDie(die: DieId): void {

@@ -807,4 +807,12 @@ export default {
   'A delicate die adorned with blooming sakura, carrying the beauty of spring.': '咲きほこる桜に彩られ、春の美しさを宿す繊細なサイコロ。',
   'The first light of the world, set in gold and rubies.': '世界で最初の光を、黄金とルビーに封じて。',
   'A galaxy held in gold, thrown only by the one who rules the board.': '黄金に抱かれた銀河。盤を統べる者だけが投げられる。',
+  'Smooth and honest, the die of every first voyage.': 'なめらかで素直。はじめての航海をともにするサイコロ。',
+  'Carved from river jade, calm in the hand and sure of its aim.': '川の翡翠から彫り出された、手に静かで狙いの確かなサイコロ。',
+  'Cut from a glacier that never melts, under the northern lights.': 'オーロラの下、決して溶けない氷河から切り出された。',
+  'Still warm from the heart of the mountain.': '火の山の心臓から生まれ、いまもなお温かい。',
+  'Yours ✓': '所持済み ✓',
+  '← All dice': '← すべてのダイス',
+  'Previous die': '前のダイス',
+  'Next die': '次のダイス',
 } satisfies Dictionary as Dictionary;

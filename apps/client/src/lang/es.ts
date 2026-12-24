@@ -807,4 +807,12 @@ export default {
   'A delicate die adorned with blooming sakura, carrying the beauty of spring.': 'Un dado delicado adornado con sakuras en flor, que lleva la belleza de la primavera.',
   'The first light of the world, set in gold and rubies.': 'La primera luz del mundo, engastada en oro y rubíes.',
   'A galaxy held in gold, thrown only by the one who rules the board.': 'Una galaxia engarzada en oro, que solo lanza quien gobierna el tablero.',
+  'Smooth and honest, the die of every first voyage.': 'Liso y honesto, el dado de todo primer viaje.',
+  'Carved from river jade, calm in the hand and sure of its aim.': 'Tallado en jade de río, sereno en la mano y certero en el tiro.',
+  'Cut from a glacier that never melts, under the northern lights.': 'Cortado de un glaciar que nunca se derrite, bajo la aurora boreal.',
+  'Still warm from the heart of the mountain.': 'Aún tibio, recién salido del corazón de la montaña.',
+  'Yours ✓': 'Tuyo ✓',
+  '← All dice': '← Todos los dados',
+  'Previous die': 'Dado anterior',
+  'Next die': 'Dado siguiente',
 } satisfies Dictionary as Dictionary;
