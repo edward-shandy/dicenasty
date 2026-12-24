@@ -6,7 +6,8 @@ export type Purse = PlayerId | 'bank';
 /** What the game controller needs from a board, so the 2D and 3D boards are interchangeable. */
 export interface BoardRenderer {
   readonly el: HTMLElement;
-  onTileClick: (index: number) => void;
+  /** One of the offered tiles was picked. `sure` is false for a finger: tiles are small, so the player gets to see which one it was. */
+  onTileClick: (index: number, sure: boolean) => void;
   /** Any tile clicked outside a tile-picking step, to show its details. */
   onTileInspect: (index: number) => void;
   render(state: GameState, pickable?: number[]): void;

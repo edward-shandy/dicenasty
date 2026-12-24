@@ -42,7 +42,7 @@ export class BoardView implements BoardRenderer {
   private readonly tokens = new Map<PlayerId, HTMLElement>();
   /** Where each token is drawn; lags behind the game state while a move animates. */
   readonly shownAt = new Map<PlayerId, number>();
-  onTileClick: (index: number) => void = () => {};
+  onTileClick: (index: number, sure: boolean) => void = () => {};
   onTileInspect: (index: number) => void = () => {};
 
   constructor() {
@@ -63,7 +63,7 @@ export class BoardView implements BoardRenderer {
       'data-tile': String(tile.index),
     });
     const activate = () => {
-      if (node.classList.contains('is-pickable')) this.onTileClick(tile.index);
+      if (node.classList.contains('is-pickable')) this.onTileClick(tile.index, true);
       else if (!node.classList.contains('is-dim')) this.onTileInspect(tile.index);
     };
     node.addEventListener('click', activate);

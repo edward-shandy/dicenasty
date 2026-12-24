@@ -20,4 +20,12 @@ describe('the look of a throw', () => {
   it('gives no two dice the same wave', () => {
     expect(new Set(looks.map((l) => l.wave.colours.join())).size).toBe(looks.length);
   });
+
+  it('leaves the plain die still, and gives every other one something to do while it waits', () => {
+    expect(LOOKS.ivory.idle).toBeUndefined();
+    const idle = looks.slice(1).map((l) => l.idle!);
+    expect(idle.every((i) => i.pool.strong > 0 && i.shed.length > 0)).toBe(true);
+    // Only the two dearest have sparks circling them.
+    expect(idle.map((i) => !!i.orbit)).toEqual([false, false, false, false, true, true]);
+  });
 });

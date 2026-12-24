@@ -14,6 +14,8 @@ const HEAD = 1.14;
 /** The camera looks down on them, so they look up at the player: by this many degrees in each pose. */
 const LOOK_UP: Record<Pose, number> = { idle: 20, win: 12, lose: 16, hop: 4 };
 const INK_WIDTH = 0.0045;
+/** The shell is coarser than the figure: this far back it can't poke through the clothes. */
+const INK_BACK = 0.035;
 const RIM_WIDTH = 0.014;
 /** How far the coloured rim sits behind the figure, so it only shows around it. */
 const RIM_BACK = 0.3;
@@ -50,7 +52,7 @@ function dress(root: THREE.Object3D): void {
     o.frustumCulled = false;
     const { name, map, vertexColors } = o.material as THREE.MeshStandardMaterial;
     if (name === 'Shell') {
-      o.material = hull(INK_WIDTH, 0, { vertexColors: true });
+      o.material = hull(INK_WIDTH, INK_BACK, { vertexColors: true });
       // The shell alone throws the shadow; the parts would only repeat it.
       o.castShadow = true;
       return;

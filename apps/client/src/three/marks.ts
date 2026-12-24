@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { reducedMotion } from '../view/dom';
 import { TILE_HEIGHT, TILE_RECTS } from './layout';
 
 /** White frame with a soft glow, tinted per use. */
@@ -21,6 +22,30 @@ function frameTexture(): THREE.CanvasTexture {
   box(22);
   ctx.stroke();
   return new THREE.CanvasTexture(c);
+}
+
+/** A plump golden arrow pointing down, in a dark coat with a white edge so it reads over any sea and any roof. */
+function arrowTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.lineJoin = 'round';
+  const path = new Path2D('M46 20h36v36h22L64 104 24 56h22z');
+  for (const [colour, width] of [['#fff', 38], ['#6b3200', 24], ['#ffc61a', 9]] as const) {
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = width;
+    ctx.stroke(path);
+  }
+  const gold = ctx.createLinearGradient(0, 14, 0, 106);
+  gold.addColorStop(0, '#fff2a0');
+  gold.addColorStop(0.45, '#ffc61a');
+  gold.addColorStop(1, '#ff9500');
+  ctx.fillStyle = gold;
+  ctx.fill(path);
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  return map;
 }
 
 /** Light that stands on a tile and fades upward. */
@@ -54,6 +79,8 @@ function curtain(): THREE.BufferGeometry {
   return g;
 }
 
+const WHITE = new THREE.Color('#ffffff');
+
 type Lit = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 
 interface Beam {
@@ -73,8 +100,22 @@ export class Marks {
   private targetAt = 0;
   private readonly sets = new Map<number, { color: string; mesh: Lit }>();
   private beams: Beam[] = [];
+  /** Tiles a player may pick, with how high over each its arrow hangs. */
+  private offered: [tile: number, high: number][] = [];
+  private readonly offers: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  private readonly arrows: THREE.InstancedMesh;
 
   constructor() {
+    this.offers = new THREE.InstancedMesh(this.plane, this.material(this.frameMap, '#fff'), TILE_RECTS.length);
+    this.offers.renderOrder = 3;
+    const arrow = this.material(arrowTexture(), '#fff');
+    this.arrows = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.5, 0.5).translate(0, 0.25, 0), arrow, TILE_RECTS.length);
+    this.arrows.renderOrder = 5;
+    for (const mesh of [this.offers, this.arrows]) {
+      mesh.frustumCulled = false;
+      mesh.visible = false;
+      this.group.add(mesh);
+    }
     this.target.frame.visible = this.target.light.visible = false;
     this.target.frame.renderOrder = 3;
     this.group.add(this.target.frame, this.target.light);
@@ -116,6 +157,33 @@ export class Marks {
     this.targetAt = performance.now();
   }
 
+  /** Shows which tiles may be picked: a frame on each and an arrow over it. */
+  setOffered(tiles: Map<number, number>): void {
+    this.offered = [...tiles];
+    for (const mesh of [this.offers, this.arrows]) {
+      mesh.visible = this.offered.length > 0;
+      mesh.count = this.offered.length;
+    }
+  }
+
+  private drawOffered(t: number, hovered: number, big: number, facing: THREE.Quaternion): void {
+    const [place, turn, size, colour] = [new THREE.Matrix4(), new THREE.Quaternion(), new THREE.Vector3(), new THREE.Color()];
+    const still = reducedMotion();
+    this.offered.forEach(([tile, high], i) => {
+      const r = TILE_RECTS[tile];
+      // One wave runs round the board and lifts the arrows as it passes.
+      const wave = still ? 0.5 : (0.5 + 0.5 * Math.sin(t * 4.6 - tile * 0.55)) ** 2;
+      const chosen = tile === hovered ? 1 : 0;
+      const grow = 0.1 + wave * 0.12 + chosen * 0.08;
+      this.offers.setMatrixAt(i, place.compose(new THREE.Vector3(r.x, TILE_HEIGHT + 0.022, r.z), turn.identity(), size.set(r.w + grow, 1, r.d + grow)));
+      this.offers.setColorAt(i, colour.set('#ffb400').lerp(WHITE, Math.max(chosen, wave * 0.75)));
+      place.compose(new THREE.Vector3(r.x, TILE_HEIGHT + high + wave * 0.24 * big, r.z), facing, size.setScalar(big * (0.85 + wave * 0.25 + chosen * 0.35)));
+      this.arrows.setMatrixAt(i, place);
+    });
+    for (const mesh of [this.offers, this.arrows]) mesh.instanceMatrix.needsUpdate = true;
+    if (this.offers.instanceColor) this.offers.instanceColor.needsUpdate = true;
+  }
+
   /** Full sets keep a glowing edge in their owner's colour. */
   setOwned(tiles: Map<number, string>): void {
     for (const [tile, { color, mesh }] of this.sets) {
@@ -142,8 +210,10 @@ export class Marks {
     this.beams.push({ mesh, start: performance.now(), life });
   }
 
-  update(now: number): void {
+  /** `facing` turns the arrows to the camera, `hovered` is the tile under the pointer, and `big` makes the arrows larger where the board is drawn small. */
+  update(now: number, facing: THREE.Quaternion, hovered: number, big: number): void {
     const t = now / 1000;
+    if (this.offered.length) this.drawOffered(t, hovered, big, facing);
     if (this.target.frame.visible) {
       const k = Math.min(1, (now - this.targetAt) / 260);
       const pulse = Math.sin(t * 7);

@@ -141,7 +141,9 @@ Numbers and texts live in `packages/engine/src/data/gear.ts` (abilities) and `pa
 | Penguin, *Frost King* | Icebreaker | Slip Away, 8%: no rent |
 | Turtle, *Magma Guardian* | Thick Shell | Magma Armor, 35%: a takeover of your country fails |
 | **Hana** (Mythic) | Swift Blade: takeovers cost 15% less | Petal Guard, 15%: rent is halved |
-| Captain Kai, Sari, Raka | Rules are ready, art isn't: shown as *Coming soon* and in no pack | |
+| **Captain Kai** (Mythic) | Sea Trade: Wonders cost 40% less | Treasure Tide, 20%: $500 found after a roll |
+| **Sari** (Mythic) | Grand Stage: buildings cost 12% less | Encore, 25%: an upgrade is free |
+| **Raka** (Mythic) | Dragon Toll: collects 6% more rent | Eruption, 12%: rent ×1.5 |
 
 **Dice** (each player's own dice are thrown on everyone's screen):
 
@@ -173,6 +175,8 @@ Every landing opens a centred card over the board in the style of the concept ar
 | Stranded Island (your turn there) | Castaway picture + turns so far and left | **Roll for doubles** (1 in 6) / **Pay bail** |
 | Jet Travel (next turn) | Boarding pass + the four most tempting places to fly to, and why | tap a place / **Pick on the board** / **Roll instead** |
 | Grand Festival | Your team's countries with their rent now and after, best one chosen | **Throw the party** / **Skip** |
+
+Whenever tiles are picked on the board (Jet Travel, a free upgrade, Trade Deal, Typhoon), the view zooms out, the other tiles dim, and an arrow bounces over each tile on offer. A click picks at once. A finger first names the tile it hit, and a second tap or the button settles it; a near miss counts for the closest tile on offer.
 
 Landing on a corner also sends its picture across the screen with who it happened to, for everyone at the table. Tapping a corner on the board tells what it does and who it touches right now (laps, castaways, running festivals, waiting passengers).
 
@@ -221,7 +225,7 @@ npm run sim         # balance report: 1000 bot games, 4 normal bots
 npm run sim -- 2000 2   # 2000 games, 2 players
 npm run sim -- 800 4 hard,easy,easy,easy   # mixed levels rotate seats each game and report wins per level
 npm run sim -- 2000 4 normal teams      # 2 vs 2
-npm run sim -- 4000 4 normal gear=legend+star   # one seat (rotating) brings gear: rare, epic, legend, hana, and/or a die
+npm run sim -- 4000 4 normal gear=legend+star   # one seat (rotating) brings gear: rare, epic, legend, a hero (hana, kai, sari, raka), and/or a die
 npx tsx packages/engine/scripts/tune.ts '[{}, {"reserveScale":0.3}]' 400   # grid-search BOT_TUNING against easy bots
 ```
 
@@ -263,19 +267,22 @@ Plain TypeScript and DOM, built with Vite, with no framework. The board is a Thr
 | `src/three/board3d.ts` | 3D board: camera fit around the HUD, tiles, buildings, tokens, 3D dice, coins/confetti/flash, raycast tile picking |
 | `src/three/release.ts` | Frees everything a finished board drew. Models and materials are shared by all matches and would otherwise keep every old board in memory |
 | `src/three/layout.ts` | Tile rectangles in world units (same ring as the 2D grid) |
-| `src/three/textures.ts` | Canvas textures: tile faces (flag, name, price, owner tint), die faces, emoji sprites |
+| `src/three/textures.ts` | Canvas textures: tile faces (flag, name, price, owner tint), emoji sprites, and where a die's pips sit |
 | `src/three/loader.ts` | The one GLB loader: meshopt decoding and versioned model addresses |
 | `src/three/stages.ts` | The order in which a match's models are downloaded |
 | `src/three/downloads.ts` | Bytes received so far, for the loading screen |
 | `src/three/kit.ts` | Loads the building and Wonder models once, joins their parts into one mesh per material, fits them to a size, and repaints suburban roofs in the owner's colour |
 | `src/three/models.ts` | Buildings per level, wonders, tokens (hand-built fallbacks if a model fails to load) |
-| `src/three/dice.ts` | The seven dice in 3D; what their throws stir up is in `throwlooks.ts` and `show.ts` |
-| `src/three/hero.ts` | Hana's piece: her model, its painted shading, and the clips for standing, hopping, winning and being sad |
+| `src/three/dice.ts` | The seven dice in 3D and their jewelled frames; what their throws stir up, and what they do while they wait, is in `throwlooks.ts` and `show.ts` |
+| `src/three/dieskin.ts` | What each die is made of: painted faces with relief, an inside that moves when the die turns (`INSIDE`, in GLSL), reflections and a gleam that crosses it |
+| `src/three/brush.ts` | Canvas brushes the dice and emblems share: clouds, blossoms, petals, crowns |
+| `src/three/diestage.ts` / `src/view/livedie.ts` | The turning dice in the shop: one WebGL context draws into every canvas on screen. Still pictures on Low graphics, with reduced motion, and where it would be too slow |
+| `src/three/hero.ts` | The heroes' pieces: their models, painted shading and outline, and the clips for standing, hopping, winning and being sad |
 | `src/three/water.ts` | The sea: swell that bends, steepens and breaks over a baked sea bed, short waves from a wind spectrum rendered into two textures, light absorbed with depth, caustics, foam, sun glints and boat wakes; also the lagoon inside the board. `waveHeight()` is the same swell in JS |
 | `src/three/theme.ts` | The five worlds and three hours of the day, and `themeFor(seed)` / `moodFor(seed)`, which pick the ones a match gets |
 | `src/three/lights.ts` | Lamps after dark: finds the windows, lanterns and lava on the islands, bakes the light they throw on the ground and the sea, and draws their halos, the fireflies and the floating lanterns |
 | `src/three/world.ts` | Everything around the board: loads one theme's islands and the shared props, lays them out for wide and upright screens, and animates clouds, balloons, gulls, dolphins, the plane, cable cars and the volcano's smoke |
-| `src/three/marks.ts` | Light on the board: the tile a roll leads to, the edge of full colour sets, and beams that shoot up from a tile |
+| `src/three/marks.ts` | Light on the board: the tile a roll leads to, the edge of full colour sets, the arrows over tiles a player may pick, and beams that shoot up from a tile |
 | `src/three/labels.ts` | Screen-space HTML tile labels (crisp text over the 3D board) |
 | `src/three/corners.ts` / `cornerFaces.ts` | What stands on the four corner tiles and moves there (Ferris wheel, balloons, campfire, radar, the jet that carries a token away), and the painted faces under them |
 | `src/three/sailing.ts` | Boats that steer: wander between sea spots, low-passed steering and a proportional rudder (no left-right wobble), slow in tight turns, avoid islands/board/each other (plus a hard keep-out so hulls never touch land), ride the waves with inertia and leave a Kelvin wake |
@@ -333,7 +340,7 @@ Notes:
 - The buildings on the board are [Kenney](https://kenney.nl) kits (CC0): City Kit Suburban (House, Villa) and City Kit Commercial (Hotel, Landmark). Only the models we use live in `apps/client/public/models/<kit>/`, each kit with its own `Textures/colormap.png` and `License.txt`. To add one, copy the `.glb` from the kit's `Models/GLB format`, pack it and list it in `BUILDINGS`.
 - **Every model is packed** with `node tools/pack-glb.mjs <dir> <dir>` (meshopt, about a quarter of the size), because Cloudflare doesn't compress `.glb` files. `src/three/loader.ts` is the one place that loads them. Browsers keep models and `/assets` for good (`public/_headers`); `vite.config.ts` puts a hash of the models folder in their addresses, so a changed model is fetched again. `test/models.test.ts` guards the packing and the size.
 - Suburban roofs read their colour from the green swatch of the colormap (x 0–63, y 128–255); `paintRoofs` copies another swatch over it per owner. Commercial buildings use a different colormap, so ownership shows as a coloured plinth and rooftop pennant instead.
-- The 3D dice show exactly the engine's roll: each value maps to a cube face and the tumble ends on that face's quaternion. They are rounded ivory dice (`RoundedBoxGeometry`, a clearcoated `MeshPhysicalMaterial`) whose pips are carved in by a bump map and shaded like little dishes (`dieFaceTextures` in `textures.ts`). A throw comes in from the camera side: the dice fall, bounce three times (`BOUNCES` in `board3d.ts`) while sliding and rolling forward, then rock once as they settle.
+- The 3D dice show exactly the engine's roll: each value maps to a cube face and the tumble ends on that face's quaternion. They are rounded boxes whose faces are worked in `dieskin.ts`. On your turn they rise from the board, grow and turn slowly until you throw. A throw comes in from the camera side: the dice fall, bounce three times (`BOUNCES` in `board3d.ts`) while sliding and rolling forward, then rock once as they settle.
 
 ### Sound, menu and zoom
 
@@ -409,10 +416,11 @@ Local games pick the level on the start screen (saved per browser); online rooms
 | Genesis | 26.7% | |
 | Dynasty Star (game master) | 30.7% | |
 | Hana | 24.5% | |
+| Captain Kai / Sari / Raka | 23.4% / 24.1% / 25.1% | |
 | Hana + Genesis | 25.2% | 51.6% |
 | Legend + Genesis | 29.1% | 54.1% |
 
-Hana is no stronger than a plain explorer here, so she is the first candidate for a buff.
+The heroes are no stronger than a plain explorer here, Captain Kai least of all, so they are the first candidates for a buff.
 
 ### Balance snapshot (M8, normal bots)
 
@@ -458,5 +466,5 @@ Teams win 50.1% / 49.9%. With two players a collection is still rare: each can b
 | **M6 Polish** ✅ (local) | Sound, first-game tips, phone layout (portrait and landscape, safe areas, full screen / Home Screen), share sheet + link previews, app icons, deploy config | Shareable link for friends (verified with two phone-sized tabs against the production build in `wrangler dev`; the live link needs the push) |
 | **M7 World** | One themed world per match with a realistic sea; lighter downloads and a low-power mode for phones; realistic landmark pictures for all 24 tiles; effects for landing, colour sets and START; sunset and night; sea and shore sounds; auto play for players who are away. All built; still to do: a check on a real mid-range phone | All five worlds run smoothly on a mid-range phone and every Buy popup has its new picture |
 | **M8 Drama** | Collection wins within reach and a warning one step before; 3D faces that react on the player cards; emotes and play again in the same room; voice chat | Two people play two matches in a row in one room |
-| **M9 Collection** | Coins, Explorer Packs, cards with grades and luck, five dice, a shop, profiles with a recovery code or a Google sign-in, and the first hero, Hana, as a 3D piece. All built; still to do: art for Captain Kai, Sari and Raka, and a check on real phones | A player earns coins online, opens a pack and brings what they got into the next match |
+| **M9 Collection** | Coins, Explorer Packs, cards with grades and luck, seven dice, a shop, profiles with a recovery code or a Google sign-in, and four heroes (Hana, Captain Kai, Sari, Raka) with a card and a 3D piece each. All built; still to do: a check on real phones | A player earns coins online, opens a pack and brings what they got into the next match |
 | **2 vs 2 and corners** | Team mode on one device and online, bots that play for the team, new result and knocked-out screens, 3D corner tiles with their own pictures, popups and banners. All built; still to do: online on different devices | Two friends on their own phones win a match together |

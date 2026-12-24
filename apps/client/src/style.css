@@ -1463,6 +1463,21 @@ body.is-offline::after {
   color: var(--ink);
   box-shadow: 0 0 0 2px var(--gold) inset;
 }
+/* Tiles are picked on the board; the list is for the keyboard, and shows once it is reached. */
+.picker:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.picker__go[hidden] { display: none; }
+/* Nothing to roll while a tile is being picked, and the board needs the room. */
+.hud__bottom.is-picking .roll { display: none; }
+@media (max-height: 500px) and (orientation: landscape) {
+  .hud__bottom.is-picking .center__actions { flex-direction: column; }
+  .hud__bottom.is-picking .btn { max-width: 176px; line-height: 1.15; white-space: normal; }
+}
 @media (max-width: 900px) and (orientation: portrait) {
   .hud .players {
     inset: auto 6px auto 6px;
@@ -2520,6 +2535,8 @@ body.has-board .rail {
   width: min(380px, calc(100vw - 24px));
   margin: 0;
   translate: -50% 0;
+  /* The tiles behind it can still be tapped. */
+  pointer-events: none;
   box-shadow:
     0 0 0 2px var(--teal) inset,
     0 10px 24px rgb(0 0 0 / 0.25);
@@ -2541,6 +2558,7 @@ body.has-board .rail {
   gap: 8px;
 }
 .coach__buttons button {
+  pointer-events: auto;
   border: 0;
   border-radius: 999px;
   padding: 5px 12px;
@@ -3896,6 +3914,8 @@ label.play__rule {
 .pin--rent s { font-size: 12px; color: #b9c3dc; }
 .pin--rent b { font: 400 18px/1.05 var(--font-display); color: #ffd83d; }
 
+.pin--choice { padding: 6px 13px 7px; }
+
 @keyframes pin-drop { from { opacity: 0; transform: translate(-50%, -190%) scale(0.7); } }
 @keyframes pin-bob { 50% { transform: translate(-50%, calc(-100% - 7px)); } }
 @keyframes pin-rise {
@@ -4781,13 +4801,23 @@ body:has(.results:not([hidden]), .knockout) .rail {
   margin: -4% 0 0 -18%;
 }
 .results__name {
+  display: flex;
   flex: 1;
+  align-items: center;
   min-width: 0;
-  overflow: hidden;
   font-size: 17px;
   font-weight: 900;
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* A long name gives way, the tags after it stay whole. */
+.results__name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.results__name em, .results__name::after { flex: none; }
+@media (max-width: 420px) {
+  .results__name { letter-spacing: -0.02em; }
+  .results__row .results__name em { margin-left: 5px; padding-inline: 6px; }
 }
 .results__name em {
   margin-left: 7px;
@@ -6416,11 +6446,25 @@ button.shop__slot { cursor: pointer; }
 @media (hover: hover) { button.shop__slot:hover { transform: translateY(-4px); } }
 .shop__slot.is-worn .gcard { outline: 4px solid #ffe27a; outline-offset: 4px; }
 .shop__worn { position: absolute; z-index: 3; bottom: -9px; left: 50%; translate: -50% 0; padding: 3px 13px 4px; border-radius: 99px; background: #0b7d75; box-shadow: 0 0 0 2px #fff; color: #fff; font-size: 13px; font-weight: 900; white-space: nowrap; }
-.is-soon .shop__worn { background: #35506a; }
 
 .shop__body[data-tab='dice'] { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: max-content; gap: 20px; align-content: start; }
 .shop__die { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 14px; align-items: center; padding: 14px 16px; border-radius: 20px; background: linear-gradient(#fffaf0, var(--cream)); box-shadow: 0 0 0 3px var(--gold), 0 10px 22px rgb(0 20 50 / 0.35); color: var(--ink); }
-.shop__die > img { display: block; width: 100%; }
+.live-die { position: relative; display: block; aspect-ratio: 1; }
+.live-die > * { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.live-die > canvas { opacity: 0; }
+.live-die.is-live > img { opacity: 0; }
+.live-die.is-live > canvas { opacity: 1; }
+/* A dark plate of the die's own colour, so its edges and its sparks show. */
+.shop__die > .live-die { --plate: #2c5a94; width: 100%; border-radius: 18px; background: radial-gradient(ellipse 34% 9% at 50% 84%, rgb(0 0 0 / 0.45), transparent), radial-gradient(circle at 50% 42%, var(--plate), color-mix(in srgb, var(--plate) 38%, #050a1c) 78%); box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.2), 0 3px 8px rgb(0 20 50 / 0.3); }
+.shop__die[data-die='jade'] > .live-die { --plate: #15775a; }
+.shop__die[data-die='ice'] > .live-die { --plate: #2f5fc0; }
+.shop__die[data-die='lava'] > .live-die { --plate: #8a2a1c; }
+/* A band of light crosses the die itself, cut out by its own picture. */
+.gleam { position: relative; display: block; }
+.gleam > img { display: block; }
+.gleam::after { content: ''; position: absolute; inset: 0; background: linear-gradient(115deg, transparent 38%, rgb(255 255 255 / 0.85) 49%, rgb(255 255 255 / 0.3) 54%, transparent 62%) 130% 0 / 300% 100% no-repeat; -webkit-mask: var(--pic) center / contain no-repeat; mask: var(--pic) center / contain no-repeat; mix-blend-mode: soft-light; animation: gleam 4.6s ease-in-out infinite; }
+@supports (mix-blend-mode: plus-lighter) { .gleam::after { mix-blend-mode: plus-lighter; opacity: 0.8; } }
+@keyframes gleam { 0%, 45% { background-position: 130% 0; } 78%, 100% { background-position: -40% 0; } }
 .shop__about { display: grid; gap: 8px; justify-items: start; }
 .shop__about .perkbox { justify-self: stretch; padding: 8px 12px 10px; box-shadow: 0 0 0 2px #f0dfb8; }
 .shop__about .perkbox p { font-size: 14px; }
@@ -6429,7 +6473,11 @@ button.shop__slot { cursor: pointer; }
 .shop__die--scene { --night: #170b2e; --glow: #ff8cc6; position: relative; grid-column: 1 / -1; grid-template-columns: minmax(0, 43fr) 57fr; min-height: min(500px, 74vh); padding: 26px 30px; overflow: hidden; background: var(--night); box-shadow: 0 0 0 3px var(--gold), 0 0 34px color-mix(in srgb, var(--glow) 55%, transparent), 0 14px 26px rgb(0 20 50 / 0.4); color: #fff; }
 .shop__die--scene[data-die='star'] { --night: #0d082a; --glow: #9a4dff; }
 .shop__die--scene[data-die='genesis'] { --night: #4a162c; --glow: #ffc861; }
-.shop__die--scene > .shop__scene { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 78% 50%; }
+.shop__die--scene > .shop__scene { --from: 0.78; position: absolute; inset: 0; container-type: size; overflow: hidden; }
+/* The painting covers its frame whatever the shape, and the dice keep their place in it. */
+.shop__painting { position: absolute; top: calc((100cqh - max(50cqw, 100cqh)) / 2); left: calc((100cqw - max(100cqw, 200cqh)) * var(--from)); width: max(100cqw, 200cqh); aspect-ratio: 2; }
+.shop__painting > img { display: block; width: 100%; height: 100%; }
+.shop__painting > .live-die { position: absolute; top: 0; left: 36.43%; width: 60%; height: 100%; aspect-ratio: auto; }
 .shop__die--scene .shop__about { position: relative; gap: 11px; }
 .shop__die--scene h3 { display: flex; align-items: center; gap: 12px; font: italic 700 clamp(29px, 3.5vw, 44px) / 1.1 Georgia, 'Times New Roman', serif; }
 .shop__die--scene h3 i { font-size: 0.86em; font-style: normal; }
@@ -6529,7 +6577,7 @@ button.shop__slot { cursor: pointer; }
   .shop__die { grid-template-columns: 88px minmax(0, 1fr); }
   /* The painting on top, melting into the words below it. */
   .shop__die--scene { grid-template-columns: minmax(0, 1fr); padding: 0 18px 20px; }
-  .shop__die--scene > .shop__scene { position: static; justify-self: center; width: calc(100% + 36px); height: auto; aspect-ratio: 1.24; object-position: 84% 50%; -webkit-mask: linear-gradient(#000 78%, transparent); mask: linear-gradient(#000 78%, transparent); }
+  .shop__die--scene > .shop__scene { --from: 0.84; position: relative; justify-self: center; width: calc(100% + 36px); aspect-ratio: 1.24; -webkit-mask: linear-gradient(#000 78%, transparent); mask: linear-gradient(#000 78%, transparent); }
   .shop__die--scene .shop__about { margin-top: -30px; }
   .detail .shop__sheetbody { grid-template-columns: minmax(0, 400px); justify-items: center; gap: 18px; }
   .detail .gcard { width: min(230px, 36vh); }
@@ -6561,10 +6609,16 @@ button.shop__slot { cursor: pointer; }
 }
 
 /* What a player brings, on their crew card. */
-.crew-card__gear { position: absolute; z-index: 2; top: 6px; right: 6px; display: flex; align-items: center; gap: 4px; padding: 3px 4px 3px 5px; border: 0; border-radius: 99px; background: rgb(255 255 255 / 0.92); }
-.crew-card__gear img { width: 28px; height: 28px; object-fit: contain; }
-button.crew-card__gear { min-height: 36px; box-shadow: 0 0 0 2.5px var(--gold), 0 3px 0 2px #a8731c; cursor: pointer; }
-button.crew-card__gear:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
+/* What the player brings lies along the foot of the picture, one piece in each corner, so it never covers a face. */
+.crew-card__gear { position: absolute; z-index: 2; right: 7px; bottom: 7px; left: 7px; display: flex; align-items: flex-end; justify-content: space-between; gap: 4px; padding: 0; border: 0; background: none; }
+.crew-card__gear .grade-tag { box-shadow: 0 0 0 2px #fff, 0 3px 7px rgb(6 24 52 / 0.35); }
+.crew-card__gear .die-pic, .crew-card__gear > img { width: 36px; height: 36px; margin-left: auto; padding: 3px; border-radius: 11px; background: #fff; object-fit: contain; box-shadow: 0 3px 7px rgb(6 24 52 / 0.35); }
+button.crew-card__gear { cursor: pointer; }
+/* The strip is thin, so the whole foot of the picture answers a finger. */
+button.crew-card__gear::before { content: ''; position: absolute; inset: -14px -7px -7px; }
+button.crew-card__gear :is(.grade-tag, .die-pic, img) { box-shadow: 0 0 0 2.5px var(--gold), 0 3px 0 2px #a8731c; }
+button.crew-card__gear:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; border-radius: 12px; }
+@media (max-height: 500px), (max-width: 640px) { .crew-card__gear :is(.die-pic, img) { width: 30px; height: 30px; } }
 .crew--no-skills .crew-card__gear { opacity: 0.55; }
 .crew-card .crew-card__pic.is-hero { height: calc(100% + 26px); object-fit: cover; object-position: 50% 0; mask: linear-gradient(#000 86%, transparent); }
 
@@ -6832,7 +6886,7 @@ button.crew-card__gear:focus-visible { outline: 3px solid var(--ink); outline-of
 .hub__fan i + i { left: 25px; background: linear-gradient(135deg, #ffe27a, #ff5fa8 60%, #b06bff); rotate: 9deg; }
 .hub__dice img { display: block; width: 68px; margin-bottom: -3px; }
 /* A picture of two dice, so each is smaller in it. */
-.hub__dice:is([data-die='star'], [data-die='genesis'], [data-die='sakura']) img { width: 92px; margin: -12px 0 -14px; }
+.hub__dice:is([data-die='star'], [data-die='genesis'], [data-die='sakura']) img { width: 80px; margin: -9px 0 -8px; }
 .hub__go { display: flex; align-items: center; gap: 14px; }
 .hub__go .btn { display: grid; justify-items: center; line-height: 1; }
 .hub__go small { margin-top: 5px; font: 800 13px/1 var(--font-body); letter-spacing: 0; opacity: 0.9; }
