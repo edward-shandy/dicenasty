@@ -19,7 +19,7 @@ import { GRADES, graphics } from './graphics';
 import type { Mood, Theme } from './theme';
 import { TileLabels } from './labels';
 import { TEAM } from '../view/teams';
-import { DIE_SIZE, FACE_VALUES, makeDie } from './dice';
+import { DIE_SIZE, FACE_VALUES, idleDice, makeDie } from './dice';
 import { ThrowShow } from './show';
 import { LOOKS } from './throwlooks';
 import { faceTurn, findTumble, finish } from './tumble';
@@ -124,7 +124,7 @@ interface Throw {
   tumble: Tumble;
   /** Turns each die's painted faces so that its number lands on top. */
   faces: THREE.Quaternion[];
-  from: { position: THREE.Vector3; turn: THREE.Quaternion }[];
+  from: { position: THREE.Vector3; turn: THREE.Quaternion; size: number }[];
   /** Knocks shown so far. */
   hits: number;
 }
@@ -136,6 +136,11 @@ const STALE = 0.12;
 
 /** A pair of dice lifting off after a double, turning once and settling again. */
 const LIFT_MS = 1_150;
+/** Dice waiting for their player hang over the table, turning. The last throw lies there this long first, in ms. */
+const POISE_WAIT = 700;
+const POISE_SIZE = 1.75;
+/** How far from a tile's middle a tap still counts for it, in CSS pixels. */
+const FINGERTIP = 46;
 const HERO_SIZE = 0.8;
 const HERO_SHARED = 0.64;
 
@@ -186,7 +191,7 @@ const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
 /** The Three.js board: tiles, buildings, tokens, dice and effects over an animated sea. */
 export class Board3D implements BoardRenderer {
   readonly el: HTMLElement;
-  onTileClick: (index: number) => void = () => {};
+  onTileClick: (index: number, sure: boolean) => void = () => {};
   onTileInspect: (index: number) => void = () => {};
   /** Half-size of the open water inside the ring of tiles, where the HUD can put the roll control. */
   readonly lagoonHalf = BOARD_SIZE / 2 - CORNER - GAP;
@@ -212,7 +217,10 @@ export class Board3D implements BoardRenderer {
   /** The next throw, worked out a little at a time while nothing else happens. */
   private search = findTumble(DIE_SIZE);
   private ready: Tumble | null = null;
-  private readonly show = new ThrowShow(DICE_CENTRE);
+  /** Since when the board waits for a throw, 0 when it doesn't, and how far the dice have risen for it. */
+  private rollDue = 0;
+  private poised = 0;
+  private readonly show = new ThrowShow(DICE_CENTRE, !reducedMotion());
   private readonly particles: Particle[] = [];
   private readonly flashes = new Map<number, number>();
   private readonly raycaster = new THREE.Raycaster();
@@ -234,6 +242,8 @@ export class Board3D implements BoardRenderer {
   private lanterns: DriftLanterns | null = null;
   private lastFrame = performance.now();
   private pickable = new Set<number>();
+  /** The last touch came from a finger, not a mouse. */
+  private finger = false;
   private readonly labels = new TileLabels();
   private readonly marks = new Marks();
   private readonly corners = new Corners();
@@ -336,15 +346,14 @@ export class Board3D implements BoardRenderer {
       { passive: false },
     );
     canvas.addEventListener('click', (e) => {
-      if (this.suppressClick) {
-        this.suppressClick = false;
+      if (this.suppressClick) return;
+      if (!this.pickable.size) {
+        const index = this.pick(e);
+        if (index >= 0) this.onTileInspect(index);
         return;
       }
-      const index = this.pick(e);
-      if (index < 0) return;
-      if (this.pickable.size > 0) {
-        if (this.pickable.has(index)) this.onTileClick(index);
-      } else this.onTileInspect(index);
+      const index = this.offered(e);
+      if (index >= 0) this.onTileClick(index, !this.finger);
     });
     this.sizeWatch.observe(this.el);
 
@@ -558,6 +567,7 @@ export class Board3D implements BoardRenderer {
     this.pickable = new Set(pickable);
     for (const face of this.faces) face.update(state);
     this.labels.update(state, this.pickable);
+    this.marks.setOffered(new Map(pickable.map((tile) => [tile, state.properties[tile] ? 0.92 : 0.5])));
     const color = (id: PlayerId) => TOKEN_COLOR[state.players.find((p) => p.id === id)!.token];
     this.marks.setOwned(new Map([...setTiles(state)].map(([tile, owner]) => [tile, color(owner)])));
     this.renderBuildings(state);
@@ -567,6 +577,9 @@ export class Board3D implements BoardRenderer {
       for (const { gear } of state.players) if (gear?.die) this.useDice(gear.die);
       this.useDice(state.players[state.current].gear?.die ?? 'ivory');
     }
+    const due = state.pending?.type;
+    if ((due !== 'ROLL' && due !== 'STRANDED') || state.winner) this.rollDue = 0;
+    else this.rollDue ||= performance.now();
     this.renderer.domElement.style.cursor = '';
     this.firstRender = false;
   }
@@ -752,7 +765,8 @@ export class Board3D implements BoardRenderer {
     const tumble = this.ready ?? finish(this.search);
     if (!this.ready) this.search = findTumble(DIE_SIZE);
     this.ready = null;
-    const from = this.dice.map((die) => ({ position: die.position.clone(), turn: die.quaternion.clone() }));
+    const from = this.dice.map((die) => ({ position: die.position.clone(), turn: die.quaternion.clone(), size: die.scale.x }));
+    this.rollDue = this.poised = 0;
     const faces = values.map((v, i) => faceTurn(tumble.rest[i].turn, FACE_NORMALS[FACE_VALUES.indexOf(v)]));
     tumble.rest.forEach(({ position, turn }, i) => {
       this.diceRest[i] = { position: onTable(position.clone()), turn: turn.clone().premultiply(TO_CAMERA).multiply(faces[i]) };
@@ -761,6 +775,7 @@ export class Board3D implements BoardRenderer {
       this.dice.forEach((die, i) => {
         die.position.copy(this.diceRest[i].position);
         die.quaternion.copy(this.diceRest[i].turn);
+        die.scale.setScalar(1);
       });
       this.shadowRest = 0;
       this.prepareThrow();
@@ -769,7 +784,6 @@ export class Board3D implements BoardRenderer {
 
     const double = values[0] === values[1];
     const { hold, dark } = LOOKS[kind];
-    this.show.lite = this.spec.sparse;
     this.show.throw(kind);
     sound.rattle();
     this.throwing = { start: performance.now(), kind, tumble, faces, from, hits: 0 };
@@ -798,10 +812,12 @@ export class Board3D implements BoardRenderer {
       tumble.pose(i, t, die.position, die.quaternion);
       onTable(die.position);
       die.quaternion.premultiply(TO_CAMERA).multiply(faces[i]);
+      die.scale.setScalar(1);
       if (t >= 0) return;
       // Pulled back and up in a curve, already spinning when it leaves the hand.
       const k = 1 + t / (SCOOP / 1_000);
       const e = k * k * (3 - 2 * k);
+      die.scale.setScalar(from[i].size + (1 - from[i].size) * e);
       die.position.lerpVectors(from[i].position, die.position, e).y += Math.sin(Math.PI * k) * 0.45;
       die.quaternion.slerpQuaternions(from[i].turn, die.quaternion, e).premultiply(new THREE.Quaternion().setFromAxisAngle(ACROSS, k * k * Math.PI * 2));
     });
@@ -812,6 +828,25 @@ export class Board3D implements BoardRenderer {
       this.show.hit(hit, onTable(hit.spot.clone()));
     }
     if (t >= tumble.duration) this.throwing = null;
+  }
+
+  /** Lifts the dice of the player who is to throw and turns them slowly, so that they are seen from all sides. */
+  private poiseDice(now: number, dt: number): void {
+    const wanted = this.rollDue > 0 && now - this.rollDue > scaled(POISE_WAIT) && !this.throwing && !this.liftAt && !reducedMotion();
+    if (!wanted && !this.poised) return;
+    if (wanted && !this.poised) this.useDice(this.state!.players[this.state!.current].gear?.die ?? 'ivory');
+    this.poised = clamp01(this.poised + (wanted ? dt : -dt) * 1.7);
+    const k = this.poised;
+    const e = k * k * (3 - 2 * k);
+    this.dice.forEach((die, i) => {
+      const side = i ? 1 : -1;
+      const over = onTable(new THREE.Vector3(side * 0.88, 0.6 + Math.sin(now / 640 + i * 1.7) * 0.05, 0.62));
+      const lean = new THREE.Quaternion().setFromAxisAngle(ACROSS, 0.16 + Math.sin(now / 1_100 + i) * 0.1);
+      const turn = lean.multiply(new THREE.Quaternion().setFromAxisAngle(UP, side * (now / 1_900) + i * 0.8));
+      die.position.lerpVectors(this.diceRest[i].position, over, e);
+      die.quaternion.slerpQuaternions(this.diceRest[i].turn, turn, e);
+      die.scale.setScalar(1 + (POISE_SIZE - 1) * e);
+    });
   }
 
   /** The stage of the dearer dice: the board goes dark around them, and a double of the dearest ones gets its word. */
@@ -834,8 +869,11 @@ export class Board3D implements BoardRenderer {
       this.diceKinds.set(kind, (pair = [first, makeDie(kind, first)]));
       this.dice.forEach((die, i) => die.add(pair![i]));
       for (const picture of this.show.prepare(kind)) this.renderer.initTexture(picture);
+      // Built now: a player's first throw must not wait for its shaders.
+      void this.renderer.compileAsync(first, this.camera, this.scene);
     }
     for (const [id, dice] of this.diceKinds) for (const die of dice) die.visible = id === kind;
+    this.show.rest(kind);
   }
 
   /** Orientation with `value` facing up, turned by `yaw` around the vertical. */
@@ -955,12 +993,43 @@ export class Board3D implements BoardRenderer {
 
   // ---------------------------------------------------------------- input
 
+  /** The tile under the pointer. A house counts as its own tile, not as the one it hides. */
   private pick(e: PointerEvent | MouseEvent): number {
     const r = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     this.raycaster.setFromCamera(ndc, this.camera);
     const hit = this.raycaster.intersectObjects(this.faceMeshes, false)[0];
-    return hit ? (hit.object.userData.index as number) : -1;
+    let index = hit ? (hit.object.userData.index as number) : -1;
+    let nearest = hit?.distance ?? Infinity;
+    const [box, at] = [new THREE.Box3(), new THREE.Vector3()];
+    for (const tile of this.buildings.keys()) {
+      const rect = TILE_RECTS[tile];
+      const { x, z } = this.lotPosition(rect);
+      const deep = rect.side === 'left' || rect.side === 'right';
+      const [w, d] = deep ? [rect.w * LOT, rect.d * 0.8] : [rect.w * 0.8, rect.d * LOT];
+      box.min.set(x - w / 2, TILE_HEIGHT, z - d / 2);
+      box.max.set(x + w / 2, TILE_HEIGHT + 0.55, z + d / 2);
+      const far = this.raycaster.ray.intersectBox(box, at)?.distanceTo(this.raycaster.ray.origin);
+      if (far === undefined || far >= nearest) continue;
+      nearest = far;
+      index = tile;
+    }
+    return index;
+  }
+
+  /** The offered tile that was meant: the one touched, or the nearest within a fingertip. */
+  private offered(e: MouseEvent): number {
+    const touched = this.pick(e);
+    if (this.pickable.has(touched) || !this.finger) return this.pickable.has(touched) ? touched : -1;
+    const r = this.renderer.domElement.getBoundingClientRect();
+    let [index, nearest] = [-1, FINGERTIP];
+    for (const tile of this.pickable) {
+      const { x, z } = TILE_RECTS[tile];
+      const p = this.screenPoint(x, TILE_HEIGHT, z);
+      const far = Math.hypot(p.x - (e.clientX - r.left), p.y - (e.clientY - r.top));
+      if (far < nearest) [index, nearest] = [tile, far];
+    }
+    return index;
   }
 
   // ---------------------------------------------------------------- zoom & pan
@@ -986,6 +1055,9 @@ export class Board3D implements BoardRenderer {
   }
 
   private onPointerDown(e: PointerEvent): void {
+    this.finger = e.pointerType === 'touch';
+    // What an earlier drag left behind must not swallow this tap.
+    if (!this.pointers.size) this.suppressClick = false;
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (this.pointers.size === 2) {
       this.pinch = { spread: this.spread(), zoom: this.zoomWanted };
@@ -1023,7 +1095,7 @@ export class Board3D implements BoardRenderer {
     }
     const drag = this.drag;
     if (!drag || !this.zoomed) return false;
-    if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return false;
+    if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < (this.finger ? 13 : 6)) return false;
     const from = this.groundAt(drag.x, drag.y);
     const to = this.groundAt(e.clientX, e.clientY);
     drag.moved = true;
@@ -1297,8 +1369,8 @@ export class Board3D implements BoardRenderer {
       this.liftAt > 0 ||
       [...this.buildings.values()].some((b) => b.appear) ||
       [...this.tokens.values()].some((v) => v.hop || (v.group.userData.target && v.group.position.distanceToSquared(v.group.userData.target as THREE.Vector3) > 1e-6));
-    // A hero breathes all the time; its small shadow may lag a few frames behind.
-    const breathing = this.frames % 4 === 0 && [...this.tokens.values()].some((v) => v.hero?.ready && !v.out);
+    // A hero breathes all the time and waiting dice turn; their small shadows may lag a few frames behind.
+    const breathing = this.frames % 4 === 0 && (this.poised > 0 || [...this.tokens.values()].some((v) => v.hero?.ready && !v.out));
     // One frame more after everything has come to rest.
     if (moving || breathing || this.wasMoving || --this.shadowRest <= 0) {
       this.renderer.shadowMap.needsUpdate = true;
@@ -1318,6 +1390,7 @@ export class Board3D implements BoardRenderer {
     this.lanterns?.update(t, waveHeight);
     this.surf?.update(t, (this.renderer.domElement.height / 2) * this.camera.projectionMatrix.elements[5]);
 
+    const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
     this.adaptQuality((now - this.lastFrame) / 1000);
     this.fleet.update((now - this.lastFrame) / 1000, t);
     this.world.update(t);
@@ -1349,7 +1422,9 @@ export class Board3D implements BoardRenderer {
       this.turnRing.scale.setScalar(1 + Math.sin(t * 4) * 0.08);
     }
 
+    if (!reducedMotion()) idleDice(now);
     this.moveDice(now);
+    this.poiseDice(now, dt);
     if (this.liftAt) {
       const k = clamp01((now - this.liftAt) / scaled(LIFT_MS));
       const turn = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI * 2 * k * k * (3 - 2 * k));
@@ -1364,6 +1439,7 @@ export class Board3D implements BoardRenderer {
       if (k >= 1) this.liftAt = 0;
     }
     const pixels = (this.renderer.domElement.height / 2) * this.camera.projectionMatrix.elements[5];
+    this.show.lite = this.spec.sparse;
     this.show.update(now, this.dice, this.camera, pixels);
 
     for (const [index, b] of this.buildings) {
@@ -1412,7 +1488,9 @@ export class Board3D implements BoardRenderer {
       p.update(k, p.mesh);
     }
 
-    this.marks.update(now);
+    // On a phone the arrows grow, or they would be specks.
+    const unit = ((this.el.clientHeight / 2) * this.camera.projectionMatrix.elements[5]) / this.camera.position.distanceTo(this.focusShown);
+    this.marks.update(now, this.camera.quaternion, this.hovered, THREE.MathUtils.clamp(25 / (0.5 * unit), 1, 2));
     if (this.pins.size) this.placePins();
     this.castShadows();
     this.keepInSight();

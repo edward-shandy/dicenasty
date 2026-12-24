@@ -6,6 +6,7 @@ import { sound } from '../audio/sound';
 import { failureText, wallet } from '../net/profile';
 import { DIE_SCENE, GRADE_NAME, abilities, amount, cardName, cardView, characterName, coin, dieAbilities, diePicture, dieScene, isHero, luckByGrade, outfitUrl, shard, stars } from './card';
 import { googlePart } from './account';
+import { liveDie } from './livedie';
 import { el, reducedMotion, sleep } from './dom';
 import { backdrop } from './voyage';
 import { say } from '../i18n';
@@ -250,13 +251,8 @@ class Shop {
       b.addEventListener('click', () => this.cardSheet(id));
       return b;
     };
-    const heroes = HERO_IDS.map((h) => {
-      const id: CardId = `${h}-mythic`;
-      if (CARDS.includes(id)) return slot(id);
-      return el('div', { class: 'shop__slot is-soon' }, cardView(h, 'mythic', { missing: true }), el('span', { class: 'shop__worn' }, say('Coming soon')));
-    });
     return [
-      el('section', { class: 'shop__row' }, el('h3', {}, say('Heroes'), el('small', {}, say`${mine} of ${CARDS.length} cards`)), el('div', { class: 'shop__cards' }, ...heroes)),
+      el('section', { class: 'shop__row' }, el('h3', {}, say('Heroes'), el('small', {}, say`${mine} of ${CARDS.length} cards`)), el('div', { class: 'shop__cards' }, ...HERO_IDS.map((h) => slot(`${h}-mythic`)))),
       ...TOKEN_IDS.map((t) => el('section', { class: 'shop__row shop__row--three' }, el('h3', {}, TOKEN_NAME[t]), el('div', { class: 'shop__cards' }, ...(['legend', 'epic', 'rare'] as const).map((g) => slot(`${t}-${g}`))))),
     ];
   }
@@ -314,7 +310,7 @@ class Shop {
         return el(
           'section',
           { class: 'shop__die shop__die--scene', 'data-die': die },
-          dieScene(die),
+          dieScene(die, liveDie(die, true)),
           el(
             'div',
             { class: 'shop__about' },
@@ -325,14 +321,14 @@ class Shop {
             action,
           ),
         );
-      return el('section', { class: 'shop__die', 'data-die': die }, diePicture(die), el('div', { class: 'shop__about' }, el('h3', {}, DICE[die].name), dieAbilities(die), action));
+      return el('section', { class: 'shop__die', 'data-die': die }, liveDie(die), el('div', { class: 'shop__about' }, el('h3', {}, DICE[die].name), dieAbilities(die), action));
     });
   }
 
   private newDie(die: DieId): void {
     sound.play(die === 'genesis' || die === GM_DIE ? 'win' : 'set');
     const use = button(say('USE IT'), '', () => void this.run('equip', { loadout: { die } }).then(() => this.closeSheet()));
-    const sheet = this.openSheet('reveal is-open', DICE[die].name, el('h2', { class: 'reveal__word' }, `${DICE[die].name}!`), diePicture(die, { class: 'reveal__die' }), el('div', { class: 'reveal__buttons' }, use, button(say('LATER'), 'btn--ghost', () => this.closeSheet())));
+    const sheet = this.openSheet('reveal is-open', DICE[die].name, el('h2', { class: 'reveal__word' }, `${DICE[die].name}!`), liveDie(die, false, { class: 'reveal__die' }), el('div', { class: 'reveal__buttons' }, use, button(say('LATER'), 'btn--ghost', () => this.closeSheet())));
     sheet.dataset.grade = DIE_GRADE[die];
     use.focus({ preventScroll: true });
   }

@@ -5,8 +5,9 @@
 import * as THREE from 'three';
 import type { DieId } from '@dicenasty/engine';
 import { SHEET, crownTexture, emblemTexture, impactTexture, raysTexture, sealRing, sheetTexture, wingTexture } from './emblems';
+import { canvas, texture } from './brush';
 import { LOOKS, SHAPES } from './throwlooks';
-import type { Look, Shape } from './throwlooks';
+import type { Idle, Look, Shape } from './throwlooks';
 import type { Hit } from './tumble';
 
 const MOTES = 1_100;
@@ -16,6 +17,7 @@ const EMBLEMS = 8;
 const SPIKES = 18;
 const SAMPLES = 96;
 const WATER = 0.03;
+const STILL = new THREE.Vector3();
 /** Trails hang a little farther from the eye than the dice, so they never hide a number. */
 const BEHIND = 0.42;
 const EMBLEM_MS = 1_500;
@@ -271,6 +273,16 @@ const PILLARS: Partial<Record<DieId, { wide: number; tall: number; strong: numbe
 const flat = (fragment: string, uniforms: Record<string, unknown>, vertex = FLAT_VERTEX): THREE.ShaderMaterial =>
   new THREE.ShaderMaterial({ ...BLEND, vertexShader: vertex, fragmentShader: fragment, uniforms: Object.fromEntries(Object.entries(uniforms).map(([name, value]) => [name, { value }])) });
 
+/** A round light that fades evenly to nothing. */
+function poolTexture(): THREE.Texture {
+  const { c, ctx } = canvas(128);
+  const light = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  for (let i = 0; i <= 8; i++) light.addColorStop(i / 8, `rgb(255 255 255 / ${((1 - i / 8) ** 1.8).toFixed(3)})`);
+  ctx.fillStyle = light;
+  ctx.fillRect(0, 0, 128, 128);
+  return texture(c);
+}
+
 export class ThrowShow {
   readonly group = new THREE.Group();
   /** Fewer small shapes, for a phone that struggles. */
@@ -308,13 +320,18 @@ export class ThrowShow {
   private impactSize = 1;
   /** Whether this throw has struck the table yet. */
   private struck = false;
+  /** Light on the table around each resting die. */
+  private readonly pools: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[] = [];
+  /** Whether anything goes on around dice that lie still. */
+  private readonly lively: boolean;
   private ring?: THREE.Texture;
   private wingsAt = -1e9;
   private wingsSize = 1;
   /** From the dice toward the camera. */
   private readonly eye = new THREE.Vector3(1, 0, 1);
 
-  constructor(private readonly centre: THREE.Vector3) {
+  constructor(private readonly centre: THREE.Vector3, lively = true) {
+    this.lively = lively;
     const square = new THREE.PlaneGeometry(2, 2);
     const lay = (mesh: THREE.Object3D, order: number) => {
       mesh.renderOrder = order;
@@ -322,6 +339,13 @@ export class ThrowShow {
       this.group.add(mesh);
     };
 
+    const soft = poolTexture();
+    for (let i = 0; i < 2; i++) {
+      const mesh = new THREE.Mesh(square, new THREE.MeshBasicMaterial({ map: soft, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false }));
+      mesh.rotation.x = -Math.PI / 2;
+      lay(mesh, 0);
+      this.pools.push(mesh);
+    }
     for (let i = 0; i < WAVES; i++) {
       const mesh = new THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>(square, flat(WAVE_FRAGMENT, { k: 0, tier: 0, power: 1, seed: 0, one: new THREE.Color(), two: new THREE.Color() }));
       mesh.rotation.x = -Math.PI / 2;
@@ -413,6 +437,13 @@ export class ThrowShow {
     }
     const more = [this.wingLook.map, this.impact.mesh.material.map, this.crown.mesh.material.map, this.ring];
     return [this.moteMesh.material.uniforms.sheet.value as THREE.Texture, ...this.emblemMaps.values(), ...this.rayMaps.values(), ...more.filter((map): map is THREE.Texture => !!map)];
+  }
+
+  /** This kind lies on the table now. */
+  rest(kind: DieId): void {
+    this.kind = kind;
+    this.look = LOOKS[kind];
+    if (this.look.idle && this.lively) this.wake();
   }
 
   /** The dice leave the hand. */
@@ -640,8 +671,49 @@ export class ThrowShow {
     this.last = now;
     this.eye.copy(camera.position).sub(this.centre);
     if (this.flying) dice.forEach((die, i) => this.shed(i, die.position, camera.position, now, dt));
+    const idle = this.lively && this.look.idle;
+    if (idle && !this.flying) this.idle(idle, dice, now, dt);
+    this.pools.forEach((pool, i) => {
+      pool.visible = !!idle;
+      if (!idle) return;
+      const { x, y, z } = dice[i].position;
+      const { colour, strong, size } = idle.pool;
+      pool.position.set(x, WATER + 0.004 * (i + 1), z);
+      // It fades as the die leaves the table, and breathes while it lies there.
+      const near = clamp01(1.6 - y / 0.9);
+      pool.scale.setScalar(size * (1 + (1 - near) * 0.7));
+      pool.material.color.set(colour).multiplyScalar(strong * near * (0.84 + 0.16 * Math.sin(now / 620 + i)));
+    });
     const busy = [this.drawTrails(now, camera), this.drawMotes(now, dt, pixels), this.drawChips(now, dt), this.drawFlats(now), this.drawEmblems(now, dt), this.drawSpikes(now), this.drawRays(now, camera), this.drawWings(now, camera), this.drawStanding(now, camera)];
-    if (!this.flying && !busy.includes(true)) this.group.visible = false;
+    if (!this.flying && !idle && !busy.includes(true)) this.group.visible = false;
+  }
+
+  /** The quiet life around two dice that lie still. */
+  private idle({ shed, orbit }: Idle, dice: readonly THREE.Object3D[], now: number, dt: number): void {
+    dice.forEach(({ position: p, scale: { x: size } }, i) => {
+      const due = (s: object, rate: number): number => {
+        const owed = (this.owed[i].get(s) ?? 0) + rate * dt;
+        this.owed[i].set(s, owed % 1);
+        return Math.floor(owed);
+      };
+      if (!this.lite)
+        for (const s of shed)
+          for (let n = due(s, s.rate); n > 0; n--) {
+            // Around the die, never over its number.
+            const a = Math.random() * Math.PI * 2;
+            const far = (s.above ? 0.45 + Math.random() * 0.4 : 0.4 + Math.random() * 0.12) * size;
+            const from = new THREE.Vector3(p.x + Math.cos(a) * far, s.above ? p.y + (0.6 + Math.random() * 0.4) * size : WATER + 0.04 + Math.random() * 0.12, p.z + Math.sin(a) * far);
+            const speed = s.shape === 'smoke' ? new THREE.Vector3(Math.cos(a), 0, Math.sin(a)).multiplyScalar(0.12) : new THREE.Vector3((Math.random() - 0.5) * 0.16, s.above ? -0.05 : 0.1 + Math.random() * 0.16, (Math.random() - 0.5) * 0.16);
+            this.mote(s.shape, pick(s.colours), from, speed, s.life, s.size * size, s.fall);
+          }
+      if (!orbit) return;
+      // Two sparks on one tilted ring, each drawing a short tail.
+      for (let n = due(orbit, this.lite ? 24 : 46); n > 0; n--)
+        orbit.forEach((colour, k) => {
+          const a = now / 760 + k * Math.PI + i * 1.3;
+          this.mote('glow', colour, new THREE.Vector3(p.x + Math.cos(a) * 0.56 * size, p.y - 0.02 + Math.sin(a + 0.8) * 0.16 * size, p.z + Math.sin(a) * 0.56 * size), STILL, 620, 0.075 * size, 0);
+        });
+    });
   }
 
   /** Lengthens die `i`'s trail and drops shapes along it. */

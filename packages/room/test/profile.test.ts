@@ -1,3 +1,4 @@
+import { HERO_IDS } from '@dicenasty/engine';
 import { describe, expect, it } from 'vitest';
 import {
   CARDS,
@@ -25,7 +26,7 @@ import {
   splitCard,
   upgradeProfile,
 } from '../src';
-import type { Profile } from '../src';
+import type { CardId, Profile } from '../src';
 
 const DAY = 86_400_000;
 const NOON = Date.UTC(2026, 11, 23, 12);
@@ -72,7 +73,7 @@ describe('packs', () => {
   it('bring a Mythic within 80, and start counting again after one', () => {
     const p = rich();
     for (let i = 1; i < PACK.mythicWithin; i++) expect(splitCard(openPack(p, () => 0.99).card).grade).toBe('rare');
-    expect(openPack(p, () => 0.99).card).toBe('hana-mythic');
+    expect(splitCard(openPack(p, () => 0.99).card).grade).toBe('mythic');
     expect(p.dry).toBe(0);
     expect(splitCard(openPack(p, () => 0.99).card).grade).toBe('rare');
   });
@@ -89,9 +90,16 @@ describe('packs', () => {
     expect(why(() => craft(p, 'corgi-rare'))).toBe('owned');
   });
 
-  it('never hold a hero without art, by pack or by shards', () => {
-    expect(CARDS).toHaveLength(13);
-    expect(why(() => craft({ ...rich(), shards: 1e6 }, 'raka-mythic'))).toBe('unknown');
+  it('hold every hero, each as likely as the next', () => {
+    expect(CARDS).toHaveLength(16);
+    const random = rng(2);
+    const seen: Partial<Record<CardId, number>> = {};
+    for (let i = 0; i < 4_000; i++) {
+      const { card } = openPack({ ...rich(), cards: {}, dry: PACK.mythicWithin - 1 }, random);
+      seen[card] = (seen[card] ?? 0) + 1;
+    }
+    expect(Object.keys(seen).sort()).toEqual(HERO_IDS.map((h) => `${h}-mythic`).sort());
+    for (const n of Object.values(seen)) expect(n / 4_000).toBeCloseTo(0.25, 1);
   });
 });
 

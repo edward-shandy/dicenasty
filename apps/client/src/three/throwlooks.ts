@@ -17,6 +17,16 @@ export interface Shed {
   fall: number;
 }
 
+/** What goes on around a die that lies still. */
+export interface Idle {
+  /** Light on the table around its foot. */
+  pool: { colour: string; strong: number; size: number };
+  /** `rate` as above; from above it sinks past the die, otherwise it starts at its foot. */
+  shed: (Shed & { above?: boolean })[];
+  /** Two sparks that circle it, one of each colour. */
+  orbit?: [string, string];
+}
+
 export interface Look {
   /** Where the die stands, 0 (free) to 6 (the game master's): also picks its drawing in the trail and wave shaders. */
   tier: number;
@@ -30,6 +40,7 @@ export interface Look {
   emblem: 'none' | 'rest' | 'knocks';
   /** Shapes thrown up around the pair once it lies still. */
   finale: (Shed & { count: number; up: number; out: number })[];
+  idle?: Idle;
   /** ms the game waits on the result before the token walks. */
   hold: number;
   /** How dark the board turns around the landing, 0..1. */
@@ -64,6 +75,13 @@ export const LOOKS: Record<DieId, Look> = {
       { shape: 'leaf', colours: ['#12934f', '#46c46d', '#075f38'], count: 14, rate: 0, size: 0.24, life: 1_300, fall: 1, up: 1.9, out: 1.1 },
       { shape: 'coin', colours: ['#ffcf4d'], count: 6, rate: 0, size: 0.16, life: 900, fall: 5, up: 3, out: 1 },
     ],
+    idle: {
+      pool: { colour: '#3fe08c', strong: 0.34, size: 0.72 },
+      shed: [
+        { shape: 'glow', colours: ['#ffd76a', '#b8ffcf'], rate: 1.8, size: 0.07, life: 1_700, fall: -0.16 },
+        { shape: 'leaf', colours: ['#12934f', '#46c46d'], rate: 0.4, size: 0.15, life: 2_400, fall: 0.35, above: true },
+      ],
+    },
     hold: 240,
     dark: 0,
   },
@@ -83,6 +101,13 @@ export const LOOKS: Record<DieId, Look> = {
       { shape: 'flake', colours: ['#ffffff', '#c9eeff'], count: 34, rate: 0, size: 0.26, life: 1_700, fall: 1.1, up: 2.2, out: 1.6 },
       { shape: 'smoke', colours: ['#eefaff'], count: 12, rate: 0, size: 0.8, life: 1_100, fall: 0, up: 0.3, out: 2 },
     ],
+    idle: {
+      pool: { colour: '#7fd6ff', strong: 0.5, size: 0.85 },
+      shed: [
+        { shape: 'smoke', colours: ['#e4f6ff'], rate: 2.4, size: 0.4, life: 1_900, fall: 0 },
+        { shape: 'flake', colours: ['#ffffff', '#d3f1ff'], rate: 1.6, size: 0.13, life: 2_400, fall: 0.25, above: true },
+      ],
+    },
     hold: 320,
     dark: 0.16,
   },
@@ -103,6 +128,14 @@ export const LOOKS: Record<DieId, Look> = {
       { shape: 'glow', colours: ['#ffd05a', '#ff7a1a', '#ff4210'], count: 60, rate: 0, size: 0.12, life: 1_500, fall: 4.5, up: 5, out: 2.2 },
       { shape: 'smoke', colours: ['#54433f'], count: 9, rate: 0, size: 0.75, life: 1_400, fall: -0.5, up: 1, out: 0.7 },
     ],
+    idle: {
+      pool: { colour: '#ff5a14', strong: 0.75, size: 0.95 },
+      shed: [
+        { shape: 'glow', colours: ['#ffb52e', '#ff5a14'], rate: 7, size: 0.065, life: 1_500, fall: -0.75 },
+        { shape: 'flame', colours: ['#ff7a1a', '#ffb02e'], rate: 3, size: 0.2, life: 620, fall: -0.7 },
+        { shape: 'smoke', colours: ['#4a3a3c'], rate: 0.9, size: 0.36, life: 1_700, fall: -0.45 },
+      ],
+    },
     hold: 380,
     dark: 0.34,
   },
@@ -123,6 +156,13 @@ export const LOOKS: Record<DieId, Look> = {
       { shape: 'blossom', colours: ['#ffb3d5', '#ff8ec0'], count: 18, rate: 0, size: 0.46, life: 2_000, fall: 0.9, up: 2.6, out: 2.2 },
       { shape: 'glow', colours: ['#ff8fc6', '#ffd9a0'], count: 30, rate: 0, size: 0.13, life: 1_300, fall: -0.5, up: 1.4, out: 1.8 },
     ],
+    idle: {
+      pool: { colour: '#ff7dbb', strong: 0.55, size: 0.95 },
+      shed: [
+        { shape: 'petal', colours: ['#ff9cc8', '#ffd3e6', '#ff74b1'], rate: 2.6, size: 0.17, life: 3_000, fall: 0.3, above: true },
+        { shape: 'glow', colours: ['#ff8fc6', '#ffd9a0'], rate: 2, size: 0.07, life: 1_500, fall: -0.18 },
+      ],
+    },
     hold: 520,
     dark: 0.46,
   },
@@ -145,6 +185,15 @@ export const LOOKS: Record<DieId, Look> = {
       { shape: 'glow', colours: ['#ffb21f', '#ffe9ad', '#ff9ecb'], count: 70, rate: 0, size: 0.2, life: 1_600, fall: -0.7, up: 2, out: 2.3 },
       { shape: 'coin', colours: ['#ffcf4d'], count: 24, rate: 0, size: 0.2, life: 1_300, fall: 5, up: 5.2, out: 1.8 },
     ],
+    idle: {
+      pool: { colour: '#ffc44a', strong: 0.75, size: 1.15 },
+      shed: [
+        { shape: 'star', colours: ['#ffc62e', '#fff3c0', '#ff8fc4', '#7fdcff'], rate: 3.4, size: 0.2, life: 1_100, fall: -0.12 },
+        { shape: 'feather', colours: ['#ffffff', '#fff1c4'], rate: 0.45, size: 0.24, life: 3_200, fall: 0.28, above: true },
+        { shape: 'glow', colours: ['#ffb21f', '#ffe08a'], rate: 4, size: 0.08, life: 1_600, fall: -0.4 },
+      ],
+      orbit: ['#fff0b0', '#ff9ecb'],
+    },
     hold: 900,
     dark: 0.72,
   },
@@ -166,6 +215,14 @@ export const LOOKS: Record<DieId, Look> = {
       { shape: 'crown', colours: ['#ffd76a', '#fff0b8'], count: 16, rate: 0, size: 0.5, life: 1_900, fall: 0.7, up: 4.2, out: 2.8 },
       { shape: 'glow', colours: ['#8d3bff', '#c07bff', '#ffb52e'], count: 110, rate: 0, size: 0.19, life: 1_700, fall: -0.7, up: 2.2, out: 2.6 },
     ],
+    idle: {
+      pool: { colour: '#8b3dff', strong: 0.85, size: 1.25 },
+      shed: [
+        { shape: 'star', colours: ['#ffe3a0', '#ffffff', '#d3a2ff'], rate: 4, size: 0.21, life: 1_200, fall: -0.1 },
+        { shape: 'glow', colours: ['#a45bff', '#ffc94a'], rate: 5, size: 0.08, life: 1_700, fall: -0.42 },
+      ],
+      orbit: ['#ffd45e', '#c98bff'],
+    },
     hold: 1_050,
     dark: 0.78,
   },

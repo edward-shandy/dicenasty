@@ -586,7 +586,6 @@ export default {
   'You have this one, so it became': '持っているので変わりました：',
   '{0} shards': 'かけら{0}個',
   'Playing ✓': '使用中 ✓',
-  'Coming soon': '近日登場',
   'Heroes': 'ヒーロー',
   '{0} of {1} cards': 'カード {0}/{1}',
   'PLAY AS AN EXPLORER': '探検家でプレイ',

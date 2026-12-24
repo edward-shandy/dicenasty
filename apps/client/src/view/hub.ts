@@ -5,7 +5,7 @@ import type { Profile } from '@dicenasty/room';
 import { SKILL_ICON } from '../format';
 import type { Mood, Theme } from '../three/theme';
 import { wallet } from '../net/profile';
-import { GRADE_NAME, amount, bust, cardName, characterName, coin, diePicture, outfitUrl, shard } from './card';
+import { GRADE_NAME, amount, bust, cardName, characterName, coin, gleamingDie, outfitUrl, shard } from './card';
 import { el } from './dom';
 import { openNickname } from './account';
 import { ICON } from './icons';
@@ -116,12 +116,12 @@ export function renderHub(host: HTMLElement, theme: Theme, mood: Mood, actions: 
     }
     const ability = skillOf(look);
     skill.replaceChildren(el('b', {}, `${SKILL_ICON[ability]} ${SKILL_TEXT[ability].title}`), SKILL_TEXT[ability].text);
-    die.replaceChildren(diePicture(used), el('span', {}, DICE[used].name));
+    die.replaceChildren(gleamingDie(used), el('span', {}, DICE[used].name));
     die.setAttribute('aria-label', say`${DICE[used].name}. Choose your die`);
     // With only the plain die, the best one on sale invites.
     const shown = used === 'ivory' ? 'genesis' : used;
     dice.dataset.die = shown;
-    dice.replaceChildren(diePicture(shown));
+    dice.replaceChildren(gleamingDie(shown));
     shop.classList.toggle('has-news', (p?.coins ?? 0) >= PACK.price);
   };
   let up = false;

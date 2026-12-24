@@ -586,7 +586,6 @@ export default {
   'You have this one, so it became': 'Ya la tienes, así que se volvió',
   '{0} shards': '{0} fragmentos',
   'Playing ✓': 'En juego ✓',
-  'Coming soon': 'Próximamente',
   'Heroes': 'Héroes',
   '{0} of {1} cards': '{0} de {1} cartas',
   'PLAY AS AN EXPLORER': 'JUGAR CON UN EXPLORADOR',

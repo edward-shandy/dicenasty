@@ -1,7 +1,7 @@
 /** Painted textures of a throw: the sheet of small shapes, and the emblem each kind of die leaves on the water. */
 import * as THREE from 'three';
 import type { DieId } from '@dicenasty/engine';
-import { blossom, canvas, crownPath, crownTips, hash, loosePetal, texture } from './dice';
+import { blossom, canvas, crownPath, crownTips, hash, loosePetal, texture } from './brush';
 import { SHAPES } from './throwlooks';
 import type { Shape } from './throwlooks';
 

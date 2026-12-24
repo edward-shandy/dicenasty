@@ -12,7 +12,7 @@ import { el, sleep } from './view/dom';
 import type { BoardRenderer } from './view/renderer';
 import { PlayersView, type Seat } from './view/hud';
 import { preloadLandmark } from './view/landmarks';
-import { landingOn, moneyPin, rentPin, rentTimes, setBanner, setBroken, setCompleted, targetPin, type ColourSet } from './view/moments';
+import { choicePin, landingOn, moneyPin, rentPin, rentTimes, setBanner, setBroken, setCompleted, targetPin, type ColourSet } from './view/moments';
 import { Popups } from './view/popup';
 import { cornerBanner, isCorner, preloadCorner, type Corner } from './view/corners';
 import { standing } from './view/card';
@@ -173,7 +173,7 @@ export class Game {
       board.center.append(Object.assign(wordmark('sm', 'h2'), { className: 'wordmark wordmark--sm center__logo' }), this.prompt, board.dice.el, this.roll.el, this.autoPanel.card, this.actions, this.log);
       host.replaceChildren(el('main', { class: 'table' }, this.players.el, board.el), this.toasts, this.autoPanel.warning);
     }
-    this.board.onTileClick = (tile) => this.act({ type: 'PICK_TILE', playerId: this.decider, tile });
+    this.board.onTileClick = (tile, sure) => this.choose?.(tile, sure);
     this.board.onTileInspect = (tile) => {
       if (!this.popups.open) this.popups.detail(this.state, tile);
     };
@@ -400,6 +400,7 @@ export class Game {
   private async next(): Promise<void> {
     if (this.gone) return;
     const s = this.state;
+    this.unchoose();
     this.actions.replaceChildren();
     if (!this.online) this.deadline = null;
     this.auto.onChange();
@@ -489,8 +490,7 @@ export class Game {
           () => {
             this.popups.close();
             this.setPrompt(say`${me.name}, tap a tile to fly there`);
-            this.render(p.tiles);
-            this.actions.append(...this.tilePicker(p.tiles, say('Fly')), this.smallButton(say('Roll instead'), () => this.act({ type: 'ROLL', playerId: p.playerId })));
+            this.pickOnBoard(p.tiles, say('Fly'), this.smallButton(say('Roll instead'), () => this.act({ type: 'ROLL', playerId: p.playerId })));
           },
           () => this.act({ type: 'ROLL', playerId: p.playerId }),
         );
@@ -506,18 +506,15 @@ export class Game {
         return;
       case 'FREE_UPGRADE':
         this.setPrompt(say('Pick a country to upgrade for free'));
-        this.render(p.tiles);
-        this.actions.append(...this.tilePicker(p.tiles, say('Upgrade')), this.smallButton(say('Skip'), () => this.act({ type: 'PASS', playerId: p.playerId })));
+        this.pickOnBoard(p.tiles, say('Upgrade'), this.smallButton(say('Skip'), () => this.act({ type: 'PASS', playerId: p.playerId })));
         return;
       case 'DEAL':
         this.setPrompt(say('Trade Deal: pick a country to buy at cost'));
-        this.render(p.tiles);
-        this.actions.append(...this.tilePicker(p.tiles, say('Buy'), (t) => `${tileName(t)} · ${money(investedValue(s, t))}`), this.smallButton(say('Skip'), () => this.act({ type: 'PASS', playerId: p.playerId })));
+        this.pickOnBoard(p.tiles, say('Buy'), this.smallButton(say('Skip'), () => this.act({ type: 'PASS', playerId: p.playerId })), (t) => money(investedValue(s, t)));
         return;
       case 'TYPHOON':
         this.setPrompt(say("Typhoon: pick a rival's country to hit"));
-        this.render(p.tiles);
-        this.actions.append(...this.tilePicker(p.tiles, say('Strike')), this.smallButton(say('Skip'), () => this.act({ type: 'PASS', playerId: p.playerId })));
+        this.pickOnBoard(p.tiles, say('Strike'), this.smallButton(say('Skip'), () => this.act({ type: 'PASS', playerId: p.playerId })));
         return;
     }
   }
@@ -579,6 +576,7 @@ export class Game {
   /** Applies an action, animates what happened, then moves on to the next decision. */
   async act(action: Action): Promise<void> {
     if (this.busy || this.waiting || this.gone) return;
+    this.unchoose();
     tips.hide();
     if (this.online) {
       this.waiting = true;
@@ -1060,11 +1058,56 @@ export class Game {
     this.tickTimer();
   }
 
-  /** Keyboard-friendly alternative to clicking a tile on the board. */
-  private tilePicker(tiles: number[], verb: string, label: (tile: number) => string = tileName): HTMLElement[] {
-    const select = el('select', { class: 'picker', 'aria-label': say('Choose a tile') }, ...tiles.map((t) => el('option', { value: String(t) }, label(t))));
-    const go = this.smallButton(verb, () => this.act({ type: 'PICK_TILE', playerId: this.decider, tile: Number(select.value) }));
-    return [select, go];
+  /** What a click on an offered tile does, while tiles are offered. */
+  private choose: ((tile: number, sure: boolean) => void) | null = null;
+  /** Takes down the pin over the tile that was tapped. */
+  private unchoose = (): void => {};
+
+  /**
+   * Offers tiles on the board itself. A mouse picks at once; a tap first names the tile it hit, and a second tap or
+   * the button settles it. The list is there for the keyboard and shows only while it has the focus.
+   */
+  private pickOnBoard(tiles: number[], verb: string, other: HTMLElement, note: (tile: number) => string | null = () => null): void {
+    const zoom = this.board.zoom ?? 1;
+    // Nothing on offer may lie outside the screen.
+    if (zoom > 1) this.board.setZoom?.(1);
+    this.render(tiles);
+    const go = el('button', { class: 'btn btn--small picker__go', type: 'button', hidden: '' });
+    const select = el('select', { class: 'picker', 'aria-label': say('Choose a tile') }, ...tiles.map((t) => el('option', { value: String(t) }, [tileName(t), note(t)].filter(Boolean).join(' · '))));
+    let chosen = -1;
+    let unpin = (): void => {};
+    const settle = (tile: number): void => {
+      this.unchoose();
+      if (zoom > 1) this.board.setZoom?.(zoom);
+      void this.act({ type: 'PICK_TILE', playerId: this.decider, tile });
+    };
+    const mark = (tile: number): void => {
+      chosen = tile;
+      unpin();
+      unpin = this.board.pin(tile, choicePin(tile, note(tile)));
+      this.board.target(tile);
+      select.value = String(tile);
+      go.textContent = `${verb}: ${tileName(tile)}`;
+      go.hidden = false;
+    };
+    this.unchoose = () => {
+      this.unchoose = () => {};
+      this.choose = null;
+      this.bottom.classList.remove('is-picking');
+      unpin();
+      this.board.target(null);
+    };
+    this.choose = (tile, sure) => {
+      if (sure || tile === chosen) return settle(tile);
+      tips.hide();
+      sound.play('target');
+      mark(tile);
+    };
+    go.addEventListener('click', () => settle(chosen));
+    select.addEventListener('change', () => mark(Number(select.value)));
+    select.addEventListener('focus', () => chosen < 0 && mark(Number(select.value)));
+    this.actions.append(select, go, other);
+    this.bottom.classList.add('is-picking');
   }
 
   private smallButton(label: string, onClick: () => void): HTMLButtonElement {

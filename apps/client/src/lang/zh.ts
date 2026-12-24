@@ -586,7 +586,6 @@ export default {
   'You have this one, so it became': '你已拥有，因此变成了',
   '{0} shards': '{0} 碎片',
   'Playing ✓': '使用中 ✓',
-  'Coming soon': '即将推出',
   'Heroes': '英雄',
   '{0} of {1} cards': '卡牌 {0}/{1}',
   'PLAY AS AN EXPLORER': '使用探险家',

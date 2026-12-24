@@ -84,6 +84,10 @@ export function targetPin(steps: number, index: number, landing: Landing): HTMLE
   );
 }
 
+/** The marker over the tile a finger picked, so the player can see which one it hit. */
+export const choicePin = (index: number, note: string | null): HTMLElement =>
+  el('div', { class: 'pin pin--target pin--choice' }, el('span', { class: 'pin__text' }, el('span', { class: 'pin__name' }, art(index), tileName(index)), note ? el('span', { class: 'pin__note num' }, note) : null));
+
 /** A big amount of money rising from a tile. */
 export function moneyPin(amount: number, label: string, times = 1): HTMLElement {
   return el(

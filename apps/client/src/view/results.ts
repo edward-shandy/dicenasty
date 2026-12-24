@@ -255,7 +255,7 @@ export class Results {
         { class: ['results__row', p.id === state.winner!.playerId && place !== null && 'is-first', here.length === 1 && here[0] === p.id && 'is-you'], style: `--i:${i};--pc:${TOKEN_COLOR[p.token]};--part:${p.bankrupt ? 0 : Math.max(0.02, worth / top)}` },
         place === null ? null : el('span', { class: 'results__place num' }, String(place)),
         el('span', { class: 'results__face', 'aria-hidden': 'true' }, bust(p)),
-        el('span', { class: 'results__name' }, p.name, here.length === 1 && here[0] === p.id ? el('em', {}, say('You')) : null),
+        el('span', { class: 'results__name' }, el('span', {}, p.name), here.length === 1 && here[0] === p.id ? el('em', {}, say('You')) : null),
         p.bankrupt ? el('b', { class: 'results__out' }, ...(out ? [say('Out'), el('span', {}, say` in round ${out}`), el('i', { 'aria-hidden': 'true' }, ` R${out}`)] : [say('Bankrupt')])) : counting(worth, 1_100 + i * 160),
       );
       this.rows.set(p.id, node);

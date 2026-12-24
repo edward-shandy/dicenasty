@@ -7,11 +7,8 @@ export type CardId = `${CharacterId}-${Grade}`;
 export const TOKEN_IDS = Object.keys(SKILL_OF) as TokenId[];
 const TOKEN_GRADES = ['rare', 'epic', 'legend'] as const;
 
-/** Heroes that already have their art and piece; the others are announced but can't be won yet. */
-export const READY_HEROES: readonly HeroId[] = ['hana'];
-
-/** Every card that can be won right now. */
-export const CARDS: readonly CardId[] = [...TOKEN_IDS.flatMap((t) => TOKEN_GRADES.map((g): CardId => `${t}-${g}`)), ...READY_HEROES.map((h): CardId => `${h}-mythic`)];
+/** Every card there is to win. */
+export const CARDS: readonly CardId[] = [...TOKEN_IDS.flatMap((t) => TOKEN_GRADES.map((g): CardId => `${t}-${g}`)), ...HERO_IDS.map((h): CardId => `${h}-mythic`)];
 
 export const splitCard = (id: CardId): { character: CharacterId; grade: Grade } => {
   const [character, grade] = id.split('-') as [CharacterId, Grade];

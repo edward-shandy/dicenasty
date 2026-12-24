@@ -586,7 +586,6 @@ export default {
   'You have this one, so it became': 'Kamu sudah punya, jadi berubah menjadi',
   '{0} shards': '{0} serpihan',
   'Playing ✓': 'Dipakai ✓',
-  'Coming soon': 'Segera hadir',
   'Heroes': 'Hero',
   '{0} of {1} cards': '{0} dari {1} kartu',
   'PLAY AS AN EXPLORER': 'MAIN SEBAGAI PENJELAJAH',

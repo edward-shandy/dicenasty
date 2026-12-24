@@ -184,13 +184,16 @@ for (const mesh of gltf.meshes) {
     // Faces keep every triangle: they are what people look at, and small already.
     if (!p.targets && indices.length > 900) {
       const uv = attributes.TEXCOORD_0 ?? new Float32Array(count * 2);
-      const guide = new Float32Array(count * 5);
+      // Painted parts keep their pattern in the corners, so colour counts as much as shape.
+      const colour = attributes.COLOR_0;
+      const guide = new Float32Array(count * 8);
       for (let i = 0; i < count; i++) {
-        guide.set(attributes.NORMAL.subarray(i * 3, i * 3 + 3), i * 5);
-        guide.set(uv.subarray(i * 2, i * 2 + 2), i * 5 + 3);
+        guide.set(attributes.NORMAL.subarray(i * 3, i * 3 + 3), i * 8);
+        guide.set(uv.subarray(i * 2, i * 2 + 2), i * 8 + 3);
+        if (colour) for (let k = 0; k < 3; k++) guide[i * 8 + 5 + k] = Math.sqrt(colour[i * 4 + k]);
       }
       const target = Math.floor((indices.length * Number(keep)) / 3) * 3;
-      [indices] = Simplifier.simplifyWithAttributes(indices, attributes.POSITION, 3, guide, 5, [0.4, 0.4, 0.4, 1.2, 1.2], null, target, 0.02);
+      [indices] = Simplifier.simplifyWithAttributes(indices, attributes.POSITION, 3, guide, 8, [0.4, 0.4, 0.4, 1.2, 1.2, 1, 1, 1], null, target, 0.02);
     }
     after += indices.length / 3;
     return { ...p, ...writePrimitive(indices, attributes, p.targets?.map((t) => read(t.POSITION))) };
