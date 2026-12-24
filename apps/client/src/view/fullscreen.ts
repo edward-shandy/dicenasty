@@ -1,4 +1,5 @@
 import { el } from './dom';
+import { say } from '../i18n';
 
 // Same approach as Chef Intern: the Fullscreen API where it exists, and on an iPhone (which only lets videos go
 // full screen) a card explaining Add to Home Screen, which opens the game as an app with no browser bars.
@@ -45,7 +46,7 @@ if (typeof window !== 'undefined') {
 
 /** Whether the game can still go on this device's Home Screen (or, on a computer, among its apps). */
 export const installOffered = (): boolean => !installed() && (prompt !== null || phone());
-export const installLabel = (): string => (phone() ? 'Add to Home Screen' : 'Install app');
+export const installLabel = (): string => (phone() ? say('Add to Home Screen') : say('Install app'));
 /** Tells when `installOffered` may have changed; returns a function that stops it. */
 export function onInstallChange(run: () => void): () => void {
   installListeners.add(run);
@@ -103,22 +104,22 @@ function showHomeScreenTip(): void {
     span.innerHTML = markup;
     return span;
   };
-  const close = el('button', { class: 'btn', type: 'button' }, 'GOT IT');
+  const close = el('button', { class: 'btn', type: 'button' }, say('GOT IT'));
   const modal = el(
     'div',
     { class: 'modal modal--fs' },
     el(
       'div',
       { class: 'postcard fs-tip', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'fs-title' },
-      el('div', { class: 'ribbon', id: 'fs-title' }, 'Play it like an app'),
+      el('div', { class: 'ribbon', id: 'fs-title' }, say('Play it like an app')),
       el(
         'ol',
         { class: 'fs-tip__steps' },
-        apple() ? step(svgIcon(SHARE_ICON), 'Tap Share', 'On newer iPhones it is in the menu beside the address') : step(svgIcon(DOTS_ICON), 'Open the browser menu'),
-        step(svgIcon(ADD_ICON), 'Add to Home Screen', apple() ? 'Behind “View More” if you can\'t see it' : 'Or “Install app”'),
-        step(el('span', { class: 'fs-tip__icon' }, el('img', { src: '/apple-touch-icon.png', alt: '' })), 'Open it from your Home Screen'),
+        apple() ? step(svgIcon(SHARE_ICON), say('Tap Share'), say('On newer iPhones it is in the menu beside the address')) : step(svgIcon(DOTS_ICON), say('Open the browser menu')),
+        step(svgIcon(ADD_ICON), say('Add to Home Screen'), apple() ? say('Behind “View More” if you can\'t see it') : say('Or “Install app”')),
+        step(el('span', { class: 'fs-tip__icon' }, el('img', { src: '/apple-touch-icon.png', alt: '' })), say('Open it from your Home Screen')),
       ),
-      el('p', { class: 'postcard__sub' }, 'It then opens full screen: no address bar, no tabs, more board.'),
+      el('p', { class: 'postcard__sub' }, say('It then opens full screen: no address bar, no tabs, more board.')),
       el('div', { class: 'postcard__actions' }, close),
     ),
   );

@@ -3,6 +3,7 @@ import { EMOTES } from '@dicenasty/room';
 import type { Emote } from '@dicenasty/room';
 import { el } from './dom';
 import { EMOTE_TEXT, face } from './feelings';
+import { say } from '../i18n';
 
 const STAY_MS = 2_600;
 
@@ -25,7 +26,7 @@ export class Emotes {
     if (this.wheel) return this.close();
     const wheel = el(
       'div',
-      { class: 'emotes', role: 'dialog', 'aria-label': 'Send an emote' },
+      { class: 'emotes', role: 'dialog', 'aria-label': say('Send an emote') },
       ...EMOTES.map((e) => {
         const b = el('button', { class: 'emotes__item', type: 'button', 'aria-label': EMOTE_TEXT[e] }, face(this.who, e), el('span', { 'aria-hidden': 'true' }, EMOTE_TEXT[e]));
         b.addEventListener('click', () => {

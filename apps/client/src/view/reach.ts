@@ -5,16 +5,17 @@ import { el } from './dom';
 import { face } from './feelings';
 import { FLAG_URL } from './flags';
 import { TEAM } from './teams';
+import { say } from '../i18n';
 
 /** Short names for the wins that come from owning places. */
-export const WIN_NAME: Partial<Record<WinReason, string>> = { TRIPLE_CROWN: 'Triple Crown', SIDE_SWEEP: 'Side Sweep', WONDER_COLLECTOR: 'Tourism Monopoly' };
+export const WIN_NAME: Partial<Record<WinReason, string>> = { TRIPLE_CROWN: say('Triple Crown'), SIDE_SWEEP: say('Side Sweep'), WONDER_COLLECTOR: say('Tourism Monopoly') };
 
 const sideName = (state: GameState, id: PlayerId): string => {
   const { name, team } = playerById(state, id);
   return team === undefined ? name : TEAM[team].name;
 };
 
-const listed = (names: string[]): string => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`);
+const listed = (names: string[]): string => (names.length < 2 ? names.join('') : say`${names.slice(0, -1).join(', ')} or ${names.at(-1)}`);
 
 const emblem = (index: number): HTMLElement => {
   const tile = tileAt(index);
@@ -38,13 +39,13 @@ export const spoiled = (before: GameState, after: GameState): NewReach[] => (aft
 /** What one tile would do for `me` beyond its rent: win it, stop a rival, or finish a set. */
 export function stake(state: GameState, me: PlayerId, tile: number): { kind: 'win' | 'stop' | 'set'; text: string } | null {
   const mine = reaches(state, me).find((r) => r.tile === tile);
-  if (mine) return { kind: 'win', text: `This wins you the match: ${WIN_NAME[mine.reason]}!` };
+  if (mine) return { kind: 'win', text: say`This wins you the match: ${WIN_NAME[mine.reason]}!` };
   for (const h of hunters(state)) {
     const theirs = !allied(state, h.playerId, me) && h.reaches.find((r) => r.tile === tile);
-    if (theirs) return { kind: 'stop', text: `Stops ${sideName(state, h.playerId)}'s ${WIN_NAME[theirs.reason]}!` };
+    if (theirs) return { kind: 'stop', text: say`Stops ${sideName(state, h.playerId)}'s ${WIN_NAME[theirs.reason]}!` };
   }
   const t = tileAt(tile);
-  if (isCountry(t) && GROUPS[t.group].every((i) => i === tile || heldBySide(state, me, i))) return { kind: 'set', text: 'Completes your colour set: rent ×2!' };
+  if (isCountry(t) && GROUPS[t.group].every((i) => i === tile || heldBySide(state, me, i))) return { kind: 'set', text: say('Completes your colour set: rent ×2!') };
   return null;
 }
 
@@ -72,8 +73,8 @@ export function reachBanner(state: GameState, { playerId, reaches: found }: NewR
     el(
       'div',
       { class: 'reach__text' },
-      el('b', { class: 'reach__title' }, 'One step away!'),
-      el('span', { class: 'reach__who' }, mine ? `Get ${listed(names)} and you win` : `${who} wins with ${listed(names)}`),
+      el('b', { class: 'reach__title' }, say('One step away!')),
+      el('span', { class: 'reach__who' }, mine ? say`Get ${listed(names)} and you win` : say`${who} wins with ${listed(names)}`),
       el('span', { class: 'reach__why' }, el('span', { class: 'reach__flags', 'aria-hidden': 'true' }, ...tiles.slice(0, 3).map((r) => emblem(r.tile))), WIN_NAME[reason] ?? ''),
     ),
     el('div', { class: 'reach__tape', 'aria-hidden': 'true' }),

@@ -21,12 +21,14 @@ import { failureText, wallet } from './net/profile';
 import { Results, knockedOut, outcomeFor } from './view/results';
 import { Tally } from './view/tally';
 import { tips, type TipId } from './view/tips';
+import { oldNews } from './net/catchup';
 import type { StateMessage } from './net/online';
 import { TURN_MS } from '@dicenasty/room';
 import type { Emote, Reward, RoomView } from '@dicenasty/room';
 import { Emotes } from './view/emotes';
 import { feelings } from './view/feelings';
 import { WIN_NAME, crownPin, hunters, reachBanner, spoiled } from './view/reach';
+import { say } from './i18n';
 
 /** How an online game talks to its room; the server runs the engine, so moves are sent rather than applied. */
 export interface OnlineLink {
@@ -85,7 +87,7 @@ export class Game {
   private readonly popups: Popups;
   private readonly prompt = el('div', { class: 'prompt', 'aria-live': 'polite' });
   private readonly actions = el('div', { class: 'center__actions' });
-  private readonly log = el('ol', { class: 'log', 'aria-label': 'Game log' });
+  private readonly log = el('ol', { class: 'log', 'aria-label': say('Game log') });
   private readonly toasts = el('div', { class: 'toasts', 'aria-live': 'polite' });
   /** Online: a move was sent and the server's answer hasn't arrived yet. */
   private waiting = false;
@@ -217,7 +219,10 @@ export class Game {
       this.popups.dismiss?.();
     }
     const late = on && this.deadline !== null && this.deadline - performance.now() < 500;
-    this.toast(on ? `${late ? "⏰ Time's up! " : '🤖 '}Auto play is on${this.here.length > 1 ? ` for ${this.seat(id).name}` : ''}` : `👋 Welcome back${this.here.length > 1 ? `, ${this.seat(id).name}` : ''}!`);
+    const who = this.seat(id).name;
+    const several = this.here.length > 1;
+    if (!on) this.toast(`👋 ${several ? say`Welcome back, ${who}!` : say('Welcome back!')}`);
+    else this.toast(`${late ? say("⏰ Time's up!") : '🤖'} ${several ? say`Auto play is on for ${who}` : say('Auto play is on')}`);
     if (this.busy || this.waiting || this.state.pending?.playerId !== id) return;
     this.popups.close();
     this.render();
@@ -343,7 +348,7 @@ export class Game {
   }
 
   start(): void {
-    this.addLog(this.online ? 'Online game started' : `Game started · seed ${this.seed}`);
+    this.addLog(this.online ? say('Online game started') : say`Game started · seed ${this.seed}`);
     this.timerLoop = window.setInterval(() => {
       this.tickTimer();
       this.watchIdle();
@@ -406,17 +411,17 @@ export class Game {
     const p = s.pending!;
     const me = playerById(s, p.playerId);
     const seat = this.seat(p.playerId);
-    this.setPrompt(`${me.name}'s turn`);
+    this.setPrompt(say`${me.name}'s turn`);
 
     if (this.online) {
       if (p.playerId !== this.online.you) {
         this.roll.setEnabled(false);
-        this.setPrompt(seat.bot ? `${me.name} is thinking…` : `Waiting for ${me.name}…`);
+        this.setPrompt(seat.bot ? say`${me.name} is thinking…` : say`Waiting for ${me.name}…`);
         return;
       }
       if (this.onAuto.has(p.playerId)) {
         this.roll.setEnabled(false);
-        this.setPrompt(`Auto play is thinking for ${me.name}…`);
+        this.setPrompt(say`Auto play is thinking for ${me.name}…`);
         return;
       }
     } else if (seat.bot || this.onAuto.has(p.playerId)) {
@@ -439,7 +444,7 @@ export class Game {
     switch (p.type) {
       case 'ROLL':
         sound.play('turn');
-        this.setPrompt(this.state.turn.doubles > 0 ? `Doubles! ${me.name}, roll again` : `${me.name}, roll the dice`);
+        this.setPrompt(this.state.turn.doubles > 0 ? say`Doubles! ${me.name}, roll again` : say`${me.name}, roll the dice`);
         this.roll.setEnabled(true);
         this.roll.focus();
         return;
@@ -476,22 +481,22 @@ export class Game {
         );
         return;
       case 'JET':
-        this.setPrompt(`${me.name}, where to?`);
+        this.setPrompt(say`${me.name}, where to?`);
         this.popups.jet(
           s,
           p,
           (tile) => this.act({ type: 'PICK_TILE', playerId: p.playerId, tile }),
           () => {
             this.popups.close();
-            this.setPrompt(`${me.name}, tap a tile to fly there`);
+            this.setPrompt(say`${me.name}, tap a tile to fly there`);
             this.render(p.tiles);
-            this.actions.append(...this.tilePicker(p.tiles, 'Fly'), this.smallButton('Roll instead', () => this.act({ type: 'ROLL', playerId: p.playerId })));
+            this.actions.append(...this.tilePicker(p.tiles, say('Fly')), this.smallButton(say('Roll instead'), () => this.act({ type: 'ROLL', playerId: p.playerId })));
           },
           () => this.act({ type: 'ROLL', playerId: p.playerId }),
         );
         return;
       case 'FESTIVAL':
-        this.setPrompt(`${me.name} throws a festival`);
+        this.setPrompt(say`${me.name} throws a festival`);
         this.popups.festival(
           s,
           p,
@@ -500,26 +505,26 @@ export class Game {
         );
         return;
       case 'FREE_UPGRADE':
-        this.setPrompt('Pick a country to upgrade for free');
+        this.setPrompt(say('Pick a country to upgrade for free'));
         this.render(p.tiles);
-        this.actions.append(...this.tilePicker(p.tiles, 'Upgrade'), this.smallButton('Skip', () => this.act({ type: 'PASS', playerId: p.playerId })));
+        this.actions.append(...this.tilePicker(p.tiles, say('Upgrade')), this.smallButton(say('Skip'), () => this.act({ type: 'PASS', playerId: p.playerId })));
         return;
       case 'DEAL':
-        this.setPrompt('Trade Deal: pick a country to buy at cost');
+        this.setPrompt(say('Trade Deal: pick a country to buy at cost'));
         this.render(p.tiles);
-        this.actions.append(...this.tilePicker(p.tiles, 'Buy', (t) => `${tileName(t)} · ${money(investedValue(s, t))}`), this.smallButton('Skip', () => this.act({ type: 'PASS', playerId: p.playerId })));
+        this.actions.append(...this.tilePicker(p.tiles, say('Buy'), (t) => `${tileName(t)} · ${money(investedValue(s, t))}`), this.smallButton(say('Skip'), () => this.act({ type: 'PASS', playerId: p.playerId })));
         return;
       case 'TYPHOON':
-        this.setPrompt("Typhoon: pick a rival's country to hit");
+        this.setPrompt(say("Typhoon: pick a rival's country to hit"));
         this.render(p.tiles);
-        this.actions.append(...this.tilePicker(p.tiles, 'Strike'), this.smallButton('Skip', () => this.act({ type: 'PASS', playerId: p.playerId })));
+        this.actions.append(...this.tilePicker(p.tiles, say('Strike')), this.smallButton(say('Skip'), () => this.act({ type: 'PASS', playerId: p.playerId })));
         return;
     }
   }
 
   /** The way out of a match: back to the lobby's door, or to the players' page. */
   private get wayOut(): { label: string; run: () => void } {
-    return this.online ? { label: 'LEAVE ROOM', run: this.online.onLeave } : { label: 'CHANGE PLAYERS', run: () => this.onSetup(this.seats) };
+    return this.online ? { label: say('LEAVE ROOM'), run: this.online.onLeave } : { label: say('CHANGE PLAYERS'), run: () => this.onSetup(this.seats) };
   }
 
   /** The winner gets a moment on the board itself, then the results open over it. */
@@ -532,7 +537,7 @@ export class Game {
     this.emotes?.close();
     this.markReaches();
     this.popups.closeDetail();
-    this.setPrompt(`${team === undefined ? winner.name : TEAM[team].name} wins!`);
+    this.setPrompt(say`${team === undefined ? winner.name : TEAM[team].name} wins!`);
     for (const p of s.players) standing(p, outcome === 'defeat' ? 'lose' : 'win');
     sound.play(outcome === 'defeat' ? 'lose' : 'win');
     for (const p of s.players.filter((x) => (team === undefined ? x.id === playerId : x.team === team && !x.bankrupt))) {
@@ -590,7 +595,7 @@ export class Game {
     } catch (err) {
       if (!(err instanceof RuleError)) throw err;
       console.warn(err.message);
-      this.toast("That move isn't allowed right now");
+      this.toast(say("That move isn't allowed right now"));
       return;
     }
     this.busy = true;
@@ -618,7 +623,7 @@ export class Game {
   rejected(message: string): void {
     if (!this.waiting) return;
     this.waiting = false;
-    this.toast(message);
+    this.toast(say(message));
     void this.next();
   }
 
@@ -626,6 +631,7 @@ export class Game {
     this.draining = true;
     this.busy = true;
     await this.board.opened;
+    let hurried = false;
     while (this.inbox.length && !this.gone) {
       const msg = this.inbox.shift()!;
       this.popups.close();
@@ -636,6 +642,19 @@ export class Game {
       const missed = msg.version > this.version && msg.state.players.some((p) => p.position !== 0);
       this.state = msg.state;
       this.version = msg.version;
+      if (!msg.sync && oldNews(msg, this.inbox, performance.now())) {
+        if (!hurried) this.toast(say('⏩ Catching up with the table'));
+        hurried = true;
+        // Not shown, but it still counts for the feats and the log.
+        for (const event of msg.state.events) {
+          this.tally.add(event, msg.state.round);
+          const line = describe(event, msg.state);
+          if (line) this.addLog(line);
+        }
+        this.render();
+        continue;
+      }
+      hurried = false;
       if (msg.sync) {
         // Whatever happened in between was not seen here, so there are no feats to hand out.
         if (missed) this.tally.complete = false;
@@ -721,7 +740,7 @@ export class Game {
     if (next.winner) return;
     for (const r of spoiled(before, next)) {
       const { name, team } = playerById(next, r.playerId);
-      this.toast(`😮‍💨 ${team === undefined ? name : TEAM[team].name}'s ${WIN_NAME[r.reaches[0].reason]} is off`);
+      this.toast(say`😮‍💨 ${team === undefined ? name : TEAM[team].name}'s ${WIN_NAME[r.reaches[0].reason]} is off`);
     }
     for (const r of newReaches(before, next)) {
       if (this.gone) return;
@@ -743,7 +762,7 @@ export class Game {
     const name = (id: PlayerId) => playerById(next, id).name;
     switch (e.type) {
       case 'ROLLED':
-        this.setPrompt(`${name(e.playerId)} rolls${e.roll.aim ? ` (aiming ${e.roll.aim})` : ''}…`);
+        this.setPrompt(e.roll.aim ? say`${name(e.playerId)} rolls (aiming ${e.roll.aim === 'odd' ? say('ODD') : say('EVEN')})…` : say`${name(e.playerId)} rolls…`);
         return this.board.rollDice(e.roll.dice, playerById(next, e.playerId).gear?.die);
       case 'MOVED': {
         const tile = BOARD[e.to];
@@ -759,7 +778,7 @@ export class Game {
         sound.play('coin');
         this.players.feel(e.playerId, 'happy');
         this.players.floatCash(e.playerId, e.amount);
-        this.toast(`🎲 ${DICE[e.die].ability?.title ?? DICE[e.die].name} pays ${name(e.playerId)} ${money(e.amount)}`);
+        this.toast(say`🎲 ${DICE[e.die].ability?.title ?? DICE[e.die].name} pays ${name(e.playerId)} ${money(e.amount)}`);
         return sleep(400);
       case 'LUCK':
         return this.showLuck(e, next);
@@ -790,19 +809,19 @@ export class Game {
         this.board.coins(e.playerId, e.ownerId);
         this.players.floatCash(e.playerId, -e.amount);
         this.players.floatCash(e.ownerId, e.amount);
-        this.toast(`${name(e.playerId)} paid ${money(e.amount)} rent to ${name(e.ownerId)}`);
-        this.showPin(e.tile, moneyPin(-e.amount, 'Rent', rentTimes(this.before, e.tile)), 1_300);
+        this.toast(say`${name(e.playerId)} paid ${money(e.amount)} rent to ${name(e.ownerId)}`);
+        this.showPin(e.tile, moneyPin(-e.amount, say('Rent'), rentTimes(this.before, e.tile)), 1_300);
         return sleep(900);
       case 'FREE_STAY':
         this.board.flash(e.tile);
-        this.toast(`🤝 ${name(e.playerId)} stays at ${name(e.ownerId)}'s place for free`);
+        this.toast(say`🤝 ${name(e.playerId)} stays at ${name(e.ownerId)}'s place for free`);
         return sleep(600);
       case 'LIFELINE':
         sound.play('coin');
         this.board.coins(e.partnerId, e.playerId);
         this.players.floatCash(e.partnerId, -e.amount);
         this.players.floatCash(e.playerId, e.amount);
-        this.toast(`🛟 ${name(e.partnerId)} covers ${money(e.amount)} for ${name(e.playerId)}. That works once a match`);
+        this.toast(say`🛟 ${name(e.partnerId)} covers ${money(e.amount)} for ${name(e.playerId)}. That works once a match`);
         return sleep(1_000);
       case 'TAKEOVER':
         sound.play('takeover');
@@ -810,11 +829,11 @@ export class Game {
         this.board.coins(e.playerId, e.fromId);
         this.players.floatCash(e.playerId, -e.cost);
         this.players.floatCash(e.fromId, e.cost);
-        this.toast(`${name(e.playerId)} took over ${tileName(e.tile)}!`);
+        this.toast(say`${name(e.playerId)} took over ${tileName(e.tile)}!`);
         await sleep(700);
         return this.checkSets(e.tile, next);
       case 'TAKEOVER_BLOCKED':
-        this.toast(`🛡️ ${name(e.ownerId)}'s shield blocked the takeover`);
+        this.toast(say`🛡️ ${name(e.ownerId)}'s shield blocked the takeover`);
         return sleep(700);
       case 'DEAL':
         sound.play('buy');
@@ -822,13 +841,13 @@ export class Game {
         this.board.coins(e.playerId, e.fromId);
         this.players.floatCash(e.playerId, -e.cost);
         this.players.floatCash(e.fromId, e.cost);
-        this.toast(`🤝 ${name(e.playerId)} bought ${tileName(e.tile)} in a Trade Deal`);
+        this.toast(say`🤝 ${name(e.playerId)} bought ${tileName(e.tile)} in a Trade Deal`);
         await sleep(700);
         return this.checkSets(e.tile, next);
       case 'DEMOLISHED':
         sound.play('takeover');
         this.board.flash(e.tile);
-        this.toast(`🌀 Typhoon hit ${tileName(e.tile)}`);
+        this.toast(say`🌀 Typhoon hit ${tileName(e.tile)}`);
         return sleep(700);
       case 'GIFT':
         sound.play('coin');
@@ -837,18 +856,18 @@ export class Game {
         this.players.floatCash(e.playerId, e.amount);
         return sleep(400);
       case 'INSURANCE_GAINED':
-        this.toast(`🧳 ${name(e.playerId)} is insured for the next rent`);
+        this.toast(say`🧳 ${name(e.playerId)} is insured for the next rent`);
         return sleep(400);
       case 'RENT_WAIVED':
         this.board.flash(e.tile);
-        this.toast(`🧳 Insurance paid ${name(e.playerId)}'s ${money(e.amount)} rent`);
+        this.toast(say`🧳 Insurance paid ${name(e.playerId)}'s ${money(e.amount)} rent`);
         return sleep(700);
       case 'SKILL':
         if (e.skill === 'HOMECOMING') {
           sound.play('coin');
           this.players.floatCash(e.playerId, e.amount);
         }
-        this.toast(`${SKILL_ICON[e.skill]} ${SKILL_TEXT[e.skill].title} ${e.skill === 'HOMECOMING' ? 'paid' : 'saved'} ${name(e.playerId)} ${money(e.amount)}`);
+        this.toast(`${SKILL_ICON[e.skill]} ${e.skill === 'HOMECOMING' ? say`${SKILL_TEXT[e.skill].title} paid ${name(e.playerId)} ${money(e.amount)}` : say`${SKILL_TEXT[e.skill].title} saved ${name(e.playerId)} ${money(e.amount)}`}`);
         return sleep(400);
       case 'WORLD_EVENT': {
         sound.play('turn');
@@ -857,12 +876,12 @@ export class Game {
         return shown;
       }
       case 'WORLD_EVENT_ENDED':
-        this.toast(`${WORLD_TEXT[e.event].title} is over`);
+        this.toast(say`${WORLD_TEXT[e.event].title} is over`);
         return sleep(400);
       case 'FESTIVAL':
         sound.play('festival');
         this.board.confetti(e.tile);
-        return this.showCorner('festival', e.playerId, next, `Festival in ${tileName(e.tile)}!`, `Rent there is now ×${e.multiplier}`);
+        return this.showCorner('festival', e.playerId, next, say`Festival in ${tileName(e.tile)}!`, say`Rent there is now ×${e.multiplier}`);
       case 'FORTUNE': {
         sound.play('fortune');
         // Online games can't wait on one player's click, so the card always closes on its own there.
@@ -878,16 +897,16 @@ export class Game {
         sound.play('rent');
         this.players.floatCash(e.playerId, -e.amount);
         this.board.coins(e.playerId, 'bank');
-        this.toast(`💰 ${name(e.playerId)} paid ${money(e.amount)} tax`);
+        this.toast(say`💰 ${name(e.playerId)} paid ${money(e.amount)} tax`);
         return sleep(500);
       case 'STRANDED':
         sound.play('stranded');
-        return this.showCorner('island', e.playerId, next, `${name(e.playerId)} is stranded!`, e.turns === 1 ? 'Off again after one turn' : `Up to ${e.turns} turns on the island`);
+        return this.showCorner('island', e.playerId, next, say`${name(e.playerId)} is stranded!`, e.turns === 1 ? say('Off again after one turn') : say`Up to ${e.turns} turns on the island`);
       case 'ESCAPED':
-        this.toast(`⛵ ${name(e.playerId)} sailed away`);
+        this.toast(say`⛵ ${name(e.playerId)} sailed away`);
         return sleep(400);
       case 'JET_READY':
-        return this.showCorner('jet', e.playerId, next, `${name(e.playerId)} has a jet!`, 'Next turn: fly anywhere');
+        return this.showCorner('jet', e.playerId, next, say`${name(e.playerId)} has a jet!`, say('Next turn: fly anywhere'));
       case 'SOLD':
         this.board.flash(e.tile);
         this.players.floatCash(e.playerId, e.amount);
@@ -896,7 +915,7 @@ export class Game {
         sound.play('takeover');
         for (const t of e.tiles) this.board.flash(t);
         this.board.coins(e.fromId, e.playerId);
-        this.toast(`🗝️ ${name(e.playerId)} gets ${e.tiles.length === 1 ? tileName(e.tiles[0]) : `all ${e.tiles.length} places`} of ${name(e.fromId)}`);
+        this.toast(say`🗝️ ${name(e.playerId)} gets ${e.tiles.length === 1 ? tileName(e.tiles[0]) : say`all ${e.tiles.length} places`} of ${name(e.fromId)}`);
         await sleep(1_200);
         const sets = new Map(e.tiles.map((t) => setCompleted(this.before, next, t)).flatMap((x) => (x ? [[x.group, x] as const] : [])));
         // Several sets at once get one party, for the dearest.
@@ -905,7 +924,7 @@ export class Game {
       }
       case 'BANKRUPT':
         sound.play('bankrupt');
-        this.toast(`💸 ${name(e.playerId)} went bankrupt`);
+        this.toast(say`💸 ${name(e.playerId)} went bankrupt`);
         await sleep(900);
         return this.tellKnockout(e.playerId, next);
       default:
@@ -973,7 +992,7 @@ export class Game {
     this.board.flash(tile);
     this.board.beam(tile, '#ffd34d');
     this.board.fountain(tile, id);
-    this.showPin(tile, moneyPin(amount, amount > ECONOMY.salary ? 'Gold Rush salary' : 'Salary', amount / ECONOMY.salary), 1_500);
+    this.showPin(tile, moneyPin(amount, amount > ECONOMY.salary ? say('Gold Rush salary') : say('Salary'), amount / ECONOMY.salary), 1_500);
     this.players.floatCash(id, amount);
     this.players.setCash(id, playerById(this.before, id).cash + amount);
     await sleep(850);
@@ -987,7 +1006,7 @@ export class Game {
   /** After a country changes hands: someone may have completed a colour set, or lost one. */
   private async checkSets(tile: number, next: GameState): Promise<void> {
     const loser = setBroken(this.before, next, tile);
-    if (loser) this.toast(`💔 ${playerById(next, loser).name} lost a colour set: rent there is back to normal`);
+    if (loser) this.toast(say`💔 ${playerById(next, loser).name} lost a colour set: rent there is back to normal`);
     const set = setCompleted(this.before, next, tile);
     if (set) await this.celebrateSet(next.properties[tile].owner, set, next);
   }
@@ -996,7 +1015,7 @@ export class Game {
   private async celebrateSet(id: PlayerId, set: ColourSet, next: GameState): Promise<void> {
     const player = playerById(next, id);
     const color = TOKEN_COLOR[player.token];
-    this.setPrompt(`${player.team === undefined ? player.name : TEAM[player.team].name} has a colour monopoly!`);
+    this.setPrompt(say`${player.team === undefined ? player.name : TEAM[player.team].name} has a colour monopoly!`);
     sound.play('set');
     // On a phone the tiles are too close together for all the rents at once, so each takes its turn.
     const small = matchMedia('(max-width: 820px), (max-height: 430px)').matches;
@@ -1023,10 +1042,10 @@ export class Game {
     const mine = WONDER_TILES.filter((t) => heldBySide(next, id, t));
     if (held < 4) {
       if (held > 1) for (const t of mine) this.board.flash(t);
-      this.toast(`${'★'.repeat(held)} ${TOURISM_NAME[held]}: ${name}'s Wonders now charge ${money(ECONOMY.wonderRent[held])}`);
+      this.toast(`${'★'.repeat(held)} ${TOURISM_NAME[held]}: ${say`${name}'s Wonders now charge ${money(ECONOMY.wonderRent[held])}`}`);
       return sleep(held > 1 ? 1_100 : 700);
     }
-    this.setPrompt(`${name} has a ${TOURISM_NAME[4]}!`);
+    this.setPrompt(say`${name} has a ${TOURISM_NAME[4]}!`);
     sound.play('festival');
     for (const t of mine) {
       if (this.gone) return;
@@ -1043,7 +1062,7 @@ export class Game {
 
   /** Keyboard-friendly alternative to clicking a tile on the board. */
   private tilePicker(tiles: number[], verb: string, label: (tile: number) => string = tileName): HTMLElement[] {
-    const select = el('select', { class: 'picker', 'aria-label': 'Choose a tile' }, ...tiles.map((t) => el('option', { value: String(t) }, label(t))));
+    const select = el('select', { class: 'picker', 'aria-label': say('Choose a tile') }, ...tiles.map((t) => el('option', { value: String(t) }, label(t))));
     const go = this.smallButton(verb, () => this.act({ type: 'PICK_TILE', playerId: this.decider, tile: Number(select.value) }));
     return [select, go];
   }

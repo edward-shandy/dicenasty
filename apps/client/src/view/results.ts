@@ -7,6 +7,7 @@ import { amount, bust, coin, standing } from './card';
 import { el, reducedMotion } from './dom';
 import type { Tally } from './tally';
 import { TEAM, TEAMS, teamBadge, teamWorth } from './teams';
+import { say } from '../i18n';
 
 export type Outcome = 'victory' | 'defeat' | 'winner';
 
@@ -28,27 +29,27 @@ export function standings(state: GameState, tally: Tally): Player[] {
   );
 }
 
-const ORDINAL = ['', '1st', '2nd', '3rd', '4th'];
+const ORDINAL = ['', say('1st'), say('2nd'), say('3rd'), say('4th')];
 
 /** One sentence that puts the result in numbers, from the side of the people playing here. */
 export function verdict(state: GameState, tally: Tally, here: readonly PlayerId[]): string {
   const { playerId, team } = state.winner!;
   const winner = playerById(state, playerId);
   const outcome = outcomeFor(state, here);
-  const rounds = `${state.round} round${state.round === 1 ? '' : 's'}`;
+  const rounds = state.round === 1 ? say`${state.round} round` : say`${state.round} rounds`;
   if (team !== undefined) {
     const lead = teamWorth(state, team) - teamWorth(state, (1 - team) as TeamId);
-    if (outcome !== 'defeat') return lead > 0 ? `${money(lead)} ahead after ${rounds}` : `Decided in ${rounds}`;
-    return lead > 0 ? `You were ${money(lead)} behind after ${rounds}` : `You were ahead on money, but the board was theirs`;
+    if (outcome !== 'defeat') return lead > 0 ? say`${money(lead)} ahead after ${rounds}` : say`Decided in ${rounds}`;
+    return lead > 0 ? say`You were ${money(lead)} behind after ${rounds}` : say(`You were ahead on money, but the board was theirs`);
   }
-  if (outcome !== 'defeat') return `Worth ${money(netWorth(state, winner))} after ${rounds}`;
+  if (outcome !== 'defeat') return say`Worth ${money(netWorth(state, winner))} after ${rounds}`;
   const me = playerById(state, here[0]);
-  if (here.length > 1) return `Decided in ${rounds}`;
+  if (here.length > 1) return say`Decided in ${rounds}`;
   const out = tally.outRound(me.id);
-  if (me.bankrupt) return out ? `You held on until round ${out}` : 'Bankrupt, but not beaten for good';
+  if (me.bankrupt) return out ? say`You held on until round ${out}` : say('Bankrupt, but not beaten for good');
   const place = ORDINAL[standings(state, tally).findIndex((p) => p.id === me.id) + 1];
   const gap = netWorth(state, winner) - netWorth(state, me);
-  return gap > 0 ? `You came ${place}, ${money(gap)} behind ${winner.name}` : `You came ${place}, richer than ${winner.name} but beaten on the board`;
+  return gap > 0 ? say`You came ${place}, ${money(gap)} behind ${winner.name}` : say`You came ${place}, richer than ${winner.name} but beaten on the board`;
 }
 
 /** Letters that drop in one after the other. */
@@ -140,17 +141,17 @@ export class Results {
     const heroes = stars.slice(0, 2);
     const color = heroes[0].team === undefined ? TOKEN_COLOR[heroes[0].token] : TEAM[heroes[0].team].color;
 
-    this.again = button('PLAY AGAIN', 'btn--gold results__again', () => actions.again(!this.ready));
-    this.lobby = actions.lobby ? short('TO LOBBY', 'first', actions.lobby) : null;
+    this.again = button(say('PLAY AGAIN'), 'btn--gold results__again', () => actions.again(!this.ready));
+    this.lobby = actions.lobby ? short(say('TO LOBBY'), 'first', actions.lobby) : null;
     if (this.lobby) this.lobby.hidden = true;
-    this.back = button('RESULTS', 'btn--gold btn--small results__back', () => this.toggle(true));
+    this.back = button(say('RESULTS'), 'btn--gold btn--small results__back', () => this.toggle(true));
     this.back.hidden = true;
     const awards = tally.awards(state);
-    const view = short('VIEW BOARD', 'first', () => this.toggle(false));
+    const view = short(say('VIEW BOARD'), 'first', () => this.toggle(false));
 
     this.el = el(
       'section',
-      { class: 'results', 'data-outcome': this.outcome, role: 'dialog', 'aria-modal': 'true', 'aria-label': lost ? 'Defeat' : `${who} wins`, style: `--side:${color}` },
+      { class: 'results', 'data-outcome': this.outcome, role: 'dialog', 'aria-modal': 'true', 'aria-label': lost ? say('Defeat') : say`${who} wins`, style: `--side:${color}` },
       el('div', { class: 'results__sky', 'aria-hidden': 'true' }),
       weather(this.outcome),
       el(
@@ -159,14 +160,14 @@ export class Results {
         el(
           'div',
           { class: 'results__show' },
-          bigWord(lost ? 'DEFEAT' : this.outcome === 'victory' ? 'VICTORY' : 'WINNER'),
+          bigWord(lost ? say('DEFEAT') : this.outcome === 'victory' ? say('VICTORY') : say('WINNER')),
           el(
             'div',
             { class: ['results__stage', heroes.length > 1 && 'is-pair'] },
             el('div', { class: 'results__podium', 'aria-hidden': 'true' }),
             ...heroes.map((p, i) => el('figure', { class: 'results__hero', style: `--pc:${TOKEN_COLOR[p.token]};--i:${i}` }, standing(p, lost ? 'lose' : 'win'), el('figcaption', {}, p.name))),
           ),
-          el('p', { class: 'results__why' }, el('b', {}, lost ? `${who} wins` : this.outcome === 'winner' || team !== undefined ? `${who} wins!` : WIN_TEXT[reason]), lost || this.outcome === 'winner' || team !== undefined ? el('span', {}, WIN_TEXT[reason]) : null),
+          el('p', { class: 'results__why' }, el('b', {}, lost ? say`${who} wins` : this.outcome === 'winner' || team !== undefined ? say`${who} wins!` : WIN_TEXT[reason]), lost || this.outcome === 'winner' || team !== undefined ? el('span', {}, WIN_TEXT[reason]) : null),
         ),
         el(
           'div',
@@ -177,7 +178,7 @@ export class Results {
           awards.length
             ? el(
                 'ul',
-                { class: 'results__awards', 'aria-label': 'Best feats' },
+                { class: 'results__awards', 'aria-label': say('Best feats') },
                 ...awards.map((a, i) => {
                   const p = playerById(state, a.playerId);
                   return el('li', { style: `--i:${i};--pc:${TOKEN_COLOR[p.token]}` }, el('i', { 'aria-hidden': 'true' }, a.icon), el('b', {}, a.title), el('span', {}, p.name), el('small', { class: 'num' }, a.value));
@@ -198,9 +199,9 @@ export class Results {
   /** What the match earned, or why it earned nothing. */
   setReward(reward: Reward | null): void {
     this.coins.hidden = false;
-    if (!reward) this.coins.replaceChildren('No connection, so this match earned no coins.');
-    else if (!reward.total) this.coins.replaceChildren(`You have earned all of today's coins ${reward.limit === 'solo' ? 'against bots. Online matches still pay.' : 'for matches. Come back tomorrow.'}`);
-    else this.coins.replaceChildren(coin(), el('b', { class: 'num' }, `+${amount(reward.total)}`), el('span', {}, reward.parts.map((x) => `${x.label} ${x.coins}`).join(' · ')), el('small', { class: 'num' }, `You have ${amount(reward.coins)}`));
+    if (!reward) this.coins.replaceChildren(say('No connection, so this match earned no coins.'));
+    else if (!reward.total) this.coins.replaceChildren(reward.limit === 'solo' ? say("You have earned all of today's coins against bots. Online matches still pay.") : say("You have earned all of today's coins for matches. Come back tomorrow."));
+    else this.coins.replaceChildren(coin(), el('b', { class: 'num' }, `+${amount(reward.total)}`), el('span', {}, reward.parts.map((x) => `${say(x.label)} ${x.coins}`).join(' · ')), el('small', { class: 'num' }, say`You have ${amount(reward.coins)}`));
   }
 
   /** Steps aside so the final board can be looked at, or comes back. */
@@ -231,8 +232,8 @@ export class Results {
     const left = this.startsAt === null ? null : Math.max(0, Math.ceil((this.startsAt - performance.now()) / 1000));
     this.again.classList.toggle('is-waiting', this.ready);
     this.again.replaceChildren(
-      el('span', {}, this.ready ? `READY${this.count}` : 'PLAY AGAIN'),
-      ...(left === null ? [] : [el('small', { class: 'num' }, this.ready ? `Starts in ${left} s` : `${this.count.trim()} ready · ${left} s`)]),
+      el('span', {}, this.ready ? say`READY${this.count}` : say('PLAY AGAIN')),
+      ...(left === null ? [] : [el('small', { class: 'num' }, this.ready ? say`Starts in ${left} s` : say`${this.count.trim()} ready · ${left} s`)]),
     );
     if (left) this.ticking = window.setTimeout(() => this.tick(), 250);
   }
@@ -254,8 +255,8 @@ export class Results {
         { class: ['results__row', p.id === state.winner!.playerId && place !== null && 'is-first', here.length === 1 && here[0] === p.id && 'is-you'], style: `--i:${i};--pc:${TOKEN_COLOR[p.token]};--part:${p.bankrupt ? 0 : Math.max(0.02, worth / top)}` },
         place === null ? null : el('span', { class: 'results__place num' }, String(place)),
         el('span', { class: 'results__face', 'aria-hidden': 'true' }, bust(p)),
-        el('span', { class: 'results__name' }, p.name, here.length === 1 && here[0] === p.id ? el('em', {}, 'You') : null),
-        p.bankrupt ? el('b', { class: 'results__out' }, ...(out ? ['Out', el('span', {}, ` in round ${out}`), el('i', { 'aria-hidden': 'true' }, ` R${out}`)] : ['Bankrupt'])) : counting(worth, 1_100 + i * 160),
+        el('span', { class: 'results__name' }, p.name, here.length === 1 && here[0] === p.id ? el('em', {}, say('You')) : null),
+        p.bankrupt ? el('b', { class: 'results__out' }, ...(out ? [say('Out'), el('span', {}, say` in round ${out}`), el('i', { 'aria-hidden': 'true' }, ` R${out}`)] : [say('Bankrupt')])) : counting(worth, 1_100 + i * 160),
       );
       this.rows.set(p.id, node);
       return node;
@@ -283,7 +284,7 @@ export function knockedOut(host: HTMLElement, state: GameState, player: Player, 
   const partner = player.team === undefined ? null : state.players.find((p) => p.team === player.team && p.id !== player.id && !p.bankrupt);
   let done = () => {};
   const closed = new Promise<void>((resolve) => (done = resolve));
-  const watch = button(partner ? `CHEER ON ${partner.name.toUpperCase()}` : 'KEEP WATCHING', '', () => {
+  const watch = button(partner ? say`CHEER ON ${partner.name.toUpperCase()}` : say('KEEP WATCHING'), '', () => {
     box.remove();
     done();
   });
@@ -292,15 +293,15 @@ export function knockedOut(host: HTMLElement, state: GameState, player: Player, 
     { class: 'knockout' },
     el(
       'div',
-      { class: 'knockout__card', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Out of money', style: `--pc:${TOKEN_COLOR[player.token]}` },
+      { class: 'knockout__card', role: 'dialog', 'aria-modal': 'true', 'aria-label': say('Out of money'), style: `--pc:${TOKEN_COLOR[player.token]}` },
       el('div', { class: 'knockout__art', 'aria-hidden': 'true' }, standing(player, 'lose')),
-      el('h2', {}, alone ? "You're out of money" : `${player.name} is out of money`),
+      el('h2', {}, alone ? say("You're out of money") : say`${player.name} is out of money`),
       el(
         'p',
         {},
         partner
-          ? `${partner.name} plays on for ${TEAM[player.team!].name}. If ${partner.name} wins, you both do.`
-          : `Out in round ${state.round}. The others play on for the crown.`,
+          ? say`${partner.name} plays on for ${TEAM[player.team!].name}. If ${partner.name} wins, you both do.`
+          : say`Out in round ${state.round}. The others play on for the crown.`,
       ),
       el('div', { class: 'knockout__actions' }, watch, button(leave.label, 'btn--ghost', leave.run)),
     ),

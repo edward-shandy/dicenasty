@@ -361,7 +361,9 @@ const OPTICS = /* glsl */ `
   uniform float uNight; uniform sampler2D uLamps; uniform float uLampSize;
   uniform float uReef; uniform float uGlitter; uniform float uSheen;
   vec3 seaBed(vec2 p, float h) {
-    #ifdef LITE
+    #if defined(PLAIN)
+      float n = texture2D(uFoam, p * 0.11).g * 0.7 + 0.1;
+    #elif defined(LITE)
       float n = noise(p * 1.2);
     #else
       float n = noise(p * 0.9) * 0.6 + noise(p * 2.7) * 0.4;
@@ -542,7 +544,11 @@ const fragment = /* glsl */ `
 
     float lee = clamp(f.b / ${SWELL_AMP.toFixed(3)}, 0.3, 1.0);
     // Gusts darken and roughen patches of sea ("cat's paws").
-    float gust = 0.65 + 0.7 * smoothstep(0.3, 0.75, noise(p * 0.22 - uDir * uTime * 0.12));
+    #ifdef PLAIN
+      float gust = 0.95;
+    #else
+      float gust = 0.65 + 0.7 * smoothstep(0.3, 0.75, noise(p * 0.22 - uDir * uTime * 0.12));
+    #endif
     vec4 c1 = texture2D(uChop, p / ${CHOP.length.toFixed(1)});
     vec2 rp = mat2(0.86, -0.51, 0.51, 0.86) * p;
     vec4 c2 = texture2D(uRipple, rp / ${RIPPLE.length.toFixed(1)});
@@ -552,7 +558,9 @@ const fragment = /* glsl */ `
     float curve = c1.a * lee + c2.a * 0.5;
 
     vec3 w = vec3(0.0);
-    for (int i = 0; i < ${BOATS}; i++) w += wake(vWorld.xz, uBoat[i], uMotion[i]);
+    #ifndef PLAIN
+      for (int i = 0; i < ${BOATS}; i++) w += wake(vWorld.xz, uBoat[i], uMotion[i]);
+    #endif
     slope += w.xy;
 
     // Surf. The front of a broken wave is solid white; behind it the foam thins into lace and drains away.
@@ -606,8 +614,8 @@ export interface Water {
   /** Bakes the sea fields from a land-height function (world x, z to height above sea level, -Infinity for open sea). */
   setLand: (height: (x: number, z: number) => number, sun: THREE.Vector3) => void;
   setMood: (mood: Mood) => void;
-  /** For slow devices, and for good: a coarser mesh, simpler shading and boat wakes of foam only. */
-  setLite: () => void;
+  /** 0 is the full sea. 1 has a coarser mesh, simpler shading and boat wakes of foam only; 2 has no wakes or gusts either. */
+  setDetail: (less: 0 | 1 | 2) => void;
   dispose: () => void;
 }
 
@@ -658,7 +666,7 @@ export function createWater(poolSize: number): Water {
   lagoon.rotation.x = -Math.PI / 2;
   lagoon.position.y = 0.005;
 
-  let lite = false;
+  let less = 0;
   let frame = 0;
   return {
     mesh,
@@ -667,22 +675,24 @@ export function createWater(poolSize: number): Water {
       optics.uTime.value = t;
       // Each frame redraws both wave textures, or one of the two in turn on slow devices.
       frame++;
-      if (!lite || frame % 2) chop.render(renderer, t);
-      if (!lite || frame % 2 === 0) ripple.render(renderer, t);
+      if (!less || frame % 2) chop.render(renderer, t);
+      if (!less || frame % 2 === 0) ripple.render(renderer, t);
     },
     dispose: () => {
       chop.release();
       ripple.release();
     },
-    setLite: () => {
-      if (lite) return;
-      lite = true;
+    setDetail: (next) => {
+      if (less === next) return;
+      if (!less !== !next) {
+        mesh.geometry.dispose();
+        mesh.geometry = grid(next ? 110 : 200);
+      }
+      less = next;
       for (const m of [material, pool]) {
-        m.defines.LITE = '';
+        m.defines = { ...(less > 0 && { LITE: '' }), ...(less > 1 && { PLAIN: '' }) };
         m.needsUpdate = true;
       }
-      mesh.geometry.dispose();
-      mesh.geometry = grid(110);
     },
     setMood: (mood) => {
       // Every value every time: the next match may be at another hour.

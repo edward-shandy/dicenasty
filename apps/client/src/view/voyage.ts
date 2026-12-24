@@ -1,6 +1,7 @@
 import { downloaded } from '../three/downloads';
 import type { Mood, Theme } from '../three/theme';
 import { el, scaled } from './dom';
+import { say } from '../i18n';
 
 export const WORLD_NAME: Record<Theme, string> = {
   nusantara: 'Nusantara',
@@ -10,7 +11,7 @@ export const WORLD_NAME: Record<Theme, string> = {
   volcano: 'Ember Isle',
 };
 
-export const MOOD_NAME: Record<Mood, string> = { day: '', sunset: ' at sunset', night: ' by night' };
+export const MOOD_NAME: Record<Mood, string> = { day: '', sunset: say(' at sunset'), night: say(' by night') };
 
 /** Rendered by tools/blender/voyage: the sea with the island, and the boat on its own so it can rock on the waves. */
 const files = import.meta.glob<string>('../assets/voyage/*.webp', { eager: true, query: '?url', import: 'default' });
@@ -100,12 +101,26 @@ function layer(theme: Theme, mood: Mood, boat: boolean): { picture: HTMLElement;
 const specks = (kind: string, count: number): HTMLElement[] =>
   Array.from({ length: count }, (_, i) => el('i', { class: `voyage__${kind}`, style: `--i:${i};--r:${((i * 0.618) % 1).toFixed(3)}` }));
 
+/** The crew's boat rocking in front of an island, with what drifts through the air there. */
+export function seascape(theme: Theme, mood: Mood): { stage: HTMLElement; air: HTMLElement; ready: Promise<unknown> } {
+  const scene = layer(theme, mood, false);
+  const boat = layer(theme, mood, true);
+  return {
+    stage: el('div', { class: 'voyage__stage', 'aria-hidden': 'true' }, scene.picture, ...specks('glint', 9), boat.picture),
+    air: air(),
+    ready: Promise.all([scene.ready, boat.ready]),
+  };
+}
+
+/** Petals, snow, embers or sunlit pollen, by the `data-theme` of the `.voyage` around it. */
+export const air = (): HTMLElement => el('div', { class: 'voyage__air', 'aria-hidden': 'true' }, ...specks('mote', 14));
+
 const TIPS = [
-  'Own every country of one colour and all their rents go up.',
-  'Hold ROLL and let go over ODD or EVEN to nudge the dice.',
-  'Every Wonder you buy makes your others grow. Own all four and you win on the spot.',
-  'Each lap past START unlocks one more building level.',
-  'Tap any tile on the board to see its rents.',
+  say('Own every country of one colour and all their rents go up.'),
+  say('Hold ROLL and let go over ODD or EVEN to nudge the dice.'),
+  say('Every Wonder you buy makes your others grow. Own all four and you win on the spot.'),
+  say('Each lap past START unlocks one more building level.'),
+  say('Tap any tile on the board to see its rents.'),
 ];
 const TIP_MS = 4_000;
 
@@ -166,20 +181,19 @@ export class Voyage {
     private readonly least: number,
   ) {
     this.files = ['world/frame.glb', `world/${theme}.glb`];
-    this.bar = el('div', { class: 'voyage__bar', role: 'progressbar', 'aria-label': 'Loading the match', 'aria-valuemin': 0, 'aria-valuemax': 100 }, el('i'), el('b'));
+    this.bar = el('div', { class: 'voyage__bar', role: 'progressbar', 'aria-label': say('Loading the match'), 'aria-valuemin': 0, 'aria-valuemax': 100 }, el('i'), el('b'));
     this.percent = el('span', { class: 'voyage__percent', 'aria-hidden': 'true' });
     const tip = el('span');
-    const scene = layer(theme, mood, false);
-    const boat = layer(theme, mood, true);
-    this.stage = el('div', { class: 'voyage__stage', 'aria-hidden': 'true' }, scene.picture, ...specks('glint', 9), boat.picture);
+    const sea = seascape(theme, mood);
+    this.stage = sea.stage;
     this.progress = el('div', { class: 'voyage__progress' }, this.bar, this.percent);
     this.root = el(
       'div',
       { class: 'voyage', 'data-theme': theme, 'data-mood': mood },
       this.stage,
-      el('div', { class: 'voyage__air', 'aria-hidden': 'true' }, ...specks('mote', 14)),
-      el('div', { class: 'voyage__head' }, el('p', { class: 'voyage__to' }, 'Setting sail for'), el('h2', { class: 'voyage__name' }, WORLD_NAME[theme])),
-      el('div', { class: 'voyage__foot' }, this.progress, el('p', { class: 'voyage__tip' }, el('b', {}, 'Tip'), tip)),
+      sea.air,
+      el('div', { class: 'voyage__head' }, el('p', { class: 'voyage__to' }, say('Setting sail for')), el('h2', { class: 'voyage__name' }, WORLD_NAME[theme])),
+      el('div', { class: 'voyage__foot' }, this.progress, el('p', { class: 'voyage__tip' }, el('b', {}, say('Tip')), tip)),
     );
     // The boat never shows without its sea, and the screen opens with both on it, so nothing pale flashes in between.
     this.opened = new Promise((resolve) => {
@@ -188,7 +202,7 @@ export class Voyage {
         setTimeout(resolve, OPEN_MS);
       };
       const late = setTimeout(() => open('voyage--late'), PICTURE_MS);
-      void Promise.all([scene.ready, boat.ready]).then(() => {
+      void sea.ready.then(() => {
         clearTimeout(late);
         open('voyage--painted');
       });

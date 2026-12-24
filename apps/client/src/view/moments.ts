@@ -4,6 +4,7 @@ import { CORNER_ICON, GROUP_COLOR, WONDER_ICON, money, tileName } from '../forma
 import { el } from './dom';
 import { TEAM } from './teams';
 import { FLAG_URL } from './flags';
+import { say } from '../i18n';
 
 /** What waits on a tile for whoever is about to land there. */
 export interface Landing {
@@ -16,10 +17,10 @@ export function landingOn(before: GameState, playerId: PlayerId, index: number):
   const tile = tileAt(index);
   if (!isProperty(tile)) return { text: '', tone: 'special' };
   const prop = before.properties[index];
-  if (!prop) return { text: `For sale ${money(levelCost(tile, 0, priceRate(before, playerById(before, playerId), tile)))}`, tone: 'free' };
-  if (prop.owner === playerId) return { text: 'Yours', tone: 'mine' };
-  if (allied(before, prop.owner, playerId)) return { text: `${playerById(before, prop.owner).name}'s place, no rent`, tone: 'mine' };
-  return { text: `Rent ${money(rentFor(before, index))}`, tone: 'rent' };
+  if (!prop) return { text: say`For sale ${money(levelCost(tile, 0, priceRate(before, playerById(before, playerId), tile)))}`, tone: 'free' };
+  if (prop.owner === playerId) return { text: say('Yours'), tone: 'mine' };
+  if (allied(before, prop.owner, playerId)) return { text: say`${playerById(before, prop.owner).name}'s place, no rent`, tone: 'mine' };
+  return { text: say`Rent ${money(rentFor(before, index))}`, tone: 'rent' };
 }
 
 export interface ColourSet {
@@ -105,14 +106,14 @@ export function setBanner(state: GameState, playerId: PlayerId, set: ColourSet):
     'div',
     { class: 'set-banner', style: `--group:${GROUP_COLOR[set.group]}`, role: 'status' },
     el('div', { class: 'set-banner__flags', 'aria-hidden': 'true' }, ...set.tiles.map((t) => el('span', { class: 'set-banner__flag' }, art(t)))),
-    el('div', { class: 'set-banner__title' }, 'Colour monopoly!'),
-    el('div', { class: 'set-banner__who' }, `${player.team === undefined ? `${player.name} owns` : `${TEAM[player.team].name} own`} ${set.tiles.map(tileName).join(', ')}`),
-    el('div', { class: 'set-banner__stamp num' }, `Rent ×${ECONOMY.groupRentMultiplier}`),
+    el('div', { class: 'set-banner__title' }, say('Colour monopoly!')),
+    el('div', { class: 'set-banner__who' }, player.team === undefined ? say`${player.name} owns ${set.tiles.map(tileName).join(', ')}` : say`${TEAM[player.team].name} own ${set.tiles.map(tileName).join(', ')}`),
+    el('div', { class: 'set-banner__stamp num' }, say`Rent ×${ECONOMY.groupRentMultiplier}`),
     el(
       'div',
       { class: 'set-banner__crown' },
       el('span', { 'aria-hidden': 'true' }, ...[1, 2, 3].map((n) => el('i', { class: n <= held && 'is-on' }, '♛'))),
-      held >= 3 ? 'Triple Crown!' : `${held} of 3 sets for the Triple Crown`,
+      held >= 3 ? say('Triple Crown!') : say`${held} of 3 sets for the Triple Crown`,
     ),
   );
 }

@@ -2,11 +2,12 @@ import { netWorth } from '@dicenasty/engine';
 import type { GameState, PlayerId, TeamId } from '@dicenasty/engine';
 import { money } from '../format';
 import { el } from './dom';
+import { say } from '../i18n';
 
 /** The two sides of a 2v2 match. */
 export const TEAM: Record<TeamId, { name: string; emblem: string; color: string }> = {
-  0: { name: 'Team Sun', emblem: '☀️', color: '#ffb627' },
-  1: { name: 'Team Moon', emblem: '🌙', color: '#5865e0' },
+  0: { name: say('Team Sun'), emblem: '☀️', color: '#ffb627' },
+  1: { name: say('Team Moon'), emblem: '🌙', color: '#5865e0' },
 };
 
 export const TEAMS = [0, 1] as const satisfies readonly TeamId[];
@@ -39,7 +40,7 @@ export class TeamScore {
     const [a, b] = TEAMS.map((t) => teamWorth(state, t));
     this.sums[0].textContent = money(a);
     this.sums[1].textContent = money(b);
-    this.round.textContent = `Round ${state.round} of ${state.config.maxRounds}`;
+    this.round.textContent = say`Round ${state.round} of ${state.config.maxRounds}`;
     this.el.style.setProperty('--share', `${Math.round((a / Math.max(1, a + b)) * 100)}%`);
   }
 }

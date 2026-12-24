@@ -11,3 +11,6 @@ export type Mood = (typeof MOODS)[number];
 
 /** Half the matches are by day, the rest at sunset or at night; from the seed too, but not tied to the world. */
 export const moodFor = (seed: number): Mood => (['day', 'sunset', 'day', 'night'] as const)[Math.floor(Math.abs(Math.trunc(seed)) / THEMES.length) % 4];
+
+/** The time of day at the player's own clock, for the screens before a match. */
+export const moodAt = (hour: number): Mood => (hour >= 19 || hour < 5 ? 'night' : hour >= 17 || hour < 7 ? 'sunset' : 'day');

@@ -1,5 +1,5 @@
 /**
- * The picture of each country's best-known sight and of every Wonder, for the Buy popup and the home-screen postcards.
+ * The picture of each country's best-known sight and of every Wonder, for the Buy popup.
  * They are our own Blender renders (tools/blender/landmarks).
  */
 export interface Landmark {
@@ -7,7 +7,6 @@ export interface Landmark {
   place: string;
 }
 
-/** In the order of the home-screen postcard belts. */
 export const LANDMARKS: Record<string, Landmark> = {
   france: { name: 'Eiffel Tower', place: 'Paris' },
   indonesia: { name: 'Monas', place: 'Jakarta' },
@@ -37,7 +36,7 @@ export const LANDMARKS: Record<string, Landmark> = {
 
 const files = import.meta.glob<string>(['../assets/landmarks/*.webp', '../assets/landmarks/small/*.webp'], { eager: true, query: '?url', import: 'default' });
 
-/** The popup picture of a landmark (or the small one for the home cards), or null for tiles without one. */
+/** The popup picture of a landmark (or the small one that stands in while it loads), or null for tiles without one. */
 export const landmarkUrl = (id: string, small = false): string | null => files[`../assets/landmarks/${small ? 'small/' : ''}${id}.webp`] ?? null;
 
 /** Starts loading a tile's picture, so it is there when the popup opens. */

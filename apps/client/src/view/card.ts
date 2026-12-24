@@ -7,6 +7,7 @@ import { el } from './dom';
 import { faceUrl } from './feelings';
 import type { Feeling } from './feelings';
 import { WORLD_NAME } from './voyage';
+import { say } from '../i18n';
 
 const pictures = import.meta.glob<string>(['../assets/cards/*.webp', '../assets/dice/*.webp', '../assets/crew/*.webp'], { eager: true, query: '?url', import: 'default' });
 const picture = (path: string): string => pictures[`../assets/${path}.webp`];
@@ -39,7 +40,7 @@ export const outfitUrl = (c: CharacterId, grade?: Grade): string | undefined =>
 
 export const diePicture = (die: DieId, attrs: Record<string, string> = {}): HTMLImageElement => el('img', { src: picture(`dice/${die}`), alt: '', draggable: 'false', decoding: 'async', ...attrs });
 
-export const GRADE_NAME: Record<Grade, string> = { rare: 'Rare', epic: 'Epic', legend: 'Legend', mythic: 'Mythic' };
+export const GRADE_NAME: Record<Grade, string> = { rare: say('Rare'), epic: say('Epic'), legend: say('Legend'), mythic: say('Mythic') };
 export const stars = (grade: Grade): string => '★'.repeat(GRADES.indexOf(grade) + 1);
 
 export const coin = (): HTMLElement => el('i', { class: 'coin', 'aria-hidden': 'true' });
@@ -60,7 +61,7 @@ export function cardView(c: CharacterId, grade: Grade, { badge = GRADE_NAME[grad
           el('b', { class: 'gcard__title' }, name),
           el('span', { class: 'gcard__perk', title: SKILL_TEXT[skillFor(c)].title }, SKILL_ICON[skillFor(c)]),
           el('span', { class: 'gcard__stars' }, stars(grade)),
-          el('span', { class: 'gcard__luck' }, 'LUCK', el('b', {}, chance(luckChance(c, grade)))),
+          el('span', { class: 'gcard__luck' }, say('LUCK'), el('b', {}, chance(luckChance(c, grade)))),
         ]
       : [
           missing ? el('b', { class: 'gcard__secret' }, '?') : el('img', { class: ['gcard__who', grade !== 'legend' && 'gcard__who--plain'], src: outfitUrl(c, grade)!, alt: '', draggable: 'false', decoding: 'sync' }),
@@ -68,7 +69,7 @@ export function cardView(c: CharacterId, grade: Grade, { badge = GRADE_NAME[grad
         ];
   return el(
     'div',
-    { class: ['gcard', missing && 'is-missing'], 'data-grade': grade, 'data-who': c, role: 'img', 'aria-label': `${name}, ${GRADE_NAME[grade]}${missing ? ', not yours yet' : ''}`, style: `--bg:url("${picture(`cards/bg-${world}`)}")` },
+    { class: ['gcard', missing && 'is-missing'], 'data-grade': grade, 'data-who': c, role: 'img', 'aria-label': `${name}, ${GRADE_NAME[grade]}${missing ? say(', not yours yet') : ''}`, style: `--bg:url("${picture(`cards/bg-${world}`)}")` },
     el('span', { class: 'gcard__in' }, ...inside),
     el('span', { class: 'gcard__foil' }),
     el('span', { class: 'gcard__grade' }, badge),
@@ -82,8 +83,8 @@ export function abilities(c: CharacterId, grade?: Grade): HTMLElement {
   return el(
     'div',
     { class: 'perkbox' },
-    el('p', {}, el('b', {}, el('em', {}, 'SKILL'), skill.title), skill.text),
-    grade ? el('p', {}, el('b', {}, el('em', { class: 'is-luck' }, `LUCK ${chance(luckChance(c, grade))}`), luck.title), luck.text) : null,
+    el('p', {}, el('b', {}, el('em', {}, say('SKILL')), skill.title), skill.text),
+    grade ? el('p', {}, el('b', {}, el('em', { class: 'is-luck' }, say`LUCK ${chance(luckChance(c, grade))}`), luck.title), luck.text) : null,
   );
 }
 
@@ -92,8 +93,8 @@ export function dieAbilities(die: DieId): HTMLElement {
   return el(
     'div',
     { class: 'perkbox' },
-    ability ? el('p', {}, el('b', {}, el('em', {}, 'ABILITY'), ability.title), ability.text) : el('p', {}, 'The plain die everyone starts with.'),
-    luck ? el('p', {}, el('b', {}, el('em', { class: 'is-luck' }, `LUCK ${chance(luck)}`), luckTitle), 'A roll turns into a double.') : null,
+    ability ? el('p', {}, el('b', {}, el('em', {}, say('ABILITY')), ability.title), ability.text) : el('p', {}, say('The plain die everyone starts with.')),
+    luck ? el('p', {}, el('b', {}, el('em', { class: 'is-luck' }, say`LUCK ${chance(luck)}`), luckTitle), say('A roll turns into a double.')) : null,
   );
 }
 

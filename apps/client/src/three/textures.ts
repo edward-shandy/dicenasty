@@ -121,7 +121,7 @@ export class TileFace {
   }
 }
 
-/** A square canvas texture with one emoji, for token sprites and effects. */
+/** A square canvas texture with one emoji for a playing piece, cut out like a sticker: a green face would get lost on a green isle. */
 export function emojiTexture(emoji: string, size = 128): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
@@ -129,6 +129,12 @@ export function emojiTexture(emoji: string, size = 128): THREE.CanvasTexture {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = `${size * 0.8}px ${EMOJI_FONT}`;
+  const edge = size * 0.045;
+  for (let a = 0; a < Math.PI * 2; a += Math.PI / 12) ctx.fillText(emoji, size / 2 + Math.cos(a) * edge, size * 0.54 + Math.sin(a) * edge);
+  ctx.globalCompositeOperation = 'source-in';
+  ctx.fillStyle = '#fff6e0';
+  ctx.fillRect(0, 0, size, size);
+  ctx.globalCompositeOperation = 'source-over';
   ctx.fillText(emoji, size / 2, size * 0.54);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;

@@ -1,5 +1,6 @@
 import type { DieId, Parity } from '@dicenasty/engine';
 import { el, reducedMotion, sleep } from './dom';
+import { say } from '../i18n';
 
 const PIPS: Record<number, number[]> = {
   1: [4],
@@ -147,8 +148,8 @@ export class RollControl {
       this.levels.push(level);
       rainbow.append(level);
     }
-    this.odd = zone('odd', ODD_ZONE, 'ODD');
-    this.even = zone('even', EVEN_ZONE, 'EVEN');
+    this.odd = zone('odd', ODD_ZONE, say('ODD'));
+    this.even = zone('even', EVEN_ZONE, say('EVEN'));
     this.needle = svg('g', { class: 'dial__needle' });
     // A slim marker that rides the track, wide end on the bezel and tip toward the button.
     const out = DIAL.cy - DIAL.r - 19;
@@ -168,13 +169,13 @@ export class RollControl {
 
     const icon = el('span', { class: 'roll__icon', 'aria-hidden': 'true' });
     icon.innerHTML = DICE_ICON;
-    this.button = el('button', { class: 'roll__button', type: 'button', 'aria-label': 'Roll the dice' }, icon, el('span', { class: 'roll__label' }, 'ROLL'));
+    this.button = el('button', { class: 'roll__button', type: 'button', 'aria-label': say('Roll the dice') }, icon, el('span', { class: ['roll__label', say('ROLL').length > 4 && 'is-long'] }, say('ROLL')));
     this.el = el(
       'div',
       { class: 'roll' },
       this.dial,
       el('div', { class: 'roll__well' }, this.button),
-      el('div', { class: 'roll__hint' }, 'Tap to roll · hold and let go on ODD or EVEN to aim'),
+      el('div', { class: 'roll__hint' }, say('Tap to roll · hold and let go on ODD or EVEN to aim')),
     );
     this.button.addEventListener('pointerdown', (e) => {
       this.button.setPointerCapture(e.pointerId);

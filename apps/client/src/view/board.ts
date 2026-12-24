@@ -9,6 +9,7 @@ import { el, reducedMotion, scaled, sleep } from './dom';
 import type { BoardRenderer } from './renderer';
 import { FLAG_URL } from './flags';
 import { rentTimes, setTiles } from './moments';
+import { say } from '../i18n';
 
 /** Grid row/column (1-based, 9×9) for a tile; START is bottom-right and play runs clockwise. */
 export function gridCell(index: number): { row: number; col: number } {
@@ -45,7 +46,7 @@ export class BoardView implements BoardRenderer {
   onTileInspect: (index: number) => void = () => {};
 
   constructor() {
-    this.el = el('div', { class: 'board', role: 'grid', 'aria-label': 'Game board' });
+    this.el = el('div', { class: 'board', role: 'grid', 'aria-label': say('Game board') });
     for (const tile of BOARD) this.el.append(this.buildTile(tile));
     this.center = el('div', { class: 'center' });
     this.el.append(this.center);
@@ -237,8 +238,8 @@ export class BoardView implements BoardRenderer {
 function describeTile(state: GameState, tile: Tile): string {
   if (tile.kind !== 'country' && tile.kind !== 'wonder') return tile.name;
   const prop = state.properties[tile.index];
-  if (!prop) return `${tile.name}: for sale, ${money(tile.price)}`;
+  if (!prop) return say`${tile.name}: for sale, ${money(tile.price)}`;
   const owner = state.players.find((p) => p.id === prop.owner)?.name;
   const level = isCountry(tile) ? `, ${LEVEL_NAME[prop.level]}` : '';
-  return `${tile.name}: owned by ${owner}${level}, rent ${money(rentFor(state, tile.index))}`;
+  return say`${tile.name}: owned by ${owner}${level}, rent ${money(rentFor(state, tile.index))}`;
 }

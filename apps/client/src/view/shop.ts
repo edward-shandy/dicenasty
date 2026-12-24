@@ -8,12 +8,13 @@ import { GRADE_NAME, abilities, amount, cardName, cardView, characterName, coin,
 import { googlePart } from './account';
 import { el, reducedMotion, sleep } from './dom';
 import { backdrop } from './voyage';
+import { say } from '../i18n';
 
 export type ShopTab = 'pack' | 'cards' | 'dice';
 const TABS: { id: ShopTab; label: string }[] = [
-  { id: 'pack', label: 'Pack' },
-  { id: 'cards', label: 'Cards' },
-  { id: 'dice', label: 'Dice' },
+  { id: 'pack', label: say('Pack') },
+  { id: 'cards', label: say('Cards') },
+  { id: 'dice', label: say('Dice') },
 ];
 /** Dearest first: the shop window. */
 const SHELF: readonly DieId[] = [...DIE_IDS].reverse();
@@ -38,7 +39,7 @@ function priceButton(price: number, money: () => HTMLElement, have: number, buy:
       clearTimeout(sure);
       return buy();
     }
-    b.replaceChildren('Buy it?');
+    b.replaceChildren(say('Buy it?'));
     b.classList.add('is-sure');
     sure = window.setTimeout(() => {
       sure = 0;
@@ -46,7 +47,7 @@ function priceButton(price: number, money: () => HTMLElement, have: number, buy:
       b.replaceChildren(...label());
     }, SURE_MS);
   }, have < price);
-  b.title = have < price ? `${amount(price - have)} more to go` : '';
+  b.title = have < price ? say`${amount(price - have)} more to go` : '';
   return b;
 }
 
@@ -59,7 +60,7 @@ class Shop {
   private readonly body = el('div', { class: 'shop__body' });
   private readonly coins = el('b', { class: 'num' });
   private readonly shards = el('b', { class: 'num' });
-  private readonly shardPill = el('span', { class: 'shop__pill', title: 'Shards' }, shard(), this.shards);
+  private readonly shardPill = el('span', { class: 'shop__pill', title: say('Shards') }, shard(), this.shards);
   private readonly note = el('p', { class: 'shop__note', role: 'status', hidden: true });
   private readonly tabs: HTMLButtonElement[];
   private readonly off: () => void;
@@ -68,10 +69,12 @@ class Shop {
   private busy = false;
   /** The card or reveal lying over the shelves. */
   private sheet: HTMLElement | null = null;
+  /** Opened for the saving sheet alone, so closing that closes everything. */
+  private brief = false;
 
   constructor(tab: ShopTab) {
     this.tab = tab;
-    const back = button('← Back', 'btn--small btn--ghost', () => this.close());
+    const back = button(say('← Back'), 'btn--small btn--ghost', () => this.close());
     this.tabs = TABS.map(({ id, label }) => {
       const b = el('button', { type: 'button', role: 'tab' }, label);
       b.addEventListener('click', () => this.show(id));
@@ -79,7 +82,7 @@ class Shop {
     });
     this.root = el(
       'div',
-      { class: 'shop', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Cards and dice' },
+      { class: 'shop', role: 'dialog', 'aria-modal': 'true', 'aria-label': say('Cards and dice') },
       el('div', { class: 'play__bg', 'data-mood': 'day', 'aria-hidden': 'true' }, backdrop('sakura', 'day')),
       el(
         'div',
@@ -88,8 +91,8 @@ class Shop {
           'header',
           { class: 'shop__top' },
           back,
-          el('div', { class: 'play__mode', role: 'tablist', 'aria-label': 'Shop' }, ...this.tabs),
-          el('div', { class: 'shop__purse' }, this.shardPill, el('span', { class: 'shop__pill', title: 'Coins' }, coin(), this.coins)),
+          el('div', { class: 'play__mode', role: 'tablist', 'aria-label': say('Shop') }, ...this.tabs),
+          el('div', { class: 'shop__purse' }, this.shardPill, el('span', { class: 'shop__pill', title: say('Coins') }, coin(), this.coins)),
         ),
         this.note,
         this.body,
@@ -127,7 +130,7 @@ class Shop {
 
   private say(text: string | null, retry?: () => void): void {
     this.note.hidden = !text;
-    this.note.replaceChildren(text ?? '', ...(retry ? [button('Try again', 'btn--small btn--ghost', retry)] : []));
+    this.note.replaceChildren(text ?? '', ...(retry ? [button(say('Try again'), 'btn--small btn--ghost', retry)] : []));
   }
 
   private show(tab: ShopTab): void {
@@ -171,41 +174,41 @@ class Shop {
 
   private packTab(p: Profile | null): HTMLElement[] {
     const have = p?.coins ?? 0;
-    const open = button([coin(), document.createTextNode(`${PACK.price} · OPEN`)], 'shop__open', () => void this.openPack(), have < PACK.price);
+    const open = button([coin(), document.createTextNode(say`${PACK.price} · OPEN`)], 'shop__open', () => void this.openPack(), have < PACK.price);
     const left = PACK.mythicWithin - (p?.dry ?? 0);
     const earn: [string, number][] = [
-      ['Win online', EARN.onlineWin],
-      ['Online without a win', EARN.onlineFinish],
-      ['First win of the day', EARN.firstWin],
-      [`Against bots, ${EARN.soloADay} a day`, EARN.solo],
+      [say('Win online'), EARN.onlineWin],
+      [say('Online without a win'), EARN.onlineFinish],
+      [say('First win of the day'), EARN.firstWin],
+      [say`Against bots, ${EARN.soloADay} a day`, EARN.solo],
     ];
     return [
       el(
         'section',
         { class: 'shop__pack' },
         packArt(),
-        el('h2', {}, 'Explorer Pack'),
-        el('p', {}, 'One card inside. Cards you already have turn into shards, and shards buy the card you want.'),
+        el('h2', {}, say('Explorer Pack')),
+        el('p', {}, say('One card inside. Cards you already have turn into shards, and shards buy the card you want.')),
         open,
-        have < PACK.price ? el('small', {}, `${amount(PACK.price - have)} more coins to go`) : null,
+        have < PACK.price ? el('small', {}, say`${amount(PACK.price - have)} more coins to go`) : null,
       ),
       el(
         'section',
         { class: 'shop__side' },
-        el('h3', {}, "What's inside"),
+        el('h3', {}, say("What's inside")),
         el('ul', { class: 'odds' }, ...[...GRADES].reverse().map((g) => el('li', { 'data-grade': g }, el('span', {}, GRADE_NAME[g], el('i', { 'aria-hidden': 'true' }, stars(g))), el('b', { class: 'num' }, `${Math.round(PACK.odds[g] * 100)}%`)))),
-        el('p', { class: 'shop__fine' }, left <= 1 ? 'Your next pack holds a Mythic for sure.' : `A Mythic comes within ${left} packs at the latest.`),
-        el('h3', {}, 'How you earn coins'),
+        el('p', { class: 'shop__fine' }, left <= 1 ? say('Your next pack holds a Mythic for sure.') : say`A Mythic comes within ${left} packs at the latest.`),
+        el('h3', {}, say('How you earn coins')),
         el('ul', { class: 'earn' }, ...earn.map(([label, coins]) => el('li', {}, label, el('b', { class: 'num' }, `+${coins}`)))),
-        el('p', { class: 'shop__fine' }, `Online, ${EARN.onlineADay} matches a day pay. Coins only come from playing: nothing here costs real money.`),
-        button('🔑 Save or restore my things', 'btn--small btn--ghost', () => this.codeSheet()),
-        GM ? button('👑 Game master', 'btn--small btn--ghost', () => this.gmSheet()) : null,
+        el('p', { class: 'shop__fine' }, say`Online, ${EARN.onlineADay} matches a day pay. Coins only come from playing: nothing here costs real money.`),
+        button(say('🔑 Save or restore my things'), 'btn--small btn--ghost', () => this.codeSheet()),
+        GM ? button(say('👑 Game master'), 'btn--small btn--ghost', () => this.gmSheet()) : null,
       ),
     ];
   }
 
   private async openPack(): Promise<void> {
-    const sheet = this.openSheet('reveal is-shaking', 'Opening a pack', packArt());
+    const sheet = this.openSheet('reveal is-shaking', say('Opening a pack'), packArt());
     sound.play('fortune');
     const [reply] = await Promise.all([this.run('pack'), sleep(reducedMotion() ? 200 : 1_100)]);
     if (!reply?.pull || this.sheet !== sheet) return;
@@ -216,15 +219,15 @@ class Shop {
     const { character, grade } = splitCard(card);
     const p = wallet.profile!;
     const isNew = !shards;
-    const wear = isNew && isHero(character) ? button(`PLAY AS ${cardName(character, grade).toUpperCase()}`, '', () => void this.run('equip', { loadout: { hero: character } }).then(() => this.closeSheet())) : null;
-    const again = p.coins >= PACK.price ? button([coin(), document.createTextNode(`${PACK.price} · AGAIN`)], wear ? 'btn--ghost' : '', () => void this.openPack()) : null;
-    const done = button('DONE', 'btn--ghost', () => this.closeSheet());
+    const wear = isNew && isHero(character) ? button(say`PLAY AS ${cardName(character, grade).toUpperCase()}`, '', () => void this.run('equip', { loadout: { hero: character } }).then(() => this.closeSheet())) : null;
+    const again = p.coins >= PACK.price ? button([coin(), document.createTextNode(say`${PACK.price} · AGAIN`)], wear ? 'btn--ghost' : '', () => void this.openPack()) : null;
+    const done = button(say('DONE'), 'btn--ghost', () => this.closeSheet());
     const sheet = this.openSheet(
       'reveal is-open',
       `${GRADE_NAME[grade]}: ${cardName(character, grade)}`,
-      el('h2', { class: 'reveal__word' }, grade === 'rare' ? 'Rare' : `${GRADE_NAME[grade].toUpperCase()}!`),
-      cardView(character, grade, isNew ? { badge: 'NEW' } : {}),
-      el('p', { class: 'reveal__text' }, isNew ? (isHero(character) ? 'A hero with a piece of their own.' : `Yours whenever you sit as ${characterName(character)}.`) : el('span', {}, 'You have this one, so it became ', shard(), el('b', {}, `${shards} shards`))),
+      el('h2', { class: 'reveal__word' }, grade === 'rare' ? say('Rare') : `${GRADE_NAME[grade].toUpperCase()}!`),
+      cardView(character, grade, isNew ? { badge: say('NEW') } : {}),
+      el('p', { class: 'reveal__text' }, isNew ? (isHero(character) ? say('A hero with a piece of their own.') : say`Yours whenever you sit as ${characterName(character)}.`) : el('span', {}, say('You have this one, so it became '), shard(), el('b', {}, say`${shards} shards`))),
       el('div', { class: 'reveal__buttons' }, wear, again, done),
     );
     sheet.dataset.grade = grade;
@@ -240,17 +243,17 @@ class Shop {
       const { character, grade } = splitCard(id);
       const has = !!p && owns(p, id);
       const worn = has && isHero(character) && p.loadout.hero === character;
-      const b = el('button', { class: ['shop__slot', worn && 'is-worn'], type: 'button' }, cardView(character, grade, { missing: !has }), worn ? el('span', { class: 'shop__worn' }, 'Playing ✓') : null);
+      const b = el('button', { class: ['shop__slot', worn && 'is-worn'], type: 'button' }, cardView(character, grade, { missing: !has }), worn ? el('span', { class: 'shop__worn' }, say('Playing ✓')) : null);
       b.addEventListener('click', () => this.cardSheet(id));
       return b;
     };
     const heroes = HERO_IDS.map((h) => {
       const id: CardId = `${h}-mythic`;
       if (CARDS.includes(id)) return slot(id);
-      return el('div', { class: 'shop__slot is-soon' }, cardView(h, 'mythic', { missing: true }), el('span', { class: 'shop__worn' }, 'Coming soon'));
+      return el('div', { class: 'shop__slot is-soon' }, cardView(h, 'mythic', { missing: true }), el('span', { class: 'shop__worn' }, say('Coming soon')));
     });
     return [
-      el('section', { class: 'shop__row' }, el('h3', {}, 'Heroes', el('small', {}, `${mine} of ${CARDS.length} cards`)), el('div', { class: 'shop__cards' }, ...heroes)),
+      el('section', { class: 'shop__row' }, el('h3', {}, say('Heroes'), el('small', {}, say`${mine} of ${CARDS.length} cards`)), el('div', { class: 'shop__cards' }, ...heroes)),
       ...TOKEN_IDS.map((t) => el('section', { class: 'shop__row shop__row--three' }, el('h3', {}, TOKEN_NAME[t]), el('div', { class: 'shop__cards' }, ...(['legend', 'epic', 'rare'] as const).map((g) => slot(`${t}-${g}`))))),
     ];
   }
@@ -263,12 +266,12 @@ class Shop {
     let how = '';
     if (has && isHero(character)) {
       const worn = p.loadout.hero === character;
-      actions.push(button(worn ? 'PLAY AS AN EXPLORER' : `PLAY AS ${cardName(character, grade).toUpperCase()}`, worn ? 'btn--ghost' : '', () => void this.run('equip', { loadout: { hero: worn ? null : character } }).then((ok) => ok && this.closeSheet())));
-      how = worn ? 'You bring them to every match, whichever seat you take.' : 'They come along whichever seat you take.';
-    } else if (has) how = `Yours whenever you sit as ${characterName(character)}. Your best card counts.`;
+      actions.push(button(worn ? say('PLAY AS AN EXPLORER') : say`PLAY AS ${cardName(character, grade).toUpperCase()}`, worn ? 'btn--ghost' : '', () => void this.run('equip', { loadout: { hero: worn ? null : character } }).then((ok) => ok && this.closeSheet())));
+      how = worn ? say('You bring them to every match, whichever seat you take.') : say('They come along whichever seat you take.');
+    } else if (has) how = say`Yours whenever you sit as ${characterName(character)}. Your best card counts.`;
     else {
       const cost = SHARDS.craft[grade];
-      how = 'In Explorer Packs, or for shards.';
+      how = say('In Explorer Packs, or for shards.');
       actions.push(priceButton(cost, shard, p?.shards ?? 0, () => void this.run('craft', { card: id }).then((ok) => {
         if (!ok) return;
         sound.play('set');
@@ -284,10 +287,10 @@ class Shop {
         { class: 'detail__text' },
         el('h2', {}, cardName(character, grade)),
         abilities(character, grade),
-        isHero(character) ? null : el('h3', {}, 'Luck grows with the grade'),
+        isHero(character) ? null : el('h3', {}, say('Luck grows with the grade')),
         isHero(character) ? null : luckByGrade(character, grade),
         el('p', {}, how),
-        el('div', { class: 'reveal__buttons' }, ...actions, button('CLOSE', 'btn--ghost', () => this.closeSheet())),
+        el('div', { class: 'reveal__buttons' }, ...actions, button(say('CLOSE'), 'btn--ghost', () => this.closeSheet())),
       ),
     );
   }
@@ -299,9 +302,9 @@ class Shop {
       const has = p ? p.dice.includes(die) : die === 'ivory';
       const used = (p?.loadout.die ?? 'ivory') === die;
       const action = used
-        ? el('span', { class: 'shop__used' }, 'In use ✓')
+        ? el('span', { class: 'shop__used' }, say('In use ✓'))
         : has
-          ? button('Use it', 'btn--small', () => void this.run('equip', { loadout: { die } }))
+          ? button(say('Use it'), 'btn--small', () => void this.run('equip', { loadout: { die } }))
           : priceButton(DIE_PRICE[die], coin, p?.coins ?? 0, () => void this.run('die', { die }).then((ok) => ok && this.newDie(die)));
       return el('section', { class: 'shop__die', 'data-die': die }, diePicture(die), el('div', { class: 'shop__about' }, el('h3', {}, DICE[die].name), dieAbilities(die), action));
     });
@@ -309,24 +312,32 @@ class Shop {
 
   private newDie(die: DieId): void {
     sound.play(die === 'star' ? 'win' : 'set');
-    const use = button('USE IT', '', () => void this.run('equip', { loadout: { die } }).then(() => this.closeSheet()));
-    const sheet = this.openSheet('reveal is-open', DICE[die].name, el('h2', { class: 'reveal__word' }, `${DICE[die].name}!`), diePicture(die, { class: 'reveal__die' }), el('div', { class: 'reveal__buttons' }, use, button('LATER', 'btn--ghost', () => this.closeSheet())));
+    const use = button(say('USE IT'), '', () => void this.run('equip', { loadout: { die } }).then(() => this.closeSheet()));
+    const sheet = this.openSheet('reveal is-open', DICE[die].name, el('h2', { class: 'reveal__word' }, `${DICE[die].name}!`), diePicture(die, { class: 'reveal__die' }), el('div', { class: 'reveal__buttons' }, use, button(say('LATER'), 'btn--ghost', () => this.closeSheet())));
     sheet.dataset.grade = ({ star: 'mythic', lava: 'legend', ice: 'rare', jade: 'epic', ivory: 'rare' } as Record<DieId, Grade>)[die];
     use.focus({ preventScroll: true });
   }
 
   // ---------------------------------------------------------------- saving
 
+  /** Goes straight to the saving sheet; a new player's code has to come from the server first. */
+  async saving(): Promise<void> {
+    if (!wallet.code) await wallet.open().catch(() => {});
+    if (current !== this || this.sheet) return;
+    this.codeSheet();
+    this.brief = true;
+  }
+
   private codeSheet(): void {
     const google = googlePart(() => this.closeSheet());
     const code = wallet.code ? showProfileCode(wallet.code) : null;
-    const copy = button('COPY CODE', '', () => {
-      void navigator.clipboard?.writeText(code!).then(() => (copy.textContent = 'COPIED!'), () => {});
-      setTimeout(() => (copy.textContent = 'COPY CODE'), 1_600);
+    const copy = button(say('COPY CODE'), '', () => {
+      void navigator.clipboard?.writeText(code!).then(() => (copy.textContent = say('COPIED!')), () => {});
+      setTimeout(() => (copy.textContent = say('COPY CODE')), 1_600);
     });
-    const input = el('input', { class: 'code__input', type: 'text', maxlength: 24, placeholder: 'XXXX-XXXX-XXXX-XXXX', 'aria-label': 'Recovery code', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false' });
+    const input = el('input', { class: 'code__input', type: 'text', maxlength: 24, placeholder: 'XXXX-XXXX-XXXX-XXXX', 'aria-label': say('Recovery code'), autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false' });
     const says = el('p', { class: 'code__says', role: 'status' });
-    const form = el('form', { class: 'code__form' }, input, el('button', { class: 'btn btn--small btn--gold', type: 'submit' }, 'RESTORE'));
+    const form = el('form', { class: 'code__form' }, input, el('button', { class: 'btn btn--small btn--gold', type: 'submit' }, say('RESTORE')));
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       wallet.restore(input.value).then(
@@ -336,15 +347,15 @@ class Shop {
     });
     this.openSheet(
       'code',
-      'Save your things',
-      el('h2', {}, 'Save your things'),
+      say('Save your things'),
+      el('h2', {}, say('Save your things')),
       ...google,
-      google.length ? el('h3', {}, 'Your recovery code') : null,
-      el('p', {}, `${google.length ? 'Another way back' : 'This code is the only way back'} to your coins, cards and dice on another phone or after clearing the browser. Keep a copy, and keep it to yourself.`),
-      code ? el('b', { class: 'code__key num' }, code) : el('p', { class: 'code__says' }, 'It appears here once the game server answers.'),
-      el('div', { class: 'reveal__buttons' }, code ? copy : null, button('CLOSE', 'btn--ghost', () => this.closeSheet())),
-      el('h3', {}, 'Have a code from another device?'),
-      el('p', {}, 'It replaces what this device has now.'),
+      google.length ? el('h3', {}, say('Your recovery code')) : null,
+      el('p', {}, (google.length ? say('Another way back to your coins, cards and dice on another phone or after clearing the browser.') : say('This code is the only way back to your coins, cards and dice on another phone or after clearing the browser.')) + ' ' + say('Keep a copy, and keep it to yourself.')),
+      code ? el('b', { class: 'code__key num' }, code) : el('p', { class: 'code__says' }, say('It appears here once the game server answers.')),
+      el('div', { class: 'reveal__buttons' }, code ? copy : null, button(say('CLOSE'), 'btn--ghost', () => this.closeSheet())),
+      el('h3', {}, say('Have a code from another device?')),
+      el('p', {}, say('It replaces what this device has now.')),
       form,
       says,
     );
@@ -353,7 +364,7 @@ class Shop {
   // ---------------------------------------------------------------- the game master
 
   private gmSheet(): void {
-    const key = el('input', { class: 'code__input', type: 'password', maxlength: 200, placeholder: 'Game master key', 'aria-label': 'Game master key', autocomplete: 'off' });
+    const key = el('input', { class: 'code__input', type: 'password', maxlength: 200, placeholder: say('Game master key'), 'aria-label': say('Game master key'), autocomplete: 'off' });
     const says = el('p', { class: 'code__says', role: 'status' });
     const give = (coins: number) =>
       button([coin(), document.createTextNode(`+${amount(coins)}`)], 'btn--small btn--gold', () => {
@@ -367,7 +378,7 @@ class Shop {
             () => {
               sound.play('salary');
               says.classList.add('is-good');
-              says.textContent = `Done. You have ${amount(wallet.profile!.coins)} coins now.`;
+              says.textContent = say`Done. You have ${amount(wallet.profile!.coins)} coins now.`;
             },
             (err: unknown) => (says.textContent = failureText(err)),
           )
@@ -375,13 +386,13 @@ class Shop {
       });
     this.openSheet(
       'code',
-      'Game master',
-      el('h2', {}, 'Game master'),
-      el('p', {}, 'Gives coins to the player on this device. The key is checked by the server and not kept here.'),
+      say('Game master'),
+      el('h2', {}, say('Game master')),
+      el('p', {}, say('Gives coins to the player on this device. The key is checked by the server and not kept here.')),
       key,
       el('div', { class: 'reveal__buttons' }, ...[1_000, 25_000, GIFT_MAX].map(give)),
       says,
-      el('div', { class: 'reveal__buttons' }, button('CLOSE', 'btn--ghost', () => this.closeSheet())),
+      el('div', { class: 'reveal__buttons' }, button(say('CLOSE'), 'btn--ghost', () => this.closeSheet())),
     );
   }
 
@@ -400,18 +411,27 @@ class Shop {
   private closeSheet(): void {
     this.sheet?.remove();
     this.sheet = null;
+    if (!this.brief) return;
+    this.brief = false;
+    this.close();
   }
 }
 
 /** A foil bag with a hero on the front. */
 const packArt = (): HTMLElement =>
-  el('div', { class: 'pack', 'aria-hidden': 'true' }, el('i', { class: 'pack__rays' }), el('img', { src: outfitUrl('hana')!, alt: '', draggable: 'false' }), el('b', {}, 'EXPLORER'), el('span', { class: 'pack__stars' }, '★★★★'), el('i', { class: 'pack__shine' }));
+  el('div', { class: 'pack', 'aria-hidden': 'true' }, el('i', { class: 'pack__rays' }), el('img', { src: outfitUrl('hana')!, alt: '', draggable: 'false' }), el('b', {}, say('EXPLORER')), el('span', { class: 'pack__stars' }, '★★★★'), el('i', { class: 'pack__shine' }));
 
 let current: Shop | null = null;
 
 export function openShop(tab: ShopTab = 'pack'): void {
   current?.close();
   current = new Shop(tab);
+}
+
+/** The sheet about keeping one's things, without a visit to the shelves. */
+export function openSaving(): void {
+  openShop();
+  void current?.saving();
 }
 
 /** Leaves the shop, for when a match starts underneath it. */

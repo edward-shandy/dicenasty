@@ -1,5 +1,6 @@
 import type { GameEvent, GameState, PlayerId } from '@dicenasty/engine';
 import { money, tileName } from '../format';
+import { say } from '../i18n';
 
 interface Score {
   rent: number;
@@ -65,11 +66,11 @@ export class Tally {
     const [builder, built] = best('built');
     const [traveller, laps] = best('laps');
     const all: (Award | false | null)[] = [
-      rent > 0 && { icon: '🏦', title: 'Top landlord', playerId: landlord, value: `${money(rent)} in rent` },
-      this.bill && { icon: '🧾', title: 'Biggest bill', playerId: this.bill.playerId, value: `${money(this.bill.amount)} in ${tileName(this.bill.tile)}` },
-      takeovers > 0 && { icon: '⚔️', title: 'Raider', playerId: raider, value: `${takeovers} takeover${takeovers > 1 ? 's' : ''}` },
-      built > 0 && { icon: '🏗️', title: 'Master builder', playerId: builder, value: `${money(built)} invested` },
-      laps > 0 && { icon: '🧭', title: 'Globetrotter', playerId: traveller, value: `${laps} lap${laps > 1 ? 's' : ''}` },
+      rent > 0 && { icon: '🏦', title: say('Top landlord'), playerId: landlord, value: say`${money(rent)} in rent` },
+      this.bill && { icon: '🧾', title: say('Biggest bill'), playerId: this.bill.playerId, value: say`${money(this.bill.amount)} in ${tileName(this.bill.tile)}` },
+      takeovers > 0 && { icon: '⚔️', title: say('Raider'), playerId: raider, value: takeovers > 1 ? say`${takeovers} takeovers` : say`${takeovers} takeover` },
+      built > 0 && { icon: '🏗️', title: say('Master builder'), playerId: builder, value: say`${money(built)} invested` },
+      laps > 0 && { icon: '🧭', title: say('Globetrotter'), playerId: traveller, value: laps > 1 ? say`${laps} laps` : say`${laps} lap` },
     ];
     return all.filter((a): a is Award => !!a).slice(0, 3);
   }
