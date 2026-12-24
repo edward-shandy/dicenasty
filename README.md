@@ -132,6 +132,20 @@ Numbers and texts live in `packages/engine/src/data/gear.ts` (abilities) and `pa
 
 **Explorer Pack**, 300 coins, one card: Rare 75%, Epic 20%, Legend 4%, Mythic 1%, with a Mythic within 80 packs at the latest. A card you already have turns into 5 / 20 / 100 / 400 shards, and 30 / 120 / 500 / 2,000 shards buy the card you want.
 
+**Experience and levels** (`EXP` and `levelOf` in `profile.ts`): every finished match brings EXP. Levels show in the hub beside the name and fill up on the result screen; they bring rewards, never an edge in a match.
+
+| Match | EXP |
+|---|---|
+| Online, won | 100 |
+| Online, not won | 50 |
+| Against bots, won | 30 |
+| Against bots, not won | 20 |
+
+- Level 2 takes 100 EXP and every level after it 25 more than the one before: level 10 is 1,800 EXP in all, level 30 is 13,050.
+- Each new level pays 100 coins, and every fifth one an Explorer Pack, which opens before any coins are spent.
+- Online matches bring EXP even after the ten that pay coins; against bots both stop after five a day.
+- Only the EXP is stored, not the level. When the curve or the amounts change, make sure nobody's level goes down.
+
 **Cards.** The four explorers come as Rare, Epic and Legend, and your best card counts whenever you sit in that seat. Heroes are Mythic: you bring one instead of the seat's explorer, with a piece of their own, and keep the seat's colour. The skill is the same in every grade; the luck is ⅓, ⅔ or all of the number below. Without a card there is a skill but no luck.
 
 | Character | Skill | Luck (full strength) |
@@ -182,7 +196,7 @@ Landing on a corner also sends its picture across the screen with who it happene
 
 A match ends on a full-screen result: **Victory** with the winners on a podium, **Defeat** with your own explorer in the rain, or simply the winner's name when several people share the screen. Beside it are the reason, everyone's standing and up to three awards from the match (top landlord, biggest bill, raider, builder, globetrotter). Going bankrupt while others play on shows a smaller card that lets you keep watching.
 
-Online, *PLAY AGAIN* means "I'm ready": the button counts who is, ready players are ticked in the standings, and the next match starts when everyone is, or 20 s after the first (`REMATCH_MS`; people who said nothing start on auto). The host can take everyone back to the lobby instead.
+Online, *PLAY AGAIN* means "I'm ready": the button counts who is, ready players are ticked in the standings, and the next match starts when everyone is, or 20 s after the first (`REMATCH_MS`; people who said nothing start on auto). The host can take everyone back to the room instead (*TO ROOM*). *TO LOBBY* leaves the match and its room for the player's own lobby, the hub; it is there after matches on one device too.
 
 Each popup has a turn timer (e.g. 15s, after which Pass is picked automatically). The server only accepts the choice from the player whose turn it is.
 
@@ -298,7 +312,7 @@ Plain TypeScript and DOM, built with Vite, with no framework. The board is a Thr
 | `src/view/results.ts` / `tally.ts` | The result screen and the knocked-out card; `Tally` follows the events of a match for the awards |
 | `src/view/teams.ts` | 2 vs 2: names, badges and the bar that weighs both teams |
 | `src/view/home.ts` | Title screen: the crew's boat in front of an island, the game's name, START, and Google sign-in while nothing is saved yet. Guests go straight in |
-| `src/view/hub.ts` | The hub between matches: before a town by the sea, the player's character (the hero in use, or the explorer with their best card) and die, coins and shards, Shop / Cards / Dice, PLAY and ONLINE. Its styles measure in `--u`, one pixel of the 1672 × 941 design, so everything grows and shrinks together. Leaving a match or a room comes back here |
+| `src/view/hub.ts` | The hub between matches: before a town by the sea, the player's character (the hero in use, or the explorer with their best card) and die, their level, coins and shards, Shop / Cards / Dice, PLAY and ONLINE. Its styles measure in `--u`, one pixel of the 1672 × 941 design, so everything grows and shrinks together. Leaving a match or a room comes back here |
 | `src/view/menu.ts` / `help.ts` | Edge controls (menu and auto play in a game; menu, mute and full screen elsewhere) mounted on `body` so they survive screen changes, the menu card (all sound, music, sound effects, tips, ping & FPS, zoom slider, full screen, how to play, leave) and the rules card |
 | `src/view/pulse.ts` | The small readout by the edge controls: ping in an online room, frames per second over a 3D board. On by default, switched off in the menu |
 | `src/view/fullscreen.ts` | Full screen toggle, the iPhone Add to Home Screen card, and the double-tap / pinch page-zoom guard |
@@ -376,7 +390,7 @@ Phone handling follows the rules already proven in Chef Intern:
 
 - **Nickname:** picked in the lobby (the pen beside it) and used in every match, on this device and online. It is kept in the browser (`src/nickname.ts`) and with the profile, so it follows the player to every device they sign in on. A name picked without a connection is sent the next time the profile loads.
 - **Emotes:** your own card, marked 💬, opens six faces of your explorer (`src/view/emotes.ts`). Everyone in the room sees the face in a bubble beside your card; the server passes on one per player every 1.2 s (`EMOTE_GAP_MS`).
-- **Profiles** (`packages/room/src/profile.ts`, the `PlayerProfile` Durable Object): coins, cards and dice are kept on the server, one small object per player. The only name in it is the nickname the player picked. A 16-letter recovery code, made on the first visit and kept in the browser, opens it; without a Google sign-in, losing both the browser and the code loses the profile. The server draws the packs, checks every purchase and pays for online matches itself; the room never shows a player's code to the others. Matches against bots are reported by the browser, which is why they pay little: at most 5 a day, 90 s apart. Without the server the game plays as before, with plain explorers and ivory dice.
+- **Profiles** (`packages/room/src/profile.ts`, the `PlayerProfile` Durable Object): coins, cards, dice and experience are kept on the server, one small object per player. The only name in it is the nickname the player picked. A 16-letter recovery code, made on the first visit and kept in the browser, opens it; without a Google sign-in, losing both the browser and the code loses the profile. The server draws the packs, checks every purchase and pays for online matches itself; the room never shows a player's code to the others. Matches against bots are reported by the browser, which is why they pay little: at most 5 a day, 90 s apart. Without the server the game plays as before, with plain explorers and ivory dice.
 - **Google sign-in** (`packages/room/src/account.ts`, `apps/server/src/google.ts`, `src/net/google.ts`, the `Account` Durable Object): optional, and off while `GOOGLE_CLIENT_ID` is empty. The page goes to Google and comes back with an ID token; the server checks its signature, audience, age and nonce, and keeps a hash of the account number with the recovery code of that player's profile. The game asks for `openid` only, so it never gets a name or an address, and there is no client secret. The first sign-in takes along what the device has. If both sides already have something, the player picks one; they are never added together, and the recovery code of the other set is shown. A profile that belongs to one account is not handed to another on a shared phone. Google refuses to sign people in inside other apps' browsers, so those get a hint to open Safari or Chrome. **Set up** (free): in the Google Cloud console create a *Web application* OAuth client with `https://<the game's address>/` and `http://localhost:5520/` as authorised redirect URIs, publish the app under *Audience*, and put the client ID in `GOOGLE_CLIENT_ID`. It is public, not a secret.
 - **Game master:** open the game with `?gm` in the address, go to the shop's *Pack* tab and press *Game master* to give the player on that device coins, or *Dynasty Star*: the game master's own die, the strongest in the game (`GM_DIE`), which the shop shows only to whoever has it and which can't be bought (whoever bought it while it was on sale has Genesis instead, see `upgradeProfile`). The server only does it for the right key: a secret called `GM_KEY`, at least 16 characters, set in the Cloudflare dashboard (*Workers → dicenasty → Settings → Variables and Secrets*) or with `npx wrangler secret put GM_KEY`; locally it goes in `.dev.vars`. Without that secret nobody can give anything.
 - **Rematch:** the same room starts a new match with a new seed; see *Popups* for how it begins.
@@ -468,5 +482,5 @@ Teams win 50.1% / 49.9%. With two players a collection is still rare: each can b
 | **M6 Polish** ✅ (local) | Sound, first-game tips, phone layout (portrait and landscape, safe areas, full screen / Home Screen), share sheet + link previews, app icons, deploy config | Shareable link for friends (verified with two phone-sized tabs against the production build in `wrangler dev`; the live link needs the push) |
 | **M7 World** | One themed world per match with a realistic sea; lighter downloads and a low-power mode for phones; realistic landmark pictures for all 24 tiles; effects for landing, colour sets and START; sunset and night; sea and shore sounds; auto play for players who are away. All built; still to do: a check on a real mid-range phone | All five worlds run smoothly on a mid-range phone and every Buy popup has its new picture |
 | **M8 Drama** | Collection wins within reach and a warning one step before; 3D faces that react on the player cards; emotes and play again in the same room; voice chat | Two people play two matches in a row in one room |
-| **M9 Collection** | Coins, Explorer Packs, cards with grades and luck, seven dice, a shop, profiles with a recovery code or a Google sign-in, and four heroes (Hana, Captain Kai, Sari, Raka) with a card and a 3D piece each. All built; still to do: a check on real phones | A player earns coins online, opens a pack and brings what they got into the next match |
+| **M9 Collection** | Coins, levels, Explorer Packs, cards with grades and luck, seven dice, a shop, profiles with a recovery code or a Google sign-in, and four heroes (Hana, Captain Kai, Sari, Raka) with a card and a 3D piece each. All built; still to do: a check on real phones | A player earns coins online, opens a pack and brings what they got into the next match |
 | **2 vs 2 and corners** | Team mode on one device and online, bots that play for the team, new result and knocked-out screens, 3D corner tiles with their own pictures, popups and banners. All built; still to do: online on different devices | Two friends on their own phones win a match together |

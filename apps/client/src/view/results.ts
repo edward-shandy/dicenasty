@@ -1,10 +1,11 @@
 import { netWorth, playerById } from '@dicenasty/engine';
 import type { GameState, Player, PlayerId, TeamId } from '@dicenasty/engine';
-import { REMATCH_MS } from '@dicenasty/room';
+import { REMATCH_MS, levelOf } from '@dicenasty/room';
 import type { Reward, RoomView } from '@dicenasty/room';
 import { TOKEN_COLOR, WIN_TEXT, money } from '../format';
 import { amount, bust, coin, standing } from './card';
-import { el, reducedMotion } from './dom';
+import { sound } from '../audio/sound';
+import { el, reducedMotion, sleep } from './dom';
 import type { Tally } from './tally';
 import { TEAM, TEAMS, teamBadge, teamWorth } from './teams';
 import { say } from '../i18n';
@@ -98,16 +99,17 @@ const button = (label: string | Node, kind: string, onClick: () => void): HTMLBu
 export interface ResultActions {
   /** Plays again; online it says ready, or takes that back. */
   again: (on: boolean) => void;
-  leave: { label: string; run: () => void };
-  /** Online: back to the lobby with everyone, for the host. */
-  lobby?: () => void;
+  /** Out of the match and its room, to the player's own lobby. */
+  lobby: () => void;
+  /** Online: back to the room with everyone, for the host. */
+  room?: () => void;
+  /** On one device: other people or bots in the seats. */
+  players?: () => void;
 }
 
-/** A button whose second word gives way on low screens, where there is room for one only. */
-const short = (label: string, drop: 'first' | 'last', onClick: () => void): HTMLButtonElement => {
-  const at = drop === 'first' ? label.indexOf(' ') + 1 : label.lastIndexOf(' ');
-  const [a, b] = [label.slice(0, at), label.slice(at)];
-  const node = button(drop === 'first' ? el('span', {}, el('span', { class: 'wide' }, a), b) : el('span', {}, a, el('span', { class: 'wide' }, b)), 'btn--ghost', onClick);
+/** A button with a briefer word for narrow and low screens. */
+const short = (label: string, brief: string, onClick: () => void): HTMLButtonElement => {
+  const node = button(el('span', {}, el('span', { class: 'wide' }, label), el('span', { class: 'brief' }, brief)), 'btn--ghost', onClick);
   node.setAttribute('aria-label', label);
   return node;
 };
@@ -118,8 +120,9 @@ export class Results {
   readonly outcome: Outcome;
   private readonly again: HTMLButtonElement;
   private readonly back: HTMLButtonElement;
-  private readonly lobby: HTMLButtonElement | null;
+  private readonly toRoom: HTMLButtonElement | null;
   private readonly coins = el('p', { class: 'results__coins', 'aria-live': 'polite', hidden: true });
+  private readonly exp = el('div', { class: 'results__exp', hidden: true });
   private readonly rows = new Map<PlayerId, HTMLElement>();
   /** Online: this screen has said it is ready. */
   private ready = false;
@@ -142,12 +145,12 @@ export class Results {
     const color = heroes[0].team === undefined ? TOKEN_COLOR[heroes[0].token] : TEAM[heroes[0].team].color;
 
     this.again = button(say('PLAY AGAIN'), 'btn--gold results__again', () => actions.again(!this.ready));
-    this.lobby = actions.lobby ? short(say('TO LOBBY'), 'first', actions.lobby) : null;
-    if (this.lobby) this.lobby.hidden = true;
+    this.toRoom = actions.room ? short(say('TO ROOM'), say('ROOM'), actions.room) : null;
+    if (this.toRoom) this.toRoom.hidden = true;
     this.back = button(say('RESULTS'), 'btn--gold btn--small results__back', () => this.toggle(true));
     this.back.hidden = true;
     const awards = tally.awards(state);
-    const view = short(say('VIEW BOARD'), 'first', () => this.toggle(false));
+    const view = short(say('VIEW BOARD'), say('BOARD'), () => this.toggle(false));
 
     this.el = el(
       'section',
@@ -174,6 +177,7 @@ export class Results {
           { class: 'results__board' },
           el('p', { class: 'results__verdict' }, verdict(state, tally, here)),
           this.coins,
+          this.exp,
           this.table(state, tally, here),
           awards.length
             ? el(
@@ -185,7 +189,7 @@ export class Results {
                 }),
               )
             : null,
-          el('div', { class: ['results__actions', actions.lobby && 'results__actions--room'] }, this.again, this.lobby, actions.lobby ? short(actions.leave.label, 'last', actions.leave.run) : button(actions.leave.label, 'btn--ghost', actions.leave.run), view),
+          el('div', { class: 'results__actions' }, this.again, short(say('TO LOBBY'), say('LOBBY'), actions.lobby), this.toRoom, actions.players ? short(say('CHANGE PLAYERS'), say('PLAYERS'), actions.players) : null, view),
         ),
       ),
     );
@@ -199,9 +203,59 @@ export class Results {
   /** What the match earned, or why it earned nothing. */
   setReward(reward: Reward | null): void {
     this.coins.hidden = false;
-    if (!reward) this.coins.replaceChildren(say('No connection, so this match earned no coins.'));
-    else if (!reward.total) this.coins.replaceChildren(reward.limit === 'solo' ? say("You have earned all of today's coins against bots. Online matches still pay.") : say("You have earned all of today's coins for matches. Come back tomorrow."));
+    if (!reward) this.coins.replaceChildren(say('No connection, so this match earned no coins or EXP.'));
+    else if (!reward.total) this.coins.replaceChildren(reward.limit === 'solo' ? say("You have earned all of today's coins and EXP against bots. Online matches still pay.") : say("You have earned all of today's coins for matches. Come back tomorrow."));
     else this.coins.replaceChildren(coin(), el('b', { class: 'num' }, `+${amount(reward.total)}`), el('span', {}, reward.parts.map((x) => `${say(x.label)} ${x.coins}`).join(' · ')), el('small', { class: 'num' }, say`You have ${amount(reward.coins)}`));
+    if (reward?.exp) void this.showExp(reward.exp);
+  }
+
+  /** The experience runs into its bar, and starts it afresh at every new level. */
+  private async showExp({ gained, now, coins, packs }: NonNullable<Reward['exp']>): Promise<void> {
+    const end = levelOf(now);
+    let { level, into, need } = levelOf(now - gained);
+    const badge = el('b', { class: 'results__level' });
+    const fill = el('i');
+    const far = el('small', { class: 'num' });
+    const gift = el('p', { class: 'results__gift', 'aria-live': 'polite', hidden: true });
+    const show = () => {
+      badge.textContent = say`Lv. ${level}`;
+      fill.style.width = `${(into / need) * 100}%`;
+      far.textContent = `${amount(into)} / ${amount(need)}`;
+    };
+    const still = reducedMotion();
+    if (still) ({ level, into, need } = end);
+    show();
+    this.exp.hidden = false;
+    this.exp.replaceChildren(badge, el('span', { class: 'results__bar' }, fill), el('b', { class: 'results__gained num' }, say`+${gained} EXP`), far, gift);
+    const cheer = () => {
+      gift.hidden = false;
+      gift.replaceChildren(el('b', {}, say`LEVEL ${end.level}!`), el('span', {}, coin(), ` +${amount(coins)}`), packs ? el('span', {}, packs === 1 ? say('1 free pack in the shop') : say`${packs} free packs in the shop`) : '');
+    };
+    if (still) {
+      if (coins) cheer();
+      return;
+    }
+    await sleep(1_100);
+    if (!this.el.isConnected) return;
+    // No match brings more than one level: the shortest takes all that a win gives.
+    if (level < end.level) {
+      into = need;
+      show();
+      await sleep(800);
+      if (!this.el.isConnected) return;
+      // Empty again at once, not running backwards.
+      fill.style.transition = 'none';
+      ({ level, need } = end);
+      into = 0;
+      show();
+      void fill.offsetWidth;
+      fill.style.transition = '';
+      this.exp.classList.add('is-up');
+      sound.play('set');
+      cheer();
+    }
+    ({ into } = end);
+    show();
   }
 
   /** Steps aside so the final board can be looked at, or comes back. */
@@ -220,7 +274,7 @@ export class Results {
     this.ready = ready.some((s) => s.id === you);
     // Only people at the table can ask for another match.
     this.again.hidden = !here.some((s) => s.id === you);
-    if (this.lobby) this.lobby.hidden = room.host !== you;
+    if (this.toRoom) this.toRoom.hidden = room.host !== you;
     for (const [id, row] of this.rows) row.classList.toggle('is-ready', ready.some((s) => s.id === id));
     this.startsAt = ready.length ? (this.startsAt ?? performance.now() + REMATCH_MS) : null;
     this.count = here.length > 1 ? ` ${ready.length}/${here.length}` : '';

@@ -1,4 +1,4 @@
-import { NAME_MAX, showProfileCode } from '@dicenasty/room';
+import { NAME_MAX, levelOf, showProfileCode } from '@dicenasty/room';
 import type { Profile } from '@dicenasty/room';
 import { sound } from '../audio/sound';
 import { goToGoogle, googleOffered, insideAnApp } from '../net/google';
@@ -61,7 +61,7 @@ function openElsewhere(): void {
 function belongings(p: Profile): HTMLElement {
   const cards = Object.keys(p.cards).length;
   const dice = p.dice.length;
-  return el('span', { class: 'keep__what' }, p.name ? el('b', { class: 'keep__name' }, p.name) : null, el('b', { class: 'num' }, coin(), amount(p.coins)), say`Cards: ${cards} · Dice: ${dice}`);
+  return el('span', { class: 'keep__what' }, p.name ? el('b', { class: 'keep__name' }, p.name) : null, el('b', { class: 'num' }, coin(), amount(p.coins)), `${say`Lv. ${levelOf(p.exp).level}`} · ${say`Cards: ${cards} · Dice: ${dice}`}`);
 }
 
 /** Finishes a sign-in: the player gets their things, or picks between two sets of them. */

@@ -1,6 +1,6 @@
 import { DICE, DIE_IDS, GRADES, HERO_IDS } from '@dicenasty/engine';
 import type { DieId, Grade } from '@dicenasty/engine';
-import { CARDS, DIE_PRICE, EARN, GIFT_MAX, GM_DIE, PACK, SHARDS, TOKEN_IDS, TOKEN_NAME, owns, showProfileCode, splitCard } from '@dicenasty/room';
+import { CARDS, DIE_PRICE, EARN, EXP, GIFT_MAX, GM_DIE, PACK, SHARDS, TOKEN_IDS, TOKEN_NAME, owns, showProfileCode, splitCard } from '@dicenasty/room';
 import type { CardId, DieForSale, Profile, ProfileReply, Pull } from '@dicenasty/room';
 import { sound } from '../audio/sound';
 import { failureText, wallet } from '../net/profile';
@@ -196,13 +196,15 @@ class Shop {
 
   private packTab(p: Profile | null): HTMLElement[] {
     const have = p?.coins ?? 0;
-    const open = button([coin(), document.createTextNode(say`${PACK.price} · OPEN`)], 'shop__open', () => void this.openPack(), have < PACK.price);
+    const free = p?.freePacks ?? 0;
+    const open = button(free ? say('OPEN FOR FREE') : [coin(), document.createTextNode(say`${PACK.price} · OPEN`)], ['shop__open', free && 'btn--gold'].filter(Boolean).join(' '), () => void this.openPack(), !free && have < PACK.price);
     const left = PACK.mythicWithin - (p?.dry ?? 0);
     const earn: [string, number][] = [
       [say('Win online'), EARN.onlineWin],
       [say('Online without a win'), EARN.onlineFinish],
       [say('First win of the day'), EARN.firstWin],
       [say`Against bots, ${EARN.soloADay} a day`, EARN.solo],
+      [say('Every new level'), EXP.levelCoins],
     ];
     return [
       el(
@@ -212,7 +214,7 @@ class Shop {
         el('h2', {}, say('Explorer Pack')),
         el('p', {}, say('One card inside. Cards you already have turn into shards, and shards buy the card you want.')),
         open,
-        have < PACK.price ? el('small', {}, say`${amount(PACK.price - have)} more coins to go`) : null,
+        free ? el('small', {}, free === 1 ? say('1 free pack from your levels') : say`${free} free packs from your levels`) : have < PACK.price ? el('small', {}, say`${amount(PACK.price - have)} more coins to go`) : null,
       ),
       el(
         'section',
@@ -223,6 +225,7 @@ class Shop {
         el('h3', {}, say('How you earn coins')),
         el('ul', { class: 'earn' }, ...earn.map(([label, coins]) => el('li', {}, label, el('b', { class: 'num' }, `+${coins}`)))),
         el('p', { class: 'shop__fine' }, say`Online, ${EARN.onlineADay} matches a day pay. Coins only come from playing: nothing here costs real money.`),
+        el('p', { class: 'shop__fine' }, say`Every match also brings EXP: ${EXP.onlineWin} for an online win, ${EXP.onlineFinish} without one, and up to ${EXP.soloWin} against bots. Every ${EXP.packEvery} levels bring a free pack.`),
         button(say('🔑 Save or restore my things'), 'btn--small btn--ghost', () => this.codeSheet()),
         GM ? button(say('👑 Game master'), 'btn--small btn--ghost', () => this.gmSheet()) : null,
       ),
@@ -242,7 +245,7 @@ class Shop {
     const p = wallet.profile!;
     const isNew = !shards;
     const wear = isNew && isHero(character) ? button(say`PLAY AS ${cardName(character, grade).toUpperCase()}`, '', () => void this.run('equip', { loadout: { hero: character } }).then(() => this.closeSheet())) : null;
-    const again = p.coins >= PACK.price ? button([coin(), document.createTextNode(say`${PACK.price} · AGAIN`)], wear ? 'btn--ghost' : '', () => void this.openPack()) : null;
+    const again = p.freePacks || p.coins >= PACK.price ? button(p.freePacks ? say('OPEN FOR FREE') : [coin(), document.createTextNode(say`${PACK.price} · AGAIN`)], wear ? 'btn--ghost' : '', () => void this.openPack()) : null;
     const done = button(say('DONE'), 'btn--ghost', () => this.closeSheet());
     const sheet = this.openSheet(
       'reveal is-open',

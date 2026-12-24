@@ -40,8 +40,8 @@ export interface OnlineLink {
   setAuto(on: boolean): void;
   /** Ready for another match in the same room, or not after all. */
   onAgain(on: boolean): void;
-  /** Host only: takes everyone back to the lobby. */
-  onLobby(): void;
+  /** Host only: takes everyone back to the room, to change seats or rules. */
+  onRoom(): void;
   emote(emote: Emote): void;
   onLeave(): void;
 }
@@ -144,6 +144,7 @@ export class Game {
     make3D: (() => BoardRenderer) | null,
     private readonly onNewGame: (seats: Seat[], seed?: number) => void,
     private readonly onSetup: (seats: Seat[]) => void,
+    private readonly onHub: () => void,
     private readonly online: OnlineLink | null = null,
   ) {
     this.state = online ? online.initial : createGame({ seed, players: seats.map(({ id, name, token, gear }) => ({ id, name, token, ...(gear && { gear }) })), config: { ...savedRules(), teams: seats.some((s) => s.team !== undefined) } });
@@ -519,9 +520,9 @@ export class Game {
     }
   }
 
-  /** The way out of a match: back to the lobby's door, or to the players' page. */
+  /** The way out for someone whose match is over before the others'. */
   private get wayOut(): { label: string; run: () => void } {
-    return this.online ? { label: say('LEAVE ROOM'), run: this.online.onLeave } : { label: say('CHANGE PLAYERS'), run: () => this.onSetup(this.seats) };
+    return this.online ? { label: say('LEAVE ROOM'), run: this.online.onLeave } : { label: say('TO LOBBY'), run: this.onHub };
   }
 
   /** The winner gets a moment on the board itself, then the results open over it. */
@@ -545,8 +546,8 @@ export class Game {
     if (this.gone || this.state !== s) return;
     this.results = new Results(this.host, s, this.tally, this.here.map((x) => x.id), {
       again: (on) => (this.online ? this.online.onAgain(on) : this.onNewGame(this.seats)),
-      leave: this.wayOut,
-      lobby: this.online?.onLobby,
+      lobby: this.online ? this.online.onLeave : this.onHub,
+      ...(this.online ? { room: this.online.onRoom } : { players: () => this.onSetup(this.seats) }),
     });
     if (this.room) this.results.setRoom(this.room, this.online?.you ?? null);
     if (this.reward) this.results.setReward(this.reward);

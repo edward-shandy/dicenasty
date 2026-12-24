@@ -52,6 +52,34 @@ export const EARN = {
   soloGapMs: 90_000,
 } as const;
 
+/** Experience: it only ever grows, and brings coins and packs, never an edge in a match. */
+export const EXP = {
+  onlineWin: 100,
+  onlineFinish: 50,
+  soloWin: 30,
+  soloFinish: 20,
+  /** What level 2 takes, and how much more every level after it does than the one before. */
+  first: 100,
+  step: 25,
+  /** For every new level. */
+  levelCoins: 100,
+  /** Every so many levels a pack comes free. */
+  packEvery: 5,
+} as const;
+
+/** The level so much experience makes, how far into it that is, and how long it is. */
+export function levelOf(exp = 0): { level: number; into: number; need: number } {
+  let level = 1;
+  let into = exp;
+  let need: number = EXP.first;
+  while (into >= need) {
+    into -= need;
+    need += EXP.step;
+    level += 1;
+  }
+  return { level, into, need };
+}
+
 export interface Loadout {
   hero: HeroId | null;
   die: DieId;
@@ -62,6 +90,10 @@ export interface Profile {
   v: 2;
   /** The nickname they picked; missing until one has reached the server. */
   name?: string;
+  /** Missing for who hasn't finished a match since levels came. */
+  exp?: number;
+  /** Packs from new levels, still to be opened. */
+  freePacks?: number;
   coins: number;
   shards: number;
   cards: Partial<Record<CardId, number>>;
@@ -83,6 +115,8 @@ export interface Reward {
   coins: number;
   /** Set when a daily limit held something back. */
   limit?: 'online' | 'solo';
+  /** The experience it brought, and what the new levels in it gave on top of `total`. */
+  exp?: { gained: number; now: number; coins: number; packs: number };
 }
 
 export interface Pull {
@@ -158,9 +192,10 @@ export function buyDie(p: Profile, die: DieId): void {
   p.dice.push(die);
 }
 
-/** Opens a pack; `random` gives 0..1. */
+/** Opens a pack, a free one first; `random` gives 0..1. */
 export function openPack(p: Profile, random: () => number): Pull {
-  pay(p, PACK.price);
+  if (p.freePacks) p.freePacks -= 1;
+  else pay(p, PACK.price);
   const grade = p.dry >= PACK.mythicWithin - 1 ? 'mythic' : drawGrade(random());
   const pool = CARDS.filter((c) => splitCard(c).grade === grade);
   const card = pool[Math.floor(random() * pool.length)];
@@ -204,10 +239,23 @@ function newDay(p: Profile, now: number): void {
   p.today = { online: 0, solo: 0, won: false };
 }
 
-function credit(p: Profile, parts: Reward['parts'], limit?: Reward['limit']): Reward {
+function credit(p: Profile, parts: Reward['parts'], gained: number, limit?: Reward['limit']): Reward {
   const total = parts.reduce((sum, x) => sum + x.coins, 0);
   p.coins += total;
-  return { total, parts, coins: p.coins, ...(limit && { limit }) };
+  const exp = gained ? learn(p, gained) : undefined;
+  return { total, parts, coins: p.coins, ...(limit && { limit }), ...(exp && { exp }) };
+}
+
+/** Adds experience and hands out what the levels it reaches bring. */
+function learn(p: Profile, gained: number): NonNullable<Reward['exp']> {
+  const from = levelOf(p.exp).level;
+  p.exp = (p.exp ?? 0) + gained;
+  const to = levelOf(p.exp).level;
+  const coins = (to - from) * EXP.levelCoins;
+  const packs = Math.floor(to / EXP.packEvery) - Math.floor(from / EXP.packEvery);
+  p.coins += coins;
+  if (packs) p.freePacks = (p.freePacks ?? 0) + packs;
+  return { gained, now: p.exp, coins, packs };
 }
 
 function firstWin(p: Profile, won: boolean): Reward['parts'] {
@@ -216,22 +264,23 @@ function firstWin(p: Profile, won: boolean): Reward['parts'] {
   return [{ label: 'First win of the day', coins: EARN.firstWin }];
 }
 
-/** Pays for an online match against at least one other person. */
+/** Pays for an online match against at least one other person. Experience has no daily limit here. */
 export function rewardOnline(p: Profile, won: boolean, now: number): Reward {
   newDay(p, now);
-  if (p.today.online >= EARN.onlineADay) return credit(p, [], 'online');
+  const exp = won ? EXP.onlineWin : EXP.onlineFinish;
+  if (p.today.online >= EARN.onlineADay) return credit(p, [], exp, 'online');
   p.today.online += 1;
-  return credit(p, [won ? { label: 'Online win', coins: EARN.onlineWin } : { label: 'Online match', coins: EARN.onlineFinish }, ...firstWin(p, won)]);
+  return credit(p, [won ? { label: 'Online win', coins: EARN.onlineWin } : { label: 'Online match', coins: EARN.onlineFinish }, ...firstWin(p, won)], exp);
 }
 
 /** Pays for a match against bots. */
 export function rewardSolo(p: Profile, won: boolean, now: number): Reward {
   newDay(p, now);
   if (now - p.lastSolo < EARN.soloGapMs) throw new ProfileRuleError('too-soon');
-  if (p.today.solo >= EARN.soloADay) return credit(p, [], 'solo');
+  if (p.today.solo >= EARN.soloADay) return credit(p, [], 0, 'solo');
   p.lastSolo = now;
   p.today.solo += 1;
-  return credit(p, [{ label: 'Match against bots', coins: EARN.solo }, ...firstWin(p, won)]);
+  return credit(p, [{ label: 'Match against bots', coins: EARN.solo }, ...firstWin(p, won)], won ? EXP.soloWin : EXP.soloFinish);
 }
 
 /** The most coins the game master can hand out at once. */

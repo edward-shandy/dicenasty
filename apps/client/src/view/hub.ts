@@ -1,6 +1,6 @@
 import { DICE, GRADES, SKILL_TEXT, characterOf, skillOf } from '@dicenasty/engine';
 import type { Gear, TokenId } from '@dicenasty/engine';
-import { PACK, leadingToken } from '@dicenasty/room';
+import { PACK, leadingToken, levelOf } from '@dicenasty/room';
 import type { Profile } from '@dicenasty/room';
 import { SKILL_ICON } from '../format';
 import { wallet } from '../net/profile';
@@ -63,7 +63,13 @@ export function renderHub(host: HTMLElement, actions: HubActions): void {
   pen.innerHTML = ICON.pen;
   const nick = button('hub__nick', null, rename, called, pen);
   const status = button('hub__status', null, actions.save);
-  const me = el('div', { class: 'hub__me' }, face, el('div', { class: 'hub__id' }, nick, status));
+  const level = el('b');
+  const far = el('small', { class: 'num' });
+  const fill = el('i');
+  const exp = el('div', { class: 'hub__exp', role: 'img' }, level, far, el('span', {}, fill));
+  // On a phone held upright the level sits on the portrait, where there is room.
+  const badge = el('b', { class: 'hub__lv', 'aria-hidden': 'true' });
+  const me = el('div', { class: 'hub__me' }, face, badge, el('div', { class: 'hub__id' }, nick, status, exp));
 
   const coins = el('b', { class: 'num' });
   const shards = el('b', { class: 'num' });
@@ -112,6 +118,11 @@ export function renderHub(host: HTMLElement, actions: HubActions): void {
     nick.setAttribute('aria-label', say`${called.textContent}. Change your nickname`);
     status.textContent = wallet.linked ? say('✓ Saved') : say('Guest · save game');
     me.classList.toggle('is-saved', wallet.linked);
+    const rung = levelOf(p?.exp);
+    level.textContent = badge.textContent = say`Lv. ${rung.level}`;
+    far.textContent = `${amount(rung.into)} / ${amount(rung.need)}`;
+    fill.style.width = `${(rung.into / rung.need) * 100}%`;
+    exp.setAttribute('aria-label', say`Level ${rung.level}: ${rung.into} of ${rung.need} EXP`);
     coins.textContent = short(p?.coins ?? 0);
     shards.textContent = short(p?.shards ?? 0);
     purse.setAttribute('aria-label', say`${amount(p?.coins ?? 0)} coins, ${amount(p?.shards ?? 0)} shards`);
@@ -136,7 +147,7 @@ export function renderHub(host: HTMLElement, actions: HubActions): void {
     const shown = used === 'ivory' ? 'genesis' : used;
     dice.dataset.die = shown;
     dice.replaceChildren(gleamingDie(shown));
-    shop.classList.toggle('has-news', (p?.coins ?? 0) >= PACK.price);
+    shop.classList.toggle('has-news', !!p?.freePacks || (p?.coins ?? 0) >= PACK.price);
   };
   let up = false;
   const off = wallet.onChange(sync);

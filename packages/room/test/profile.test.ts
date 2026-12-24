@@ -4,6 +4,7 @@ import {
   CARDS,
   DIE_PRICE,
   EARN,
+  EXP,
   PACK,
   PROFILE_CODE,
   ProfileRuleError,
@@ -12,6 +13,7 @@ import {
   GIFT_MAX,
   gearFor,
   leadingToken,
+  levelOf,
   giveCoins,
   giveGmDie,
   newProfile,
@@ -148,7 +150,38 @@ describe('coins', () => {
       now += EARN.soloGapMs;
     }
     expect(rewardSolo(p, true, now)).toMatchObject({ total: 0, limit: 'solo' });
-    expect(p.coins).toBe(EARN.solo * EARN.soloADay);
+    // Five matches make level 2, and the sixth brings no experience either.
+    expect(p.exp).toBe(EXP.soloFinish * EARN.soloADay);
+    expect(p.coins).toBe(EARN.solo * EARN.soloADay + EXP.levelCoins);
+  });
+});
+
+describe('experience', () => {
+  it('makes every level a little longer than the one before', () => {
+    expect(levelOf()).toEqual({ level: 1, into: 0, need: 100 });
+    expect(levelOf(99)).toEqual({ level: 1, into: 99, need: 100 });
+    expect(levelOf(100)).toEqual({ level: 2, into: 0, need: 125 });
+    expect(levelOf(1_800).level).toBe(10);
+    expect(levelOf(13_049).level).toBe(29);
+    expect(levelOf(13_050).level).toBe(30);
+  });
+
+  it('comes from online matches even after the coins of the day, with coins for each new level', () => {
+    const p = { ...newProfile(), day: '2026-12-23', today: { online: EARN.onlineADay, solo: 0, won: true } };
+    expect(rewardOnline(p, false, NOON)).toMatchObject({ total: 0, coins: 0, limit: 'online', exp: { gained: EXP.onlineFinish, coins: 0, packs: 0 } });
+    expect(rewardOnline(p, true, NOON)).toMatchObject({ total: 0, coins: EXP.levelCoins, exp: { gained: EXP.onlineWin, now: 150, coins: EXP.levelCoins, packs: 0 } });
+  });
+
+  it('brings a free pack with level 5, which opens before any coins are spent', () => {
+    // Level 5 starts at 100 + 125 + 150 + 175.
+    const p = { ...newProfile(), exp: 549 };
+    expect(rewardSolo(p, true, NOON).exp).toMatchObject({ packs: 1, coins: EXP.levelCoins });
+    p.coins = PACK.price;
+    openPack(p, () => 0.99);
+    expect(p).toMatchObject({ coins: PACK.price, freePacks: 0, packs: 1 });
+    openPack(p, () => 0.99);
+    expect(p.coins).toBe(0);
+    expect(why(() => openPack(p, () => 0.99))).toBe('poor');
   });
 });
 

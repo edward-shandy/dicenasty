@@ -1,6 +1,6 @@
 import type { Gear, TokenId } from '@dicenasty/engine';
 import { gearFor, readProfileCode } from '@dicenasty/room';
-import type { Profile, ProfileError as RuleCode, ProfileOp, ProfileReply, ProfileRequest, SignInReply } from '@dicenasty/room';
+import type { Profile, ProfileError as RuleCode, ProfileOp, ProfileReply, ProfileRequest, Reward, SignInReply } from '@dicenasty/room';
 import type { Ticket } from './google';
 import { say } from '../i18n';
 import { forgetName, nameIsKept, nameIsNew, nickname, onRename, takeName } from '../nickname';
@@ -179,8 +179,9 @@ class Wallet {
   }
 
   /** The room paid out a match. */
-  setCoins(coins: number): void {
-    if (this.code && this.profile) this.keep(this.code, { ...this.profile, coins });
+  paid({ coins, exp }: Reward): void {
+    const p = this.profile;
+    if (this.code && p) this.keep(this.code, { ...p, coins, ...(exp && { exp: exp.now, freePacks: (p.freePacks ?? 0) + exp.packs }) });
   }
 
   /** What this player brings when they sit as `token`. */
