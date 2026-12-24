@@ -15,10 +15,9 @@ import { preloadLandmark } from './view/landmarks';
 import { choicePin, landingOn, moneyPin, rentPin, rentTimes, setBanner, setBroken, setCompleted, targetPin, type ColourSet } from './view/moments';
 import { Popups } from './view/popup';
 import { cornerBanner, isCorner, preloadCorner, type Corner } from './view/corners';
-import { standing } from './view/card';
 import { luckBanner } from './view/luck';
 import { failureText, wallet } from './net/profile';
-import { Results, knockedOut, outcomeFor } from './view/results';
+import { Results, knockedOut, outcomeFor, preloadResults } from './view/results';
 import { Tally } from './view/tally';
 import { tips, type TipId } from './view/tips';
 import { oldNews } from './net/catchup';
@@ -536,7 +535,7 @@ export class Game {
     this.markReaches();
     this.popups.closeDetail();
     this.setPrompt(say`${team === undefined ? winner.name : TEAM[team].name} wins!`);
-    for (const p of s.players) standing(p, outcome === 'defeat' ? 'lose' : 'win');
+    preloadResults(s, outcome);
     sound.play(outcome === 'defeat' ? 'lose' : 'win');
     for (const p of s.players.filter((x) => (team === undefined ? x.id === playerId : x.team === team && !x.bankrupt))) {
       this.board.beam(p.position, TOKEN_COLOR[p.token]);

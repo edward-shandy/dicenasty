@@ -83,13 +83,13 @@ def town(px, d, wide, z):
     box((ax + bays * w / 2, ay, tall + 0.12), (bays * w / 2 + 0.15, 0.62, 0.14), pale)
 
 
-def gate():
+def gate(burning=True, shift=0):
     """Old timber close by on the left, with a lantern on it."""
     wood = mat('timber', lambda n: n.ramp(n.noise(1.0, 9.0, n.add('Mapping', Vector=n.add('TexCoord').outputs['Object'], Scale=(16, 16, 1.4)), Distortion=0.6).outputs[0], [(0.32, '#4a2238'), (0.68, '#b06a4c')]), 0.7, bump=lambda n: n.noise(1.0, 8.0, n.add('Mapping', Vector=n.add('TexCoord').outputs['Object'], Scale=(20, 20, 1.6))).outputs[0])
     dark, gold = mat('iron', '#3a2030', 0.5), mat('brass', '#e8a848', 0.3, 0.85, glow='#ff9a40', power=0.12)
     d = 6.0
     post, top, beam = pick((112, -60, 92), (18, -60, 196))
-    p = lambda px, py, e=0.0: at(px, py, d + e)
+    p = lambda px, py, e=0.0: at(px + shift, py, d + e)
     tube([p(post, 1700 if TALL else 760), p(post, top)], [0.17, 0.15], wood, sides=24)
     tube([p(post - 130, beam + 14), p(post + pick(330, 250), beam - 26)], [0.115, 0.1], wood, sides=20)
     tube([p(post - 130, beam - 58, 0.3), p(post + pick(400, 330), beam - 104, 0.3)], [0.14, 0.12], wood, sides=20)
@@ -100,7 +100,10 @@ def gate():
     lx, ly = pick((262, 172), (150, 312))
     x, y, z = p(lx, ly, -0.15)
     s = 0.27
-    lit = mat('pane', lambda n: n.ramp(n.add('SeparateXYZ', Vector=n.add('TexCoord').outputs['Generated']).outputs[2], [(0, '#ffb45a'), (0.5, '#fff0c0'), (1, '#ffb050')]), glow=lambda n: n.ramp(n.add('SeparateXYZ', Vector=n.add('TexCoord').outputs['Generated']).outputs[2], [(0.02, '#ff8a34'), (0.45, '#ffe6a4'), (0.98, '#ff9238')]), power=1.05, haze=0)
+    if burning:
+        lit = mat('pane', lambda n: n.ramp(n.add('SeparateXYZ', Vector=n.add('TexCoord').outputs['Generated']).outputs[2], [(0, '#ffb45a'), (0.5, '#fff0c0'), (1, '#ffb050')]), glow=lambda n: n.ramp(n.add('SeparateXYZ', Vector=n.add('TexCoord').outputs['Generated']).outputs[2], [(0.02, '#ff8a34'), (0.45, '#ffe6a4'), (0.98, '#ff9238')]), power=1.05, haze=0)
+    else:
+        lit = mat('pane', '#5a6488', 0.5, haze=0)
     six = lambda q, h, o=0.0: [(x + math.cos(i * math.pi / 3 + o) * q, y + math.sin(i * math.pi / 3 + o) * q, h) for i in range(6)]
 
     def shell(rings, m):
@@ -122,8 +125,17 @@ def gate():
     for i in range(26):
         q, r = i * 2.4, 0.03 * math.sqrt(i / 26)
         tube([(x + math.cos(q) * r, y + math.sin(q) * r, z - s * 1.12), (x + math.cos(q) * r * 1.5, y + math.sin(q) * r * 1.5, z - s * 1.85)], [0.007, 0.006], red, sides=4)
-    lamp('#ffb860', 34, (x + 0.1, y - 0.55, z), 0.2)
+    if burning:
+        lamp('#ffb860', 34, (x + 0.1, y - 0.55, z), 0.2)
     return wood
+
+
+def twig(path, d, size, petals, leaves, bark, per=9, radius=(0.16, 0.1, 0.12)):
+    """A twig along the pixels of `path` with blossom all along it."""
+    pts = [at(px, py, d + 0.15 * (i % 2)) for i, (px, py) in enumerate(path)]
+    tube(pts, list(np.linspace(0.045, 0.01, len(pts))), bark)
+    fine = [np.array(a) + (np.array(b) - np.array(a)) * t for a, b in zip(pts, pts[1:]) for t in (0, 0.33, 0.66)] + [np.array(pts[-1])]
+    bush(fine, per, radius, size, petals, leaves)
 
 
 def build():
@@ -175,11 +187,7 @@ def build():
     leaves = [mat(f'young{i}', c, thin=0.4) for i, c in enumerate(('#a83a62', '#c85a78'))]
 
     def spray(path, d, size, per=9, radius=(0.16, 0.1, 0.12)):
-        """A twig along the pixels of `path` with blossom all along it."""
-        pts = [at(px, py, d + 0.15 * (i % 2)) for i, (px, py) in enumerate(path)]
-        tube(pts, list(np.linspace(0.045, 0.01, len(pts))), bark)
-        fine = [np.array(a) + (np.array(b) - np.array(a)) * t for a, b in zip(pts, pts[1:]) for t in (0, 0.33, 0.66)] + [np.array(pts[-1])]
-        bush(fine, per, radius, size, near, leaves)
+        twig(path, d, size, near, leaves, bark, per, radius)
 
     if TALL:
         spray(((-40, 150), (60, 176), (160, 150), (250, 178), (330, 160)), 5.4, 0.085)

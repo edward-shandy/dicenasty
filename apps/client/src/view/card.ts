@@ -162,7 +162,10 @@ export const bust = ({ token, gear }: Look, feeling: Feeling = 'calm'): HTMLImag
 
 const outfit = (token: TokenId, pose?: 'win' | 'lose'): HTMLImageElement => el('img', { src: picture(`crew/${token}${pose ? `-${pose}` : ''}`), alt: '', draggable: 'false', decoding: 'async' });
 
-/** A player standing on a stage, cheering or down in the dumps. */
-export const standing = ({ token, gear }: Look, pose: 'win' | 'lose'): HTMLImageElement =>
-  gear?.hero ? el('img', { class: 'is-hero', src: outfitUrl(gear.hero)!, alt: '', draggable: 'false', decoding: 'async' }) : outfit(token, pose);
+/** A player standing on a stage in the costume of their card, or else cheering or down in the dumps. */
+export const standing = ({ token, gear }: Look, pose: 'win' | 'lose'): HTMLImageElement => {
+  const who = gear?.hero ?? token;
+  const src = gear?.hero ? outfitUrl(who) : (costume(who, gear?.grade) && picture(`cards/${token}-${gear!.grade}${pose === 'lose' ? '-sad' : ''}`));
+  return src ? el('img', { class: gear?.hero ? 'is-hero' : 'is-costumed', src, alt: '', draggable: 'false', decoding: 'async' }) : outfit(token, pose);
+};
 

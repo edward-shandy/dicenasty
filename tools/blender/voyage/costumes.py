@@ -2,6 +2,8 @@
 the Legend cards, and `captain`, the corgi of the Epic one.
 
     blender -b --factory-startup --python tools/blender/voyage/costumes.py -- OUT_DIR WIDTH HEIGHT SAMPLES corgi cat penguin turtle captain
+
+A name with -sad after it comes in tears, for the results of a lost match.
 """
 import math, os, sys
 import bpy
@@ -319,7 +321,9 @@ def turtle():
     return o, -8, (1, 0.45, 0.15)
 
 
-for who in args[4:]:
+for name in args[4:]:
+    who, _, feeling = name.partition('-')
+    crew.FACE = feeling or None
     reset()
     crew.BITS.clear()
     sky(42, -140, 0.13, 0)
@@ -333,4 +337,4 @@ for who in args[4:]:
     dx, lens = dict(corgi=(0.0, 141), captain=(0.03, 131), cat=(0.09, 133), penguin=(0.07, 131), turtle=(0.0, 138))[who]
     camera((dx, -6.6, 1.0), (dx, 0, dict(penguin=0.9, captain=0.91).get(who, 0.86)), lens)
     bpy.context.scene.render.film_transparent = True
-    render(f"{OUT}/{who}.png", W, H, SAMPLES, 0.12)
+    render(f"{OUT}/{name}.png", W, H, SAMPLES, 0.12)

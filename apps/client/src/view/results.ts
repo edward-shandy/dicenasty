@@ -4,6 +4,12 @@ import { REMATCH_MS, levelOf } from '@dicenasty/room';
 import type { Reward, RoomView } from '@dicenasty/room';
 import { TOKEN_COLOR, WIN_TEXT, money } from '../format';
 import { amount, bust, coin, standing } from './card';
+import { ART, GOLD_LAUREL, ICON, art } from './icons';
+import { graphics } from '../three/graphics';
+import winTall from '../assets/results/win-tall.webp?url';
+import winWide from '../assets/results/win-wide.webp?url';
+import loseTall from '../assets/results/lose-tall.webp?url';
+import loseWide from '../assets/results/lose-wide.webp?url';
 import { sound } from '../audio/sound';
 import { el, reducedMotion, sleep } from './dom';
 import type { Tally } from './tally';
@@ -11,6 +17,16 @@ import { TEAM, TEAMS, teamBadge, teamWorth } from './teams';
 import { say } from '../i18n';
 
 export type Outcome = 'victory' | 'defeat' | 'winner';
+
+const TALL = '(max-aspect-ratio: 1/1)';
+const scenery = (outcome: Outcome) => (outcome === 'defeat' ? { wide: loseWide, tall: loseTall } : { wide: winWide, tall: winTall });
+
+/** Asks for what the results show while the last moment still plays on the board. */
+export function preloadResults(state: GameState, outcome: Outcome): void {
+  const { wide, tall } = scenery(outcome);
+  new Image().src = matchMedia(TALL).matches ? tall : wide;
+  for (const p of state.players) standing(p, outcome === 'defeat' ? 'lose' : 'win');
+}
 
 /** How the end looks from this screen: won or lost for the people playing here, or simply who won when they were on both sides or only watched. */
 export function outcomeFor(state: GameState, here: readonly PlayerId[]): Outcome {
@@ -55,7 +71,17 @@ export function verdict(state: GameState, tally: Tally, here: readonly PlayerId[
 
 /** Letters that drop in one after the other. */
 const bigWord = (word: string): HTMLElement =>
-  el('h2', { class: 'results__word', 'aria-label': word, style: `--n:${word.length}` }, ...[...word].map((c, i) => el('span', { 'aria-hidden': 'true', 'data-l': c, style: `--i:${i}` }, c)));
+  el('h2', { class: 'results__word', 'aria-label': word, style: `--n:${Math.max(6, word.length + 0.8 * (word.match(/[mw]/gi)?.length ?? 0))}` }, ...[...word].map((c, i) => el('span', { 'aria-hidden': 'true', 'data-l': c, style: `--i:${i}` }, c)));
+
+/** The sentence with its sum of money in gold. */
+const gilded = (text: string): (string | HTMLElement)[] => text.split(/(\$[\d,.]*\d)/).map((part, i) => (i % 2 ? el('b', { class: 'num' }, part) : part));
+
+/** Something between the two halves of a wreath. */
+const wreathed = (...inside: (Node | string)[]): (Node | string)[] => [art('laurel', GOLD_LAUREL), ...inside, art('laurel laurel--right', GOLD_LAUREL)];
+
+/** Sparks of light: where each one sits in its box, in percent, and how large it is. */
+const gleams = (...spots: (readonly [x: number, y: number, size: number])[]): HTMLElement =>
+  el('span', { class: 'gleams', 'aria-hidden': 'true' }, ...spots.map(([x, y, size], i) => el('i', { style: `left:${x}%;top:${y}%;--g:${size};--i:${i}` })));
 
 /** Money that counts up to its amount. */
 function counting(amount: number, delay: number): HTMLElement {
@@ -72,18 +98,18 @@ function counting(amount: number, delay: number): HTMLElement {
   return node;
 }
 
-const CONFETTI = ['#ffd34d', '#ff5d73', '#3fc7ff', '#7ddc5a', '#b07bff', '#ffffff'];
+const PETALS = ['#ffd3e6', '#ff9cc4', '#ffb8d6', '#fff0f7', '#ffcf5a', '#ff86b4'];
 
-/** Paper falling for a win, a grey drizzle for a loss. */
+/** Blossom and gold on the wind for a win, rain for a loss. */
 function weather(outcome: Outcome): HTMLElement {
   const box = el('div', { class: 'results__weather', 'aria-hidden': 'true' });
   if (reducedMotion()) return box;
-  const count = outcome === 'defeat' ? 34 : 54;
+  const count = (outcome === 'defeat' ? 46 : 40) / (graphics.grade === 'low' ? 2 : 1);
   for (let i = 0; i < count; i++) {
     const r = (k: number) => (i * k) % 1;
     box.append(
       el('i', {
-        style: `left:${(r(0.618) * 104 - 2).toFixed(1)}%;--d:${(r(0.377) * -7).toFixed(2)}s;--t:${(outcome === 'defeat' ? 0.9 + r(0.73) * 0.5 : 4.2 + r(0.73) * 3).toFixed(2)}s;--c:${CONFETTI[i % CONFETTI.length]};--s:${(0.7 + r(0.29) * 0.8).toFixed(2)};--x:${Math.round(r(0.83) * 120 - 60)}px`,
+        style: `left:${(r(0.618) * 104 - 2).toFixed(1)}%;--d:${(r(0.377) * -12).toFixed(2)}s;--t:${(outcome === 'defeat' ? 0.7 + r(0.73) * 0.4 : 7 + r(0.73) * 5).toFixed(2)}s;--c:${PETALS[i % PETALS.length]};--s:${(0.7 + r(0.29) * 0.8).toFixed(2)};--x:${Math.round(r(0.83) * 120 - 60)}px`,
       }),
     );
   }
@@ -91,7 +117,7 @@ function weather(outcome: Outcome): HTMLElement {
 }
 
 const button = (label: string | Node, kind: string, onClick: () => void): HTMLButtonElement => {
-  const b = el('button', { class: ['btn', kind], type: 'button' }, label);
+  const b = el('button', { class: kind, type: 'button' }, label);
   b.addEventListener('click', onClick);
   return b;
 };
@@ -107,9 +133,10 @@ export interface ResultActions {
   players?: () => void;
 }
 
-/** A button with a briefer word for narrow and low screens. */
-const short = (label: string, brief: string, onClick: () => void): HTMLButtonElement => {
-  const node = button(el('span', {}, el('span', { class: 'wide' }, label), el('span', { class: 'brief' }, brief)), 'btn--ghost', onClick);
+/** A plum button with an icon, and a briefer word for narrow and low screens. */
+const pill = (icon: string, label: string, brief: string, onClick: () => void): HTMLButtonElement => {
+  const node = button(art('results__icon', icon), 'results__pill', onClick);
+  node.append(el('span', { class: 'wide' }, label), el('span', { class: 'brief' }, brief));
   node.setAttribute('aria-label', label);
   return node;
 };
@@ -119,6 +146,7 @@ export class Results {
   readonly el: HTMLElement;
   readonly outcome: Outcome;
   private readonly again: HTMLButtonElement;
+  private readonly word: HTMLElement;
   private readonly back: HTMLButtonElement;
   private readonly toRoom: HTMLButtonElement | null;
   private readonly coins = el('p', { class: 'results__coins', 'aria-live': 'polite', hidden: true });
@@ -142,20 +170,23 @@ export class Results {
     const sideOf = (p: Player) => (p.team === undefined ? [p] : state.players.filter((q) => q.team === p.team));
     const stars = lost ? (here.length > 1 && team === undefined ? here.map((id) => playerById(state, id)) : sideOf(playerById(state, here[0]))) : sideOf(winner);
     const heroes = stars.slice(0, 2);
-    const color = heroes[0].team === undefined ? TOKEN_COLOR[heroes[0].token] : TEAM[heroes[0].team].color;
+    // Of two partners, the one who brought in more.
+    const best = heroes.length > 1 && netWorth(state, heroes[1]) > netWorth(state, heroes[0]) ? heroes[1] : heroes[0];
+    const { wide, tall } = scenery(this.outcome);
 
-    this.again = button(say('PLAY AGAIN'), 'btn--gold results__again', () => actions.again(!this.ready));
-    this.toRoom = actions.room ? short(say('TO ROOM'), say('ROOM'), actions.room) : null;
+    this.word = el('span');
+    this.again = button(art('results__die', ART.die), 'results__again', () => actions.again(!this.ready));
+    this.again.append(this.word);
+    this.toRoom = actions.room ? pill(ICON.friends, say('TO ROOM'), say('ROOM'), actions.room) : null;
     if (this.toRoom) this.toRoom.hidden = true;
-    this.back = button(say('RESULTS'), 'btn--gold btn--small results__back', () => this.toggle(true));
+    this.back = button(say('RESULTS'), 'btn btn--gold btn--small results__back', () => this.toggle(true));
     this.back.hidden = true;
     const awards = tally.awards(state);
-    const view = short(say('VIEW BOARD'), say('BOARD'), () => this.toggle(false));
 
     this.el = el(
       'section',
-      { class: 'results', 'data-outcome': this.outcome, role: 'dialog', 'aria-modal': 'true', 'aria-label': lost ? say('Defeat') : say`${who} wins`, style: `--side:${color}` },
-      el('div', { class: 'results__sky', 'aria-hidden': 'true' }),
+      { class: ['results', graphics.grade === 'low' && 'is-plain'], 'data-outcome': this.outcome, role: 'dialog', 'aria-modal': 'true', 'aria-label': lost ? say('Defeat') : say`${who} wins` },
+      el('div', { class: 'results__view', 'aria-hidden': 'true' }, el('picture', {}, el('source', { media: TALL, srcset: tall }), el('img', { src: wide, alt: '', draggable: 'false' }))),
       weather(this.outcome),
       el(
         'div',
@@ -163,36 +194,63 @@ export class Results {
         el(
           'div',
           { class: 'results__show' },
-          bigWord(lost ? say('DEFEAT') : this.outcome === 'victory' ? say('VICTORY') : say('WINNER')),
+          el(
+            'div',
+            { class: 'results__title' },
+            art('results__crown', ART.crown),
+            gleams([27, 32, 74], [34, 30, 34], [63, 34, 26], [71, 33, 104], [76, 44, 30], [15, 88, 60], [90, 80, 40]),
+            ...wreathed(bigWord(lost ? say('Defeat') : this.outcome === 'victory' ? say('Victory!') : say('Winner!'))),
+          ),
+          el('p', { class: 'results__why' }, gleams([1, 50, 62], [99, 50, 62]), el('b', {}, lost ? say`${who} wins` : this.outcome === 'winner' || team !== undefined ? say`${who} wins!` : WIN_TEXT[reason]), lost || this.outcome === 'winner' || team !== undefined ? el('span', {}, WIN_TEXT[reason]) : null),
           el(
             'div',
             { class: ['results__stage', heroes.length > 1 && 'is-pair'] },
-            el('div', { class: 'results__podium', 'aria-hidden': 'true' }),
-            ...heroes.map((p, i) => el('figure', { class: 'results__hero', style: `--pc:${TOKEN_COLOR[p.token]};--i:${i}` }, standing(p, lost ? 'lose' : 'win'), el('figcaption', {}, p.name))),
+            ...heroes.map((p, i) =>
+              el(
+                'figure',
+                { class: 'results__hero', style: `--i:${i}` },
+                standing(p, lost ? 'lose' : 'win'),
+                el('figcaption', {}, !lost && p === best ? el('em', {}, 'MVP') : null, el('span', { class: 'results__plate' }, lost ? null : gleams([12, -14, 44], [86, -18, 70], [50, 100, 90]), ...wreathed(el('b', {}, p.name)))),
+              ),
+            ),
           ),
-          el('p', { class: 'results__why' }, el('b', {}, lost ? say`${who} wins` : this.outcome === 'winner' || team !== undefined ? say`${who} wins!` : WIN_TEXT[reason]), lost || this.outcome === 'winner' || team !== undefined ? el('span', {}, WIN_TEXT[reason]) : null),
         ),
         el(
           'div',
-          { class: 'results__board' },
-          el('p', { class: 'results__verdict' }, verdict(state, tally, here)),
-          this.coins,
-          this.exp,
-          this.table(state, tally, here),
-          awards.length
-            ? el(
-                'ul',
-                { class: 'results__awards', 'aria-label': say('Best feats') },
-                ...awards.map((a, i) => {
-                  const p = playerById(state, a.playerId);
-                  return el('li', { style: `--i:${i};--pc:${TOKEN_COLOR[p.token]}` }, el('i', { 'aria-hidden': 'true' }, a.icon), el('b', {}, a.title), el('span', {}, p.name), el('small', { class: 'num' }, a.value));
-                }),
-              )
-            : null,
-          el('div', { class: 'results__actions' }, this.again, short(say('TO LOBBY'), say('LOBBY'), actions.lobby), this.toRoom, actions.players ? short(say('CHANGE PLAYERS'), say('PLAYERS'), actions.players) : null, view),
+          { class: 'results__side' },
+          el(
+            'div',
+            { class: 'results__board' },
+            gleams([50, 0, 110], [94, 13, 46], [50, 100, 90]),
+            el('p', { class: 'results__verdict' }, ...gilded(verdict(state, tally, here))),
+            this.coins,
+            this.exp,
+            this.table(state, tally, here),
+            awards.length
+              ? el(
+                  'ul',
+                  { class: 'results__awards', 'aria-label': say('Best feats') },
+                  ...awards.map((a, i) => el('li', { style: `--i:${i}` }, art('results__feat', ART[a.art]), el('b', {}, a.title), el('span', {}, playerById(state, a.playerId).name), el('small', { class: 'num' }, a.value))),
+                )
+              : null,
+          ),
+          el(
+            'div',
+            { class: 'results__actions' },
+            this.again,
+            el(
+              'div',
+              { class: 'results__pills' },
+              pill(ICON.home, say('TO LOBBY'), say('LOBBY'), actions.lobby),
+              this.toRoom,
+              actions.players ? pill(ICON.friends, say('CHANGE PLAYERS'), say('PLAYERS'), actions.players) : null,
+              pill(ICON.chart, say('VIEW BOARD'), say('BOARD'), () => this.toggle(false)),
+            ),
+          ),
         ),
       ),
     );
+    this.tick();
     this.el.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') this.toggle(false);
     });
@@ -205,7 +263,8 @@ export class Results {
     this.coins.hidden = false;
     if (!reward) this.coins.replaceChildren(say('No connection, so this match earned no coins or EXP.'));
     else if (!reward.total) this.coins.replaceChildren(reward.limit === 'solo' ? say("You have earned all of today's coins and EXP against bots. Online matches still pay.") : say("You have earned all of today's coins for matches. Come back tomorrow."));
-    else this.coins.replaceChildren(coin(), el('b', { class: 'num' }, `+${amount(reward.total)}`), el('span', {}, reward.parts.map((x) => `${say(x.label)} ${x.coins}`).join(' · ')), el('small', { class: 'num' }, say`You have ${amount(reward.coins)}`));
+    else this.coins.replaceChildren(...wreathed(coin(), el('b', { class: 'num' }, `+${amount(reward.total)}`), el('span', {}, reward.parts.map((x) => `${say(x.label)} ${x.coins}`).join(' · '), el('small', { class: 'num' }, say`You have ${amount(reward.coins)}`))));
+    this.coins.classList.toggle('is-note', !reward?.total);
     if (reward?.exp) void this.showExp(reward.exp);
   }
 
@@ -285,8 +344,8 @@ export class Results {
     clearTimeout(this.ticking);
     const left = this.startsAt === null ? null : Math.max(0, Math.ceil((this.startsAt - performance.now()) / 1000));
     this.again.classList.toggle('is-waiting', this.ready);
-    this.again.replaceChildren(
-      el('span', {}, this.ready ? say`READY${this.count}` : say('PLAY AGAIN')),
+    this.word.replaceChildren(
+      el('b', {}, this.ready ? say`READY${this.count}` : say('PLAY AGAIN')),
       ...(left === null ? [] : [el('small', { class: 'num' }, this.ready ? say`Starts in ${left} s` : say`${this.count.trim()} ready · ${left} s`)]),
     );
     if (left) this.ticking = window.setTimeout(() => this.tick(), 250);
@@ -300,14 +359,13 @@ export class Results {
 
   private table(state: GameState, tally: Tally, here: readonly PlayerId[]): HTMLElement {
     const order = standings(state, tally);
-    const top = Math.max(1, ...state.players.map((p) => netWorth(state, p)));
     const row = (p: Player, i: number, place: number | null) => {
       const worth = netWorth(state, p);
       const out = tally.outRound(p.id);
       const node = el(
         'li',
-        { class: ['results__row', p.id === state.winner!.playerId && place !== null && 'is-first', here.length === 1 && here[0] === p.id && 'is-you'], style: `--i:${i};--pc:${TOKEN_COLOR[p.token]};--part:${p.bankrupt ? 0 : Math.max(0.02, worth / top)}` },
-        place === null ? null : el('span', { class: 'results__place num' }, String(place)),
+        { class: ['results__row', p.id === state.winner!.playerId && place !== null && 'is-first', here.length === 1 && here[0] === p.id && 'is-you'], style: `--i:${i};--pc:${TOKEN_COLOR[p.token]}` },
+        place === null ? null : el('span', { class: 'results__place num', 'data-place': String(place) }, ...wreathed(el('b', {}, String(place)))),
         el('span', { class: 'results__face', 'aria-hidden': 'true' }, bust(p)),
         el('span', { class: 'results__name' }, el('span', {}, p.name), here.length === 1 && here[0] === p.id ? el('em', {}, say('You')) : null),
         p.bankrupt ? el('b', { class: 'results__out' }, ...(out ? [say('Out'), el('span', {}, say` in round ${out}`), el('i', { 'aria-hidden': 'true' }, ` R${out}`)] : [say('Bankrupt')])) : counting(worth, 1_100 + i * 160),
@@ -338,13 +396,13 @@ export function knockedOut(host: HTMLElement, state: GameState, player: Player, 
   const partner = player.team === undefined ? null : state.players.find((p) => p.team === player.team && p.id !== player.id && !p.bankrupt);
   let done = () => {};
   const closed = new Promise<void>((resolve) => (done = resolve));
-  const watch = button(partner ? say`CHEER ON ${partner.name.toUpperCase()}` : say('KEEP WATCHING'), '', () => {
+  const watch = button(partner ? say`CHEER ON ${partner.name.toUpperCase()}` : say('KEEP WATCHING'), 'btn', () => {
     box.remove();
     done();
   });
   const box = el(
     'div',
-    { class: 'knockout' },
+    { class: 'knockout', style: `--rain: url("${loseWide}")` },
     el(
       'div',
       { class: 'knockout__card', role: 'dialog', 'aria-modal': 'true', 'aria-label': say('Out of money'), style: `--pc:${TOKEN_COLOR[player.token]}` },
@@ -357,7 +415,7 @@ export function knockedOut(host: HTMLElement, state: GameState, player: Player, 
           ? say`${partner.name} plays on for ${TEAM[player.team!].name}. If ${partner.name} wins, you both do.`
           : say`Out in round ${state.round}. The others play on for the crown.`,
       ),
-      el('div', { class: 'knockout__actions' }, watch, button(leave.label, 'btn--ghost', leave.run)),
+      el('div', { class: 'knockout__actions' }, watch, button(leave.label, 'btn btn--ghost', leave.run)),
     ),
   );
   host.append(box);

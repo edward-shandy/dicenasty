@@ -10,7 +10,8 @@ interface Score {
 }
 
 export interface Award {
-  icon: string;
+  /** Its painted icon in ART. */
+  art: 'landlord' | 'bill' | 'raider' | 'builder' | 'traveller';
   title: string;
   playerId: PlayerId;
   value: string;
@@ -66,11 +67,11 @@ export class Tally {
     const [builder, built] = best('built');
     const [traveller, laps] = best('laps');
     const all: (Award | false | null)[] = [
-      rent > 0 && { icon: '🏦', title: say('Top landlord'), playerId: landlord, value: say`${money(rent)} in rent` },
-      this.bill && { icon: '🧾', title: say('Biggest bill'), playerId: this.bill.playerId, value: say`${money(this.bill.amount)} in ${tileName(this.bill.tile)}` },
-      takeovers > 0 && { icon: '⚔️', title: say('Raider'), playerId: raider, value: takeovers > 1 ? say`${takeovers} takeovers` : say`${takeovers} takeover` },
-      built > 0 && { icon: '🏗️', title: say('Master builder'), playerId: builder, value: say`${money(built)} invested` },
-      laps > 0 && { icon: '🧭', title: say('Globetrotter'), playerId: traveller, value: laps > 1 ? say`${laps} laps` : say`${laps} lap` },
+      rent > 0 && { art: 'landlord', title: say('Top landlord'), playerId: landlord, value: say`${money(rent)} in rent` },
+      this.bill && { art: 'bill', title: say('Biggest bill'), playerId: this.bill.playerId, value: say`${money(this.bill.amount)} in ${tileName(this.bill.tile)}` },
+      takeovers > 0 && { art: 'raider', title: say('Raider'), playerId: raider, value: takeovers > 1 ? say`${takeovers} takeovers` : say`${takeovers} takeover` },
+      built > 0 && { art: 'builder', title: say('Master builder'), playerId: builder, value: say`${money(built)} invested` },
+      laps > 0 && { art: 'traveller', title: say('Globetrotter'), playerId: traveller, value: laps > 1 ? say`${laps} laps` : say`${laps} lap` },
     ];
     return all.filter((a): a is Award => !!a).slice(0, 3);
   }
