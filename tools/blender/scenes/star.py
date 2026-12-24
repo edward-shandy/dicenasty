@@ -29,6 +29,30 @@ def tower(x, y, z, h, r, wall, gold, roof, lit, g):
             mesh('window', pts, [(0, 1, 2, 3, 4)], lit, False)
 
 
+def palace(X0, D, Z0, wall, gold, roof, lit, rock, g, power=900):
+    """Towers and walls some ten metres wide, on a rock that floats."""
+    F = 62 / 1361
+    at0 = lambda px, dy=0.0: (X0 + (px - 1262) * F, D + dy)
+    for dx, z, k, seed in ((0, -1.1, (7.4, 5, 1.8), 1), (-2.4, -3.2, (4.4, 4, 2.6), 2), (2.4, -3.8, (4.2, 4, 3.0), 3), (0.3, -6.4, (2.9, 3, 3.6), 4), (0.6, -9.4, (1.3, 1.5, 2.8), 5)):
+        blob((X0 + dx, D + 1.5, Z0 + z), k, rock, 0.2, 5, seed=seed)
+    for px, dy, z, h, r in ((1262, 3, 0.2, 9.2, 1.15), (1222, 1.5, 0.2, 6.0, 0.8), (1303, 1.5, 0.2, 6.6, 0.85), (1186, 0, 0, 3.9, 0.66), (1342, 0, 0, 4.6, 0.72), (1376, 2, -0.4, 3.4, 0.6), (1152, 1, -0.6, 2.8, 0.5), (1245, 5, 0.2, 7.6, 0.6), (1283, 5, 0.2, 8.2, 0.6)):
+        x, y = at0(px, dy)
+        tower(x, y, Z0 + z, h, r, wall, gold, roof, lit, g)
+    for a, b, z, h, dy in ((1152, 1186, -0.4, 1.7, 0.7), (1186, 1222, 0.0, 2.6, 0.7), (1222, 1303, 0.0, 4.4, 1.9), (1303, 1342, 0.0, 3.0, 0.8), (1342, 1376, -0.2, 2.0, 1.2)):
+        (x0, y0), (x1, _) = at0(a, dy), at0(b, dy)
+        z += Z0
+        box(((x0 + x1) / 2, y0, z + h / 2), ((x1 - x0) / 2, 0.55, h / 2), wall)
+        box(((x0 + x1) / 2, y0 - 0.06, z + h * 0.94), ((x1 - x0) / 2, 0.58, 0.07), gold)
+        k = int((x1 - x0) / 0.5)
+        for i in range(k):
+            box((x0 + (i + 0.5) * (x1 - x0) / k, y0 - 0.42, z + h + 0.12), (0.12, 0.12, 0.14), wall)
+            if i % 2:
+                box((x0 + (i + 0.5) * (x1 - x0) / k, y0 - 0.56, z + h * 0.55), (0.1, 0.02, 0.26), lit)
+    box((X0, D + 1.2, Z0 + 1.1), (0.52, 0.2, 0.95), lit)  # the gate
+    for dx in (-4, 0, 4):
+        lamp('#ffa850', power, (X0 + dx, D - 5, Z0 + 1.5), 0.6)
+
+
 def build():
     sc = begin()
     lib.AIR.update(color='#6a3ac0', far=420.0, low=7.0)
@@ -82,27 +106,8 @@ def build():
     lit = mat('lit', '#ffd58a', glow='#ffb04a', power=1.0, haze=0)
     rock = mat('rock', lambda n: n.ramp(n.noise(0.8, 9.0).outputs[0], [(0.35, '#241352'), (0.7, '#6a4ab8')]), 0.85, haze=0.7, bump=lambda n: n.noise(1.6, 8.0).outputs[0])
     # The palace, on a rock high in the clouds.
-    D, F = 100, 62 / FOCAL
-    X0, _, Z0 = at(664, 172, D)
-    at0 = lambda px, dy=0.0: (X0 + (px - 1262) * F, D + dy)
-    for dx, z, k, seed in ((0, -1.1, (7.4, 5, 1.8), 1), (-2.4, -3.2, (4.4, 4, 2.6), 2), (2.4, -3.8, (4.2, 4, 3.0), 3), (0.3, -6.4, (2.9, 3, 3.6), 4), (0.6, -9.4, (1.3, 1.5, 2.8), 5)):
-        blob((X0 + dx, D + 1.5, Z0 + z), k, rock, 0.2, 5, seed=seed)
-    for px, dy, z, h, r in ((1262, 3, 0.2, 9.2, 1.15), (1222, 1.5, 0.2, 6.0, 0.8), (1303, 1.5, 0.2, 6.6, 0.85), (1186, 0, 0, 3.9, 0.66), (1342, 0, 0, 4.6, 0.72), (1376, 2, -0.4, 3.4, 0.6), (1152, 1, -0.6, 2.8, 0.5), (1245, 5, 0.2, 7.6, 0.6), (1283, 5, 0.2, 8.2, 0.6)):
-        x, y = at0(px, dy)
-        tower(x, y, Z0 + z, h, r, wall, gold, roof, lit, g)
-    for a, b, z, h, dy in ((1152, 1186, -0.4, 1.7, 0.7), (1186, 1222, 0.0, 2.6, 0.7), (1222, 1303, 0.0, 4.4, 1.9), (1303, 1342, 0.0, 3.0, 0.8), (1342, 1376, -0.2, 2.0, 1.2)):
-        (x0, y0), (x1, _) = at0(a, dy), at0(b, dy)
-        z += Z0
-        box(((x0 + x1) / 2, y0, z + h / 2), ((x1 - x0) / 2, 0.55, h / 2), wall)
-        box(((x0 + x1) / 2, y0 - 0.06, z + h * 0.94), ((x1 - x0) / 2, 0.58, 0.07), gold)
-        k = int((x1 - x0) / 0.5)
-        for i in range(k):
-            box((x0 + (i + 0.5) * (x1 - x0) / k, y0 - 0.42, z + h + 0.12), (0.12, 0.12, 0.14), wall)
-            if i % 2:
-                box((x0 + (i + 0.5) * (x1 - x0) / k, y0 - 0.56, z + h * 0.55), (0.1, 0.02, 0.26), lit)
-    box((X0, D + 1.2, Z0 + 1.1), (0.52, 0.2, 0.95), lit)  # the gate
-    for dx in (-4, 0, 4):
-        lamp('#ffa850', 900, (X0 + dx, D - 5, Z0 + 1.5), 0.6)
+    X0, D, Z0 = at(664, 172, 100)
+    palace(X0, D, Z0, wall, gold, roof, lit, rock, g)
 
     # Pillars of the hall close by, with banners between them.
     pale = mat('pale', lambda n: n.ramp(n.noise(1.6, 9.0, Distortion=1.4).outputs[0], [(0.4, '#5a3aa8'), (0.6, '#a88ae8')]), 0.3)

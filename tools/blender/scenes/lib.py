@@ -22,6 +22,11 @@ def at(px, py, d):
     return ((px - W / 2) * d / FOCAL, d, EYE + (HZ - py) * d / FOCAL)
 
 
+def frame(w, h, hz, focal):
+    """Another shape of picture; call it before a scene takes these names over."""
+    globals().update(W=w, H=h, HZ=hz, FOCAL=focal)
+
+
 def lin(c, a=1.0):
     """'#rrggbb' to linear RGBA."""
     v = [int(c[i : i + 2], 16) / 255 for i in (1, 3, 5)]
@@ -248,7 +253,7 @@ def begin():
     sc.collection.objects.link(cam)
     cam.location = (0, 0, EYE)
     cam.rotation_euler = (math.pi / 2, 0, 0)
-    cam.data.lens, cam.data.sensor_width = 35, 36
+    cam.data.lens, cam.data.sensor_width, cam.data.sensor_fit = 36 * FOCAL / W, 36, 'HORIZONTAL'
     cam.data.shift_y = (HZ - H / 2) / W
     cam.data.clip_end = 5000
     cam.data.dof.use_dof = True
