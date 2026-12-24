@@ -16,7 +16,7 @@ import { SPEED, el } from './view/dom';
 import type { Seat } from './view/hud';
 import { preventPageZoom } from './view/fullscreen';
 import { renderHome } from './view/home';
-import { renderHub } from './view/hub';
+import { preloadHub, renderHub } from './view/hub';
 import { closeShop, openSaving, openShop } from './view/shop';
 import { wallet } from './net/profile';
 import { Lobby } from './view/lobby';
@@ -137,20 +137,21 @@ function leaveAll(): void {
   setRoomParam(null);
 }
 
-/** The island behind the title screen and the hub: one per visit, at the player's own time of day. */
+/** The island behind the title screen: one per visit, at the player's own time of day. */
 const scenery = { theme: themeOf(randomSeed()), mood: moodParam ?? moodAt(new Date().getHours()) };
 
 function showHome(): void {
   leaveAll();
   menu.setContext({ bare: true });
   renderHome(host, scenery.theme, scenery.mood, showHub);
+  preloadHub();
 }
 
 /** The hub: the player's character, their things, and the way into a match. Leaving a match comes back here. */
 function showHub(): void {
   leaveAll();
   menu.setContext({ bare: true });
-  renderHub(host, scenery.theme, scenery.mood, {
+  renderHub(host, {
     play: () => showSetup(),
     online: () => showSetup(null, undefined, true),
     shop: openShop,

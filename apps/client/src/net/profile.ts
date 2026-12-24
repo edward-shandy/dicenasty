@@ -3,6 +3,7 @@ import { gearFor, readProfileCode } from '@dicenasty/room';
 import type { Profile, ProfileError as RuleCode, ProfileOp, ProfileReply, ProfileRequest, SignInReply } from '@dicenasty/room';
 import type { Ticket } from './google';
 import { say } from '../i18n';
+import { forgetName, nameIsKept, nameIsNew, nickname, onRename, takeName } from '../nickname';
 
 const KEY = 'dicenasty:profile';
 
@@ -41,9 +42,11 @@ class Wallet {
   linked = false;
   private readonly listeners = new Set<() => void>();
   private opening: Promise<Profile> | null = null;
+  private naming = 0;
 
   constructor() {
     this.read();
+    onRename(() => this.sendName());
     // Another tab has bought something.
     globalThis.addEventListener?.('storage', (e) => {
       if (e.key !== KEY) return;
@@ -69,6 +72,9 @@ class Wallet {
   }
 
   private keep(code: string, profile: Profile, linked = this.linked): Profile {
+    // Someone else's things, or one's own from another device, come with the name they have there.
+    if (code !== this.code && profile.name) nameIsKept();
+    if (takeName(profile.name)) this.sendName();
     this.code = code;
     this.linked = linked;
     this.profile = profile;
@@ -79,6 +85,27 @@ class Wallet {
     }
     this.tell();
     return profile;
+  }
+
+  /** Saves the nickname with the profile, once the player has finished typing it. */
+  private sendName(): void {
+    clearTimeout(this.naming);
+    this.naming = window.setTimeout(() => void this.saveName(), 600);
+  }
+
+  private async saveName(): Promise<void> {
+    clearTimeout(this.naming);
+    const { code } = this;
+    if (!code) return;
+    const name = nickname();
+    try {
+      const { profile } = await ask('name', { code, name });
+      if (code !== this.code) return;
+      if (nickname() === name) nameIsKept();
+      this.keep(code, profile);
+    } catch {
+      // It stays marked as new, so the next time the profile loads it goes along.
+    }
   }
 
   onChange(run: () => void): () => void {
@@ -141,6 +168,9 @@ class Wallet {
   /** This device starts afresh; everything stays with the Google account. */
   async signOut(): Promise<void> {
     if (!this.linked) return;
+    if (nameIsNew()) await this.saveName();
+    clearTimeout(this.naming);
+    forgetName();
     this.code = this.profile = null;
     this.linked = false;
     localStorage.removeItem(KEY);

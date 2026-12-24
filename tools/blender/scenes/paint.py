@@ -16,4 +16,5 @@ scene = importlib.import_module(name)
 picture = lib.render(scene.build(), os.path.abspath(out), scale, samples)
 scene.finish(picture)
 picture.save(os.path.abspath(out))
-picture.tile('-tile'.join(os.path.splitext(os.path.abspath(out))))
+if not name.startswith('lobby'):  # only the dice have a list
+    picture.tile('-tile'.join(os.path.splitext(os.path.abspath(out))))

@@ -4,7 +4,7 @@ import { CARDS, DIE_PRICE, EARN, GIFT_MAX, GM_DIE, PACK, SHARDS, TOKEN_IDS, TOKE
 import type { CardId, DieForSale, Profile, ProfileReply, Pull } from '@dicenasty/room';
 import { sound } from '../audio/sound';
 import { failureText, wallet } from '../net/profile';
-import { DIE_SCENE, GRADE_NAME, abilities, amount, cardName, cardView, characterName, coin, dieAbilities, diePicture, dieScene, dieTile, isHero, luckByGrade, outfitUrl, shard, stars } from './card';
+import { DIE_SCENE, GRADE_NAME, abilities, amount, cardName, cardView, characterName, coin, dieAbilities, diePicture, dieScene, loadDieArt, dieTile, isHero, luckByGrade, outfitUrl, shard, stars } from './card';
 import { googlePart } from './account';
 import { liveDie } from './livedie';
 import { el, reducedMotion, sleep } from './dom';
@@ -75,6 +75,7 @@ class Shop {
   private readonly back: HTMLButtonElement;
   /** The die whose page is open; none shows them all. */
   private die: DieId | null = null;
+  private scene: { die: DieId; view: HTMLElement } | null = null;
   private listTop = 0;
   private busy = false;
   /** The card or reveal lying over the shelves. */
@@ -331,6 +332,7 @@ class Shop {
             ? el('span', { class: 'shop__state' }, say('Yours ✓'))
             : el('span', { class: ['shop__state', 'is-price', !!p && p.coins < DIE_PRICE[die as DieForSale] && 'is-dear'] }, coin(), el('span', { class: 'num' }, amount(DIE_PRICE[die as DieForSale]))),
       );
+      for (const soon of ['pointerenter', 'pointerdown', 'focus']) tile.addEventListener(soon, () => loadDieArt(die), { once: true });
       tile.addEventListener('click', () => this.look(die));
       return tile;
     });
@@ -348,6 +350,19 @@ class Shop {
   }
 
   /** A die in its painting, with everything about it and what can be done with it. */
+  /** The painting of the die on show. It stays the same one while only the words or the button change. */
+  private sceneOf(die: DieId): HTMLElement {
+    const old = this.scene;
+    if (old?.die === die && old.view.isConnected) {
+      old.view.classList.add('is-still');
+      return old.view;
+    }
+    const before = old?.view.isConnected ? old.view.querySelector('.shop__painting:last-child:not(.is-waiting)') : null;
+    const view = dieScene(die, liveDie(die, true), before);
+    this.scene = { die, view };
+    return view;
+  }
+
   private dieDetail(p: Profile | null, die: DieId, dice: readonly DieId[]): HTMLElement {
     const has = p ? p.dice.includes(die) : die === 'ivory';
     const used = (p?.loadout.die ?? 'ivory') === die;
@@ -368,10 +383,12 @@ class Shop {
       return b;
     };
     const { icon, line } = DIE_SCENE[die];
+    // The next ones along, so the arrows never open an empty page.
+    void loadDieArt(die).done.then(() => [1, -1].forEach((by) => loadDieArt(dice[(dice.indexOf(die) + by + dice.length) % dice.length])));
     return el(
       'section',
       { class: 'shop__die', 'data-die': die, 'aria-label': DICE[die].name },
-      dieScene(die, liveDie(die, true)),
+      this.sceneOf(die),
       el(
         'div',
         { class: 'shop__about' },

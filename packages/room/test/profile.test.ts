@@ -215,3 +215,14 @@ describe('who stands in the hub', () => {
     expect(leadingToken(having('corgi-rare', 'cat-epic', 'penguin-legend'))).toBe('penguin');
   });
 });
+
+describe('the nickname', () => {
+  it('is kept with the profile, tidied up, and can be cleared', () => {
+    const p = newProfile();
+    expect(p.name).toBeUndefined();
+    runProfile(p, 'name', { name: '  Kaz   miii the very long ' }, () => 0, 0);
+    expect(p.name).toBe('Kaz miii the');
+    runProfile(p, 'name', { name: 7 as unknown as string }, () => 0, 0);
+    expect(p.name).toBe('');
+  });
+});
