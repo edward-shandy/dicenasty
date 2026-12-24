@@ -5,6 +5,7 @@ import { bust } from './card';
 import { el } from './dom';
 import { FLAG_URL } from './flags';
 import { stake } from './reach';
+import { say } from '../i18n';
 
 export type Corner = 'start' | 'island' | 'festival' | 'jet';
 
@@ -50,42 +51,42 @@ export function cornerFacts(state: GameState, corner: Corner): { title: string; 
   switch (corner) {
     case 'start':
       return {
-        title: `Payday: ${money(ECONOMY.salary)}`,
-        sub: 'Collect your salary every time you pass or land here. Each lap also unlocks a bigger building.',
+        title: say`Payday: ${money(ECONOMY.salary)}`,
+        sub: say('Collect your salary every time you pass or land here. Each lap also unlocks a bigger building.'),
         body: [
-          perks(['🏠', LEVEL_NAME[1], 'From the start'], ['🏡', LEVEL_NAME[2], 'After 1 lap'], ['🏨', LEVEL_NAME[3], 'After 2 laps']),
-          guests('Laps', playing.map((player) => ({ player, note: String(player.laps) }))),
+          perks(['🏠', LEVEL_NAME[1], say('From the start')], ['🏡', LEVEL_NAME[2], say('After 1 lap')], ['🏨', LEVEL_NAME[3], say('After 2 laps')]),
+          guests(say('Laps'), playing.map((player) => ({ player, note: String(player.laps) }))),
         ],
       };
     case 'island':
       return {
-        title: 'Washed ashore',
-        sub: 'Land here and you are stuck until you roll doubles, pay bail, or wait it out.',
+        title: say('Washed ashore'),
+        sub: say('Land here and you are stuck until you roll doubles, pay bail, or wait it out.'),
         body: [
-          perks(['🎲', '1 in 6', 'Doubles, each try'], ['⛵', money(ECONOMY.bail), 'Bail to leave now'], ['⏳', '3 turns', 'At the most']),
-          guests('On the island', playing.filter((p) => p.strandedTurns > 0).map((player) => ({ player, note: `${player.strandedTurns} left` }))),
+          perks(['🎲', say('1 in 6'), say('Doubles, each try')], ['⛵', money(ECONOMY.bail), say('Bail to leave now')], ['⏳', say('3 turns'), say('At the most')]),
+          guests(say('On the island'), playing.filter((p) => p.strandedTurns > 0).map((player) => ({ player, note: say`${player.strandedTurns} left` }))),
         ],
       };
     case 'festival': {
       const on = Object.entries(state.properties).filter(([, p]) => p.festival > 0);
       return {
-        title: 'Throw a party',
-        sub: 'Host the festival in one of your countries and its rent doubles, up to three times over.',
+        title: say('Throw a party'),
+        sub: say('Host the festival in one of your countries and its rent doubles, up to three times over.'),
         body: [
-          perks(['🎈', '×2', 'First festival'], ['🎆', '×4', 'Second'], ['👑', '×8', 'Third']),
+          perks(['🎈', '×2', say('First festival')], ['🎆', '×4', say('Second')], ['👑', '×8', say('Third')]),
           on.length
-            ? el('div', { class: 'guests' }, el('span', { class: 'guests__label' }, 'Now on'), ...on.map(([i, p]) => el('span', { class: 'guest', style: `--pc:${tileColor(Number(i))}` }, face(Number(i)), el('b', {}, tileName(Number(i))), el('small', { class: 'num' }, `×${2 ** p.festival}`))))
+            ? el('div', { class: 'guests' }, el('span', { class: 'guests__label' }, say('Now on')), ...on.map(([i, p]) => el('span', { class: 'guest', style: `--pc:${tileColor(Number(i))}` }, face(Number(i)), el('b', {}, tileName(Number(i))), el('small', { class: 'num' }, `×${2 ** p.festival}`))))
             : null,
         ],
       };
     }
     case 'jet':
       return {
-        title: 'Fly anywhere',
-        sub: 'Land here and your next turn starts at the gate: fly to any tile you like instead of rolling.',
+        title: say('Fly anywhere'),
+        sub: say('Land here and your next turn starts at the gate: fly to any tile you like instead of rolling.'),
         body: [
-          perks(['🗺️', '31', 'Destinations'], ['🎟️', 'Free', 'No ticket to pay'], ['💵', money(ECONOMY.salary), 'If you pass START']),
-          guests('Ready to board', playing.filter((p) => p.jetPending).map((player) => ({ player, note: 'next turn' }))),
+          perks(['🗺️', '31', say('Destinations')], ['🎟️', say('Free'), say('No ticket to pay')], ['💵', money(ECONOMY.salary), say('If you pass START')]),
+          guests(say('Ready to board'), playing.filter((p) => p.jetPending).map((player) => ({ player, note: say('next turn') }))),
         ],
       };
   }
@@ -112,9 +113,9 @@ export function castawayDays(state: GameState, playerId: PlayerId, turnsLeft: nu
   const day = total - turnsLeft + 1;
   return el(
     'ol',
-    { class: 'days', 'aria-label': `Turn ${day} of ${total} on the island` },
-    ...Array.from({ length: total }, (_, i) => el('li', { class: [i + 1 < day && 'is-past', i + 1 === day && 'is-now'] }, el('b', { class: 'num' }, i + 1 < day ? '✕' : String(i + 1)), el('span', {}, i + 1 === day ? 'Today' : i + 1 < day ? 'Missed' : 'Turn'))),
-    el('li', { class: 'days__home' }, el('b', { 'aria-hidden': 'true' }, '⛵'), el('span', {}, 'Free')),
+    { class: 'days', 'aria-label': say`Turn ${day} of ${total} on the island` },
+    ...Array.from({ length: total }, (_, i) => el('li', { class: [i + 1 < day && 'is-past', i + 1 === day && 'is-now'] }, el('b', { class: 'num' }, i + 1 < day ? '✕' : String(i + 1)), el('span', {}, i + 1 === day ? say('Today') : i + 1 < day ? say('Missed') : say('Turn')))),
+    el('li', { class: 'days__home' }, el('b', { 'aria-hidden': 'true' }, '⛵'), el('span', {}, say('Free'))),
   );
 }
 
@@ -131,30 +132,30 @@ export function destinations(state: GameState, playerId: PlayerId, tiles: readon
   const add = (tile: number, why: string, score: number) => scored.push({ tile, why, score });
   for (const tile of tiles) {
     const t = BOARD[tile];
-    if (t.kind === 'start') add(tile, `${money(ECONOMY.salary)} payday`, 12);
-    if (t.kind === 'festival' && sideCountries(state, playerId).length) add(tile, 'Host a festival', 22);
+    if (t.kind === 'start') add(tile, say`${money(ECONOMY.salary)} payday`, 12);
+    if (t.kind === 'festival' && sideCountries(state, playerId).length) add(tile, say('Host a festival'), 22);
     if (!isProperty(t)) continue;
     const held = state.properties[tile];
     const goal = stake(state, playerId, tile);
     // Winning beats everything, even paying the rent first; stopping a rival comes next.
     if (goal?.kind === 'win' && me.cash >= (held ? rentFor(state, tile) + takeoverCost(state, tile, me) : cost(tile))) {
-      add(tile, 'Wins the match!', 1_000);
+      add(tile, say('Wins the match!'), 1_000);
       continue;
     }
     if (goal?.kind === 'stop' && !held && me.cash >= cost(tile)) {
-      add(tile, 'Stops a rival!', 400);
+      add(tile, say('Stops a rival!'), 400);
       continue;
     }
     if (!held) {
       if (cost(tile) > me.cash) continue;
       const wonders = wondersOwned(state, playerId);
       const completes = isCountry(t) && GROUPS[t.group].every((i) => i === tile || heldBySide(state, playerId, i));
-      if (completes) add(tile, 'Completes a set', 100 + t.price / 100);
-      else if (t.kind === 'wonder') add(tile, wonders === 3 ? 'Fourth Wonder wins!' : `Wonder, ${money(cost(tile))}`, wonders === 3 ? 500 : 60 + wonders * 15);
-      else add(tile, `For sale, ${money(t.price)}`, 20 + t.price / 200);
+      if (completes) add(tile, say('Completes a set'), 100 + t.price / 100);
+      else if (t.kind === 'wonder') add(tile, wonders === 3 ? say('Fourth Wonder wins!') : say`Wonder, ${money(cost(tile))}`, wonders === 3 ? 500 : 60 + wonders * 15);
+      else add(tile, say`For sale, ${money(t.price)}`, 20 + t.price / 200);
     } else if (allied(state, held.owner, playerId)) {
       const options = upgradeOptions(state, tile, me);
-      if (options.length) add(tile, `Build a ${LEVEL_NAME[options[options.length - 1].level]}`, 34 + Math.min(50, rentFor(state, tile) / 250));
+      if (options.length) add(tile, say`Build a ${LEVEL_NAME[options[options.length - 1].level]}`, 34 + Math.min(50, rentFor(state, tile) / 250));
     }
   }
   return scored.sort((a, b) => b.score - a.score || a.tile - b.tile).slice(0, count);
@@ -171,9 +172,9 @@ export function boardingPass(state: GameState, playerId: PlayerId, tiles: readon
       'div',
       { class: 'pass__head' },
       el('span', { class: 'pass__face', 'aria-hidden': 'true' }, bust(me)),
-      el('span', { class: 'pass__field' }, el('small', {}, 'Passenger'), el('b', {}, me.name)),
-      el('span', { class: 'pass__field' }, el('small', {}, 'Class'), el('b', {}, 'First')),
-      el('span', { class: 'pass__field' }, el('small', {}, 'To'), el('b', {}, 'Anywhere')),
+      el('span', { class: 'pass__field' }, el('small', {}, say('Passenger')), el('b', {}, me.name)),
+      el('span', { class: 'pass__field' }, el('small', {}, say('Class')), el('b', {}, say('First'))),
+      el('span', { class: 'pass__field' }, el('small', {}, say('To')), el('b', {}, say('Anywhere'))),
       el('span', { class: 'pass__code', 'aria-hidden': 'true' }),
     ),
     picks.length
@@ -181,7 +182,7 @@ export function boardingPass(state: GameState, playerId: PlayerId, tiles: readon
           'div',
           { class: 'pass__picks' },
           ...picks.map(({ tile, why }) => {
-            const b = el('button', { class: 'pick', type: 'button', style: `--tile:${isProperty(tileAt(tile)) ? tileColor(tile) : '#e0a93b'}`, 'aria-label': `Fly to ${tileName(tile)}: ${why}` }, face(tile), el('b', {}, tileName(tile)), el('span', { class: 'num' }, why));
+            const b = el('button', { class: 'pick', type: 'button', style: `--tile:${isProperty(tileAt(tile)) ? tileColor(tile) : '#e0a93b'}`, 'aria-label': say`Fly to ${tileName(tile)}: ${why}` }, face(tile), el('b', {}, tileName(tile)), el('span', { class: 'num' }, why));
             b.addEventListener('click', () => onFly(tile));
             return b;
           }),
@@ -202,7 +203,7 @@ export function venues(state: GameState, playerId: PlayerId, tiles: readonly num
       { class: 'venue', type: 'button', 'aria-pressed': String(tile === order[0]), style: `--tile:${tileColor(tile)}` },
       face(tile),
       el('b', {}, tileName(tile)),
-      el('span', { class: 'venue__stack', 'aria-label': `${festival} of 3 festivals` }, ...[0, 1, 2].map((i) => el('i', { class: i < festival && 'is-on', 'aria-hidden': 'true' }))),
+      el('span', { class: 'venue__stack', 'aria-label': say`${festival} of 3 festivals` }, ...[0, 1, 2].map((i) => el('i', { class: i < festival && 'is-on', 'aria-hidden': 'true' }))),
       el('span', { class: 'venue__rent num' }, `${money(rent)} → `, el('strong', {}, money(rent * 2))),
       owner === playerId ? null : el('small', {}, `${playerById(state, owner).name}'s`),
     );
@@ -213,7 +214,7 @@ export function venues(state: GameState, playerId: PlayerId, tiles: readonly num
     return b;
   });
   onChange(order[0]);
-  return el('div', { class: 'venues', role: 'group', 'aria-label': 'Host country' }, ...buttons);
+  return el('div', { class: 'venues', role: 'group', 'aria-label': say('Host country') }, ...buttons);
 }
 
 /** A strip with the corner's picture that crosses the screen when someone lands there. */

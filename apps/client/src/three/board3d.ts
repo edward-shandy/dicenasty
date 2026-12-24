@@ -15,6 +15,7 @@ import { WONDERS, World, paint, prop, toWorld, worldTime } from './world';
 import { Corners, JET_TILE } from './corners';
 import { DriftLanterns, Halos, bakeLamps, findLamps, releaseLamps } from './lights';
 import { Surf } from './surf';
+import { GRADES, graphics } from './graphics';
 import type { Mood, Theme } from './theme';
 import { TileLabels } from './labels';
 import { TEAM } from '../view/teams';
@@ -44,17 +45,10 @@ export interface BoardOptions {
 const INTRO_HOLD = 900;
 const INTRO_PULL = 2_100;
 
-/** Low-power mode: remembered for the visit once a match has needed it. In development, ?lite forces it. */
-const LITE_KEY = 'dicenasty:lite';
-const LITE_RATIO = 1.5;
-function startLite(): boolean {
-  if (import.meta.env.DEV && new URLSearchParams(location.search).has('lite')) return true;
-  try {
-    return sessionStorage.getItem(LITE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
+/** Pieces win from anything standing less than this far in front of them, or the house or wonder on their own tile would hide them. */
+const PIECE_FORWARD = 1.4;
+/** The near plane, as a part of the camera's distance. */
+const NEAR_PART = 0.35;
 
 /** Shortest time between two frames, in ms. Fast 120 Hz screens draw every other frame: half the heat, same look. */
 const FRAME_MIN = 9.5;
@@ -223,6 +217,9 @@ export class Board3D implements BoardRenderer {
   private readonly flashes = new Map<number, number>();
   private readonly raycaster = new THREE.Raycaster();
   private readonly turnRing: THREE.Mesh;
+  /** What the pieces and the ring under the current one are drawn with. */
+  private readonly pieceMaterials = new Set<THREE.Material>();
+  private readonly depthSteps: number;
   private readonly water = createWater(BOARD_SIZE - CORNER * 2 - GAP * 2 + 0.1);
   private fleet!: Fleet;
   /** Waves that meet the board; it needs the sea bed, so it starts once the land is in. */
@@ -270,9 +267,13 @@ export class Board3D implements BoardRenderer {
   private suppressClick = false;
   onZoom: (zoom: number) => void = () => {};
   private readonly t0 = performance.now();
-  /** Frame-time watch for `adaptQuality`, same rule as Chef Intern. */
-  private quality = { average: 1 / 60, slowFor: 0, settling: 2, ratio: 1 };
-  private lite = false;
+  /** Frame-time watch for `adaptQuality`. */
+  private quality = { average: 1 / 60, slowFor: 0, settling: 2 };
+  private spec = GRADES[graphics.grade];
+  private readonly unwatch = graphics.onChange(() => {
+    this.applyGrade();
+    this.resize();
+  });
   private gone = false;
   /** Frames drawn so far. */
   frames = 0;
@@ -289,8 +290,7 @@ export class Board3D implements BoardRenderer {
     this.world = new World(theme, this.tall);
     this.opened = new Promise((resolve) => (this.markOpened = resolve));
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.quality.ratio = Math.min(devicePixelRatio, startLite() ? LITE_RATIO : 2);
-    this.renderer.setPixelRatio(this.quality.ratio);
+    this.depthSteps = 2 ** this.renderer.getContext().getParameter(WebGLRenderingContext.DEPTH_BITS);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     // `castShadows` asks for a new shadow map only when something on the board has moved.
@@ -314,9 +314,10 @@ export class Board3D implements BoardRenderer {
     this.buildBoard();
     this.buildScenery();
     this.buildDice();
-    if (startLite()) this.goLite();
-    this.turnRing = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.035, 8, 32), mat(GOLD, { emissive: '#ffb627' }));
+    this.applyGrade();
+    this.turnRing = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.035, 8, 32), mat(GOLD, { emissive: '#ffb627' }).clone());
     this.turnRing.rotation.x = -Math.PI / 2;
+    this.addPiece(this.turnRing);
     this.scene.add(this.turnRing);
     this.scene.add(this.hoverFrame, this.marks.group, this.corners.group);
 
@@ -371,6 +372,7 @@ export class Board3D implements BoardRenderer {
 
   dispose(): void {
     this.gone = true;
+    this.unwatch();
     sound.setPlace(null);
     clearTimeout(this.introTimer);
     this.sizeWatch.disconnect();
@@ -616,9 +618,13 @@ export class Board3D implements BoardRenderer {
         if (hero) {
           const { group } = view;
           // Until the figure has arrived, the explorer's face stands in for it.
-          view.hero = new Hero(hero, TOKEN_COLOR[p.token], () => group.getObjectByName('face')?.removeFromParent());
+          view.hero = new Hero(hero, TOKEN_COLOR[p.token], () => {
+            group.getObjectByName('face')?.removeFromParent();
+            this.addPiece(group);
+          });
           group.add(view.hero.group);
         }
+        this.addPiece(view.group);
         this.scene.add(view.group);
         this.tokens.set(p.id, view);
       }
@@ -628,6 +634,23 @@ export class Board3D implements BoardRenderer {
       view.end = state.winner ? (allied(state, p.id, state.winner.playerId) ? 'win' : 'lose') : null;
     }
     this.placeTokens(true);
+  }
+
+  private addPiece(o: THREE.Object3D): void {
+    o.traverse((part) => {
+      for (const m of [(part as Partial<THREE.Mesh>).material ?? []].flat()) {
+        m.polygonOffset = true;
+        this.pieceMaterials.add(m);
+      }
+    });
+  }
+
+  /** Only the depth test sees the pieces nearer; where they stand and their shadows stay the same. */
+  private keepInSight(): void {
+    const { near, far } = this.camera;
+    const d = near / NEAR_PART;
+    const units = -PIECE_FORWARD * ((near * far) / ((far - near) * d * d)) * this.depthSteps;
+    for (const m of this.pieceMaterials) m.polygonOffsetUnits = units;
   }
 
   /** Target spot of every token on its shown tile; `snap` jumps idle tokens straight there. */
@@ -746,7 +769,7 @@ export class Board3D implements BoardRenderer {
 
     const double = values[0] === values[1];
     const { hold, dark } = LOOKS[kind];
-    this.show.lite = this.lite;
+    this.show.lite = this.spec.sparse;
     this.show.throw(kind);
     sound.rattle();
     this.throwing = { start: performance.now(), kind, tumble, faces, from, hits: 0 };
@@ -1040,16 +1063,19 @@ export class Board3D implements BoardRenderer {
   /** Puts the islands in the scene and tells the sea and the boats where the land is. */
   private placeWorld(): void {
     this.world.setMood(this.mood);
-    if (this.lite) this.world.setLite();
+    this.world.setSparse(this.spec.sparse);
     this.scene.add(this.world.group);
     this.fleet.obstacles = [{ kind: 'square', half: BOARD_SIZE / 2 + 0.9 }, ...this.world.obstacles.map((o): Obstacle => ({ kind: 'circle', ...o }))];
     this.water.setLand((x, z) => this.world.heightAt(x, z), toWorld(-0.62, 0.34, 0.86));
     this.lightLamps();
     if (reducedMotion()) return;
+    this.makeSurf();
+  }
+
+  private makeSurf(): void {
     if (this.surf) this.scene.remove(this.surf.group);
     this.surf?.dispose();
-    this.surf = new Surf();
-    if (this.lite) this.surf.setLite();
+    this.surf = new Surf(this.spec.sea > 0);
     this.scene.add(this.surf.group);
   }
 
@@ -1067,7 +1093,7 @@ export class Board3D implements BoardRenderer {
     // The board has a lamp under every arch; dim ones, or its edge would outshine the tiles.
     const lamps = [...findLamps([this.rim], 0.3), ...findLamps([this.corners.group], 0.5), ...this.world.lit.flatMap((island) => findLamps([island], 1.15)), ...(this.lanterns?.lamps ?? [])];
     bakeLamps(lamps);
-    this.halos = new Halos(lamps, this.mood === 'night' ? this.world.meadows(this.lite ? 20 : 60) : [], worldTime);
+    this.halos = new Halos(lamps, this.mood === 'night' ? this.world.meadows(this.spec.sparse ? 20 : 60) : [], worldTime);
     this.scene.add(this.halos.points);
   }
 
@@ -1162,7 +1188,7 @@ export class Board3D implements BoardRenderer {
     const target = this.focusShown.clone().multiplyScalar(k);
     const d = dist / this.zoomShown;
     // A near plane that follows the distance keeps depth precise, so tile faces don't flicker on phones.
-    this.camera.near = d * 0.35;
+    this.camera.near = d * NEAR_PART;
     const flat = Math.cos(ELEVATION) * d;
     this.camera.clearViewOffset();
     this.camera.position.set(target.x + Math.sin(AZIMUTH) * flat, Math.sin(ELEVATION) * d, target.z + Math.cos(AZIMUTH) * flat);
@@ -1228,42 +1254,38 @@ export class Board3D implements BoardRenderer {
     return { x: ((p.x + 1) / 2) * this.el.clientWidth, y: ((1 - p.y) / 2) * this.el.clientHeight };
   }
 
-  /** Swaps the costly parts of the scene for cheaper ones, for the rest of the visit. */
-  private goLite(): void {
-    this.lite = true;
-    try {
-      sessionStorage.setItem(LITE_KEY, '1');
-    } catch {
-      // Private browsing: the next match just measures again.
+  /** Draws as much as the graphics setting asks for; it can change in the middle of a match, either way. */
+  private applyGrade(): void {
+    const spec = GRADES[graphics.grade];
+    const { sea } = this.spec;
+    this.spec = spec;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, spec.ratio));
+    this.water.setDetail(spec.sea);
+    this.world.setSparse(spec.sparse);
+    if (this.surf && sea > 0 !== spec.sea > 0) this.makeSurf();
+    if (this.sun.shadow.mapSize.x !== spec.shadow) {
+      this.sun.shadow.mapSize.set(spec.shadow, spec.shadow);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+      this.shadowRest = 0;
     }
-    this.water.setLite();
-    this.surf?.setLite();
-    this.world.setLite();
-    this.sun.shadow.mapSize.set(1024, 1024);
-    this.sun.shadow.map?.dispose();
-    this.sun.shadow.map = null;
+    // The first frames of another grade are slow for another reason: its shaders are being built.
+    this.quality = { average: 1 / 60, slowFor: 0, settling: 1.5 };
   }
 
-  /** A device that stays under ~42 fps for two seconds gets a step less to draw. */
+  /** On auto, a device that stays under ~42 fps for two seconds gets a grade less to draw; a very slow one goes straight to low. */
   private adaptQuality(dt: number): void {
     const q = this.quality;
-    if (dt > 0.25 || document.hidden) return;
+    if (dt > 0.25 || document.hidden || graphics.choice !== 'auto') return;
     if (q.settling > 0) {
       q.settling -= dt;
       return;
     }
     q.average += (dt - q.average) * 0.05;
     q.slowFor = q.average > 1 / 42 ? q.slowFor + dt : 0;
-    if (q.slowFor < 2 || (this.lite && q.ratio <= 1)) return;
-    // First give up a little sharpness, then the costly details, then the rest of the sharpness. Very slow devices skip ahead.
-    const drop = !this.lite && (q.average > 1 / 26 || q.ratio <= LITE_RATIO);
+    if (q.slowFor < 2) return;
     q.slowFor = 0;
-    q.average = 1 / 60;
-    q.settling = 1;
-    if (drop) this.goLite();
-    q.ratio = drop ? Math.min(q.ratio, LITE_RATIO) : Math.max(1, q.ratio - 0.25);
-    this.renderer.setPixelRatio(q.ratio);
-    this.resize();
+    graphics.stepDown(q.average > 1 / 26);
   }
 
   /** The islands' shadows are baked, so the shadow map only changes while a piece, a die, a coin or a building moves. */
@@ -1392,6 +1414,7 @@ export class Board3D implements BoardRenderer {
     this.marks.update(now);
     if (this.pins.size) this.placePins();
     this.castShadows();
+    this.keepInSight();
     this.renderer.render(this.scene, this.camera);
   }
 }

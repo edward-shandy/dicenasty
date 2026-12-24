@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { THEMES, themeFor } from '../src/three/theme';
+import { THEMES, moodAt, themeFor } from '../src/three/theme';
 
 describe('match theme', () => {
   it('gives every player of a match the same world', () => {
@@ -19,6 +19,10 @@ describe('match theme', () => {
     }
     expect([...count.keys()].sort()).toEqual([...THEMES].sort());
     for (const n of count.values()) expect(n).toBeGreaterThan(800);
+  });
+
+  it("follows the player's own clock before a match", () => {
+    expect([0, 4, 5, 6, 7, 12, 16, 17, 18, 19, 23].map(moodAt).join(' ')).toBe('night night sunset sunset day day day sunset sunset night night');
   });
 
   it('has a model and a height map for every island', () => {

@@ -10,6 +10,7 @@ import {
   craft,
   GIFT_MAX,
   gearFor,
+  leadingToken,
   giveCoins,
   newProfile,
   newProfileCode,
@@ -161,5 +162,19 @@ describe('coins from the game master', () => {
     const p = rich(50);
     for (const bad of [0, -5, 1.5, NaN, Infinity, GIFT_MAX + 1, '100', null, undefined]) expect(why(() => giveCoins(p, bad))).toBe('unknown');
     expect(p.coins).toBe(50);
+  });
+});
+
+describe('who stands in the hub', () => {
+  const having = (...cards: string[]) => ({ ...newProfile(), cards: Object.fromEntries(cards.map((c) => [c, 1])) });
+
+  it('is Corgi until there is a card', () => {
+    expect(leadingToken(null)).toBe('corgi');
+    expect(leadingToken(newProfile())).toBe('corgi');
+  });
+
+  it('is the explorer with the best card', () => {
+    expect(leadingToken(having('turtle-rare'))).toBe('turtle');
+    expect(leadingToken(having('corgi-rare', 'cat-epic', 'penguin-legend'))).toBe('penguin');
   });
 });

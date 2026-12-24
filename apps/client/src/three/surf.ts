@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { sound } from '../audio/sound';
 import { release } from './release';
-import { GRID, SPAN, STEP, SurfSim } from './surf-sim';
+import { FINE, LIGHT, SPAN, SurfSim } from './surf-sim';
 import { BOARD_HALF, BOARD_ROUND, GRAVITY, SEA_Y, SWELL_DIR, SWELL_SPEED, optics, seaAt, setSurf } from './water';
 
 /**
@@ -45,17 +45,21 @@ export class Surf {
   private last = -1;
   private owed = 0;
   private heard = -9;
-  private lite = false;
 
-  constructor() {
-    this.sim = new SurfSim({
-      gravity: GRAVITY,
-      depth: (x, z) => seaAt(x, z).depth,
-      swell: seaAt,
-      omega: SWELL_SPEED,
-      half: BOARD_HALF,
-      round: BOARD_ROUND,
-    });
+  /** `lite`, for slow devices: a coarser sea worked out half as often, and fewer drops. */
+  constructor(private readonly lite: boolean) {
+    this.sim = new SurfSim(
+      {
+        gravity: GRAVITY,
+        depth: (x, z) => seaAt(x, z).depth,
+        swell: seaAt,
+        omega: SWELL_SPEED,
+        half: BOARD_HALF,
+        round: BOARD_ROUND,
+      },
+      lite ? LIGHT : FINE,
+    );
+    const GRID = this.sim.cells;
     this.map = new THREE.DataTexture(new Uint16Array(GRID * GRID * 4), GRID, GRID, THREE.RGBAFormat, THREE.HalfFloatType);
     this.map.magFilter = this.map.minFilter = THREE.LinearFilter;
     this.map.needsUpdate = true;
@@ -185,18 +189,24 @@ export class Surf {
   update(t: number, scale: number): void {
     this.scale.value = scale;
     if (this.last < 0) this.last = this.sim.time = t;
-    // The swell in the grid and the drawn swell share one clock; after a pause both simply carry on.
-    if (t - this.last > 0.1) this.sim.settle();
-    this.owed = Math.min(this.owed + t - this.last, 0.1);
+    // The swell in the grid and the drawn swell share one clock; after a pause both simply carry on. A slow device
+    // skips the time it can't keep up with, or the sea would cost it the more the slower it gets.
+    const step = this.sim.dt;
+    const most = 0.085;
+    this.owed += t - this.last;
+    if (this.owed > most) {
+      this.sim.settle();
+      this.owed = most;
+    }
     this.last = t;
     if (t > this.next) this.send(t);
     let steps = 0;
-    while (this.owed >= STEP) {
-      this.owed -= STEP;
-      this.sim.time = t - this.owed - STEP;
+    while (this.owed >= step) {
+      this.owed -= step;
+      this.sim.time = t - this.owed - step;
       this.sim.step();
-      this.throwSpray(STEP);
-      this.fly(STEP);
+      this.throwSpray(step);
+      this.fly(step);
       steps++;
     }
     if (!steps) return;
@@ -213,11 +223,6 @@ export class Surf {
     this.sheet.needsUpdate = true;
     this.spray.visible = this.flying > 0;
     if (this.flying) this.pos.needsUpdate = this.vel.needsUpdate = this.look.needsUpdate = true;
-  }
-
-  /** Fewer drops, for slow devices. */
-  setLite(): void {
-    this.lite = true;
   }
 
   private send(t: number): void {

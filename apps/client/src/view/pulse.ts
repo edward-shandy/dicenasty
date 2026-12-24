@@ -1,5 +1,6 @@
 import type { BoardRenderer } from './renderer';
 import { el } from './dom';
+import { say } from '../i18n';
 
 const OFF_KEY = 'dicenasty:pulse-off';
 const TICK_MS = 1_000;
@@ -84,7 +85,7 @@ export class Pulse {
 
   private show(row: HTMLElement, value: number | null, unit: string, health: Health): void {
     row.dataset.health = health;
-    row.title = unit === 'ms' ? 'Ping: round trip to the game server' : 'Frames drawn per second';
+    row.title = unit === 'ms' ? say('Ping: round trip to the game server') : say('Frames drawn per second');
     row.replaceChildren(el('b', { class: 'num' }, value === null ? '–' : String(value)), unit);
   }
 }

@@ -1,6 +1,7 @@
 import type { PlayerId } from '@dicenasty/engine';
 import { el } from './dom';
 import { ICON } from './icons';
+import { say } from '../i18n';
 
 /** How long a person may leave a decision untouched before auto play takes over, and how long before that it warns. */
 export const IDLE_MS = 30_000;
@@ -47,9 +48,9 @@ export class AutoPanel {
   private readonly count = el('b', { class: 'auto-warn__count num' });
 
   constructor(private readonly onBack: (id: PlayerId) => void) {
-    const here = el('button', { class: 'btn btn--small', type: 'button' }, "I'm here");
+    const here = el('button', { class: 'btn btn--small', type: 'button' }, say("I'm here"));
     // Any touch resets the wait, so the button only has to be there to press.
-    this.warning.append(this.count, el('span', { class: 'auto-warn__text' }, 'Still there?', el('small', {}, 'Auto play is about to take over')), here);
+    this.warning.append(this.count, el('span', { class: 'auto-warn__text' }, say('Still there?'), el('small', {}, say('Auto play is about to take over'))), here);
   }
 
   /** `alone`: only one person plays at this screen, so there is no need to name them. */
@@ -60,10 +61,10 @@ export class AutoPanel {
     icon.innerHTML = ICON.robot;
     this.card.replaceChildren(
       icon,
-      el('strong', { class: 'auto__title' }, 'Auto play'),
-      el('span', { class: 'auto__text' }, alone ? 'A bot is taking your turns' : 'A bot is taking these turns'),
+      el('strong', { class: 'auto__title' }, say('Auto play')),
+      el('span', { class: 'auto__text' }, alone ? say('A bot is taking your turns') : say('A bot is taking these turns')),
       ...players.map((p) => {
-        const b = el('button', { class: 'btn btn--small auto__back', type: 'button' }, alone ? "I'm back" : `${p.name} is back`);
+        const b = el('button', { class: 'btn btn--small auto__back', type: 'button' }, alone ? say("I'm back") : say`${p.name} is back`);
         b.addEventListener('click', () => this.onBack(p.id));
         return b;
       }),

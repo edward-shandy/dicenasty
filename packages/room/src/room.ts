@@ -37,6 +37,9 @@ export const TURN_MS: Record<PendingDecision['type'], number> = {
   TYPHOON: 25_000,
 };
 
+/** How long a Fortune Card or a world event stays up when nobody taps it away: enough to read it without hurry. */
+export const READ_MS = 5_000;
+
 /** How long clients show a stroke of luck. */
 export const LUCK_MS = 1_500;
 
@@ -50,11 +53,10 @@ function eventMs(e: GameEvent): number {
     case 'SALARY':
       return 850;
     case 'FORTUNE':
-      return 1_600;
+    case 'WORLD_EVENT':
+      return READ_MS + 200;
     case 'BANKRUPT':
       return 900;
-    case 'WORLD_EVENT':
-      return 2_200;
     case 'RENT_PAID':
       return 900;
     case 'TAKEOVER':

@@ -1,4 +1,4 @@
-import { DIE_IDS, HERO_IDS, SKILL_OF } from '@dicenasty/engine';
+import { DIE_IDS, GRADES, HERO_IDS, SKILL_OF } from '@dicenasty/engine';
 import type { CharacterId, DieId, Gear, Grade, HeroId, TokenId } from '@dicenasty/engine';
 
 /** One card: a character in a grade, such as `corgi-epic`. Heroes only come as Mythic. */
@@ -109,6 +109,15 @@ export const owns = (p: Profile, card: CardId): boolean => (p.cards[card] ?? 0) 
 
 /** The best grade a player has of an explorer. */
 export const bestGrade = (p: Profile, token: TokenId): Grade | undefined => [...TOKEN_GRADES].reverse().find((g) => owns(p, `${token}-${g}`));
+
+/** The explorer a player has the best card of; Corgi for someone without any. */
+export function leadingToken(p: Profile | null): TokenId {
+  const rank = (t: TokenId): number => {
+    const grade = p && bestGrade(p, t);
+    return grade ? GRADES.indexOf(grade) : -1;
+  };
+  return TOKEN_IDS.reduce((best, t) => (rank(t) > rank(best) ? t : best), 'corgi');
+}
 
 /** What a player brings to a match in the seat of `token`: their hero, or the best card of that explorer. */
 export function gearFor(p: Profile, token: TokenId): Gear {

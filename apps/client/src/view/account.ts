@@ -6,6 +6,7 @@ import type { Ticket } from '../net/google';
 import { ProfileFailure, failureText, wallet } from '../net/profile';
 import { amount, coin } from './card';
 import { el } from './dom';
+import { say } from '../i18n';
 
 /** Google's own mark, in the colours it asks for. */
 const G_MARK =
@@ -16,7 +17,7 @@ export function googleButton(): HTMLButtonElement | null {
   if (!googleOffered()) return null;
   const mark = el('span', { class: 'google__mark' });
   mark.innerHTML = G_MARK;
-  const b = el('button', { class: 'google', type: 'button' }, mark, el('span', {}, 'Continue with Google'));
+  const b = el('button', { class: 'google', type: 'button' }, mark, el('span', {}, say('Continue with Google')));
   b.addEventListener('click', () => (insideAnApp() ? openElsewhere() : goToGoogle()));
   return b;
 }
@@ -47,11 +48,11 @@ function note(title: string, stay: boolean, ...children: (HTMLElement | null)[])
 
 function openElsewhere(): void {
   const close = note(
-    'Open it in your browser',
+    say('Open it in your browser'),
     false,
-    el('p', {}, "Google doesn't allow signing in from inside another app. Open this page in Safari or Chrome from the app's menu, then try again."),
-    el('p', {}, 'What you have on this page stays here, so copy your recovery code first: Cards, then "Save or restore my things".'),
-    el('div', { class: 'reveal__buttons' }, button('GOT IT', '', () => close())),
+    el('p', {}, say("Google doesn't allow signing in from inside another app. Open this page in Safari or Chrome from the app's menu, then try again.")),
+    el('p', {}, say('What you have on this page stays here, so copy your recovery code first: Cards, then "Save or restore my things".')),
+    el('div', { class: 'reveal__buttons' }, button(say('GOT IT'), '', () => close())),
   );
 }
 
@@ -59,34 +60,34 @@ function openElsewhere(): void {
 function belongings(p: Profile): HTMLElement {
   const cards = Object.keys(p.cards).length;
   const dice = p.dice.length;
-  return el('span', { class: 'keep__what' }, el('b', { class: 'num' }, coin(), amount(p.coins)), `${cards} ${cards === 1 ? 'card' : 'cards'} · ${dice} ${dice === 1 ? 'die' : 'dice'}`);
+  return el('span', { class: 'keep__what' }, el('b', { class: 'num' }, coin(), amount(p.coins)), say`Cards: ${cards} · Dice: ${dice}`);
 }
 
 /** Finishes a sign-in: the player gets their things, or picks between two sets of them. */
 export async function finishSignIn(ticket: Ticket | null): Promise<void> {
   if (!ticket) {
-    const close = note('Not signed in', false, el('p', {}, 'The sign-in was stopped or took too long. Nothing has changed.'), el('div', { class: 'reveal__buttons' }, googleButton(), button('CLOSE', 'btn--ghost', () => close())));
+    const close = note(say('Not signed in'), false, el('p', {}, say('The sign-in was stopped or took too long. Nothing has changed.')), el('div', { class: 'reveal__buttons' }, googleButton(), button(say('CLOSE'), 'btn--ghost', () => close())));
     return;
   }
   const attempt = async (keep?: 'account' | 'device'): Promise<void> => {
-    note('One moment…', true, el('p', {}, 'Getting your things from the game server.'));
+    note(say('One moment…'), true, el('p', {}, say('Getting your things from the game server.')));
     try {
       const reply = await wallet.signIn(ticket, keep);
       if ('choose' in reply) return ask(reply.choose);
       sound.play('salary');
       const back = reply.as === 'back';
       const close = note(
-        back ? 'Welcome back!' : 'Saved!',
+        back ? say('Welcome back!') : say('Saved!'),
         false,
-        el('p', {}, back ? 'This is what your Google account has. It is on this device now too.' : 'Your coins, cards and dice now belong to your Google account. Sign in on any phone to get them back.'),
+        el('p', {}, back ? say('This is what your Google account has. It is on this device now too.') : say('Your coins, cards and dice now belong to your Google account. Sign in on any phone to get them back.')),
         el('div', { class: 'keep__one' }, belongings(reply.profile)),
-        reply.left ? el('p', {}, "The other set isn't gone. This code still opens it: ", el('b', { class: 'num keep__code' }, showProfileCode(reply.left))) : null,
-        el('div', { class: 'reveal__buttons' }, button('GREAT', '', () => close())),
+        reply.left ? el('p', {}, say("The other set isn't gone. This code still opens it: "), el('b', { class: 'num keep__code' }, showProfileCode(reply.left))) : null,
+        el('div', { class: 'reveal__buttons' }, button(say('GREAT'), '', () => close())),
       );
     } catch (err) {
       // Google's answer works once and not for long; after that only a new one helps.
       const stale = err instanceof ProfileFailure && err.code === 'not-google';
-      const close = note('Not signed in', false, el('p', {}, failureText(err)), el('div', { class: 'reveal__buttons' }, stale ? googleButton() : button('TRY AGAIN', '', () => void attempt(keep)), button('CLOSE', 'btn--ghost', () => close())));
+      const close = note(say('Not signed in'), false, el('p', {}, failureText(err)), el('div', { class: 'reveal__buttons' }, stale ? googleButton() : button(say('TRY AGAIN'), '', () => void attempt(keep)), button(say('CLOSE'), 'btn--ghost', () => close())));
     }
   };
   const ask = ({ account, device }: { account: Profile; device: Profile }) => {
@@ -96,12 +97,12 @@ export async function finishSignIn(ticket: Ticket | null): Promise<void> {
       return b;
     };
     const close = note(
-      'Which one is yours?',
+      say('Which one is yours?'),
       true,
-      el('p', {}, 'Your Google account and this device each have their own things. Pick the set to go on with; they are not added together.'),
-      option('account', 'From my Google account', account),
-      option('device', 'From this device', device),
-      el('div', { class: 'reveal__buttons' }, button('NOT NOW', 'btn--ghost', () => close())),
+      el('p', {}, say('Your Google account and this device each have their own things. Pick the set to go on with; they are not added together.')),
+      option('account', say('From my Google account'), account),
+      option('device', say('From this device'), device),
+      el('div', { class: 'reveal__buttons' }, button(say('NOT NOW'), 'btn--ghost', () => close())),
     );
   };
   await attempt();
@@ -111,15 +112,15 @@ export async function finishSignIn(ticket: Ticket | null): Promise<void> {
 export function googlePart(done: () => void): HTMLElement[] {
   const signIn = googleButton();
   if (!signIn) return [];
-  if (!wallet.linked) return [el('p', {}, 'Sign in once, and your coins, cards and dice follow you to any phone. The game gets a number from Google, never your name or address.'), signIn];
+  if (!wallet.linked) return [el('p', {}, say('Sign in once, and your coins, cards and dice follow you to any phone. The game gets a number from Google, never your name or address.')), signIn];
   let sure = false;
-  const out = button('SIGN OUT HERE', 'btn--small btn--ghost', () => {
+  const out = button(say('SIGN OUT HERE'), 'btn--small btn--ghost', () => {
     if (sure) {
       out.disabled = true;
       return void wallet.signOut().then(done);
     }
     sure = true;
-    out.textContent = 'SURE? SIGN OUT';
+    out.textContent = say('SURE? SIGN OUT');
   });
-  return [el('p', { class: 'keep__safe' }, '✓ Saved to your Google account'), el('p', {}, 'Signing out leaves everything with your account and starts this device afresh.'), el('div', { class: 'reveal__buttons' }, out)];
+  return [el('p', { class: 'keep__safe' }, say('✓ Saved to your Google account')), el('p', {}, say('Signing out leaves everything with your account and starts this device afresh.')), el('div', { class: 'reveal__buttons' }, out)];
 }

@@ -159,13 +159,16 @@ export function wonder(id: (typeof WONDERS)[number], stage: number, ownerColor: 
   return g;
 }
 
-/** Player piece: gold coin base, a ring in the player's colour and an emoji character billboard. In 2v2 it stands in a hoop of the team's colour. */
+/**
+ * Player piece: gold coin base, a ring in the player's colour and an emoji character billboard. In 2v2 it stands in a hoop of the team's colour.
+ * Its materials are its own, because the board draws pieces in front of the houses (`Board3D.keepInSight`).
+ */
 export function token(id: TokenId, team?: string): THREE.Group {
   const g = new THREE.Group();
-  g.add(mesh(new THREE.CylinderGeometry(0.2, 0.23, 0.07, 24), mat(GOLD, { metal: 0.55, rough: 0.35 }), 0, 0.035, 0));
-  g.add(mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.075, 24), mat(TOKEN_COLOR[id]), 0, 0.04, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.2, 0.23, 0.07, 24), mat(GOLD, { metal: 0.55, rough: 0.35 }).clone(), 0, 0.035, 0));
+  g.add(mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.075, 24), mat(TOKEN_COLOR[id]).clone(), 0, 0.04, 0));
   if (team) {
-    const hoop = mesh(new THREE.TorusGeometry(0.255, 0.032, 10, 36), mat(team, { rough: 0.3 }), 0, 0.034, 0);
+    const hoop = mesh(new THREE.TorusGeometry(0.255, 0.032, 10, 36), mat(team, { rough: 0.3 }).clone(), 0, 0.034, 0);
     hoop.rotation.x = Math.PI / 2;
     g.add(hoop);
   }

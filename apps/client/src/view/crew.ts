@@ -6,6 +6,7 @@ import { GRADE_NAME, diePicture, outfitUrl } from './card';
 import { el } from './dom';
 import { backdrop } from './voyage';
 import { wordmark } from './wordmark';
+import { say } from '../i18n';
 
 /** The four explorers as 3D portraits on a clear ground, rendered by tools/blender/voyage/portraits.py. */
 const portraits = import.meta.glob<string>('../assets/crew/*.webp', { eager: true, query: '?url', import: 'default' });
@@ -43,8 +44,8 @@ export function dressCard(card: HTMLElement, token: TokenId, gear: Gear = {}, on
   card.querySelector('.crew-card__skill')!.replaceChildren(el('b', {}, `${SKILL_ICON[skill]} ${SKILL_TEXT[skill].title}`), el('span', {}, SKILL_TEXT[skill].text));
   card.querySelector('.crew-card__gear')?.remove();
   if (!onWear && !gear.grade && !gear.die) return;
-  const tags = [gear.grade ? el('span', { class: 'grade-tag', 'data-grade': gear.grade }, GRADE_NAME[gear.grade]) : onWear ? el('span', { class: 'grade-tag' }, 'Cards & dice') : null, onWear || gear.die ? diePicture(gear.die ?? 'ivory') : null];
-  const badge = onWear ? el('button', { class: 'crew-card__gear', type: 'button', 'aria-label': 'Choose your card and die' }, ...tags) : el('span', { class: 'crew-card__gear' }, ...tags);
+  const tags = [gear.grade ? el('span', { class: 'grade-tag', 'data-grade': gear.grade }, GRADE_NAME[gear.grade]) : onWear ? el('span', { class: 'grade-tag' }, say('Cards & dice')) : null, onWear || gear.die ? diePicture(gear.die ?? 'ivory') : null];
+  const badge = onWear ? el('button', { class: 'crew-card__gear', type: 'button', 'aria-label': say('Choose your card and die') }, ...tags) : el('span', { class: 'crew-card__gear' }, ...tags);
   if (onWear) badge.addEventListener('click', onWear);
   card.querySelector('.crew-card__art')!.append(badge);
 }

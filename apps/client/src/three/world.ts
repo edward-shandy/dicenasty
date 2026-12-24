@@ -594,6 +594,7 @@ export class World {
   private readonly plane = prop('plane');
   private readonly planePath: THREE.CatmullRomCurve3;
   private readonly trail: THREE.Sprite[] = [];
+  private sparse = false;
   /** The farthest islet, left out on slow devices. */
   private far: THREE.Object3D | null = null;
   /** Whether the main island is here already; without it there is no opening shot. */
@@ -783,7 +784,7 @@ export class World {
       const back = (k - 0.006 - i * 0.0042 + 1) % 1;
       s.position.copy(this.planePath.getPointAt(back));
       s.position.y += 0.1;
-      s.visible = s.position.y > 1.2;
+      s.visible = !this.sparse && s.position.y > 1.2;
       s.scale.setScalar(0.16 + i * 0.022);
       s.material.opacity = 0.55 * (1 - i / this.trail.length);
     });
@@ -798,10 +799,10 @@ export class World {
   }
 
   /** For slow devices: fewer things to draw, starting with the ones farthest from the board. */
-  setLite(): void {
-    if (this.far) this.far.visible = false;
-    for (const s of this.trail) s.removeFromParent();
-    this.clouds.slice(1).forEach((c) => (c.o.visible = false));
+  setSparse(on: boolean): void {
+    this.sparse = on;
+    if (this.far) this.far.visible = !on;
+    this.clouds.slice(1).forEach((c) => (c.o.visible = !on));
   }
 
   /** The islands, whose windows light up after dark. */

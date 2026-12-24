@@ -1,6 +1,7 @@
 import type { CharacterId, GameEvent, PlayerId } from '@dicenasty/engine';
 import type { Emote } from '@dicenasty/room';
 import { el } from './dom';
+import { say } from '../i18n';
 
 /** A small face for every mood: what someone is going through on their card, and what they say with an emote. */
 export type Feeling = 'calm' | Emote;
@@ -12,7 +13,7 @@ export const face = (who: CharacterId, feeling: Feeling = 'calm'): HTMLImageElem
   el('img', { src: faceUrl(who, feeling), alt: '', draggable: 'false', decoding: 'async', width: 320, height: 320 });
 
 /** What an emote says, next to its face. */
-export const EMOTE_TEXT: Record<Emote, string> = { happy: 'Nice!', laugh: 'Hahaha!', love: 'Thank you!', shock: 'No way!', sad: 'Ouch…', angry: 'Grr!' };
+export const EMOTE_TEXT: Record<Emote, string> = { happy: say('Nice!'), laugh: say('Hahaha!'), love: say('Thank you!'), shock: say('No way!'), sad: say('Ouch…'), angry: say('Grr!') };
 
 /** A rent this big is a shock before it is a sorrow. */
 const SHOCKING = 8_000;

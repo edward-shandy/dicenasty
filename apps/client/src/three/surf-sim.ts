@@ -5,11 +5,19 @@
  * Nothing here is drawn or timed by hand, and nothing depends on Three.js, so it can be tested on its own.
  */
 
-export const GRID = 168;
 export const SPAN = 21;
-const DX = SPAN / GRID;
 const HALF = SPAN / 2;
-export const STEP = 1 / 60;
+
+/** How closely the water is followed: grid cells along one side, and steps per second. */
+export interface Detail {
+  cells: number;
+  rate: number;
+}
+export const FINE: Detail = { cells: 168, rate: 60 };
+/** The same waves, a little rounder, for about a fifth of the work. */
+export const LIGHT: Detail = { cells: 112, rate: 30 };
+/** The rate the per-step blends below were tuned at. */
+const TUNED = 60;
 /** Below this depth the grid's waves travel as fast as the drawn swell, so both move together. */
 const DEEP = 0.5;
 const SPONGE = 1.3;
@@ -55,17 +63,23 @@ interface SetWave {
 }
 
 export class SurfSim {
-  readonly eta = new Float32Array(GRID * GRID);
-  readonly foam = new Float32Array(GRID * GRID);
+  readonly cells: number;
+  /** Seconds between two steps. */
+  readonly dt: number;
+  private readonly dx: number;
+  /** How many of the tuned steps one step here stands for. */
+  private readonly pace: number;
+  readonly eta: Float32Array;
+  readonly foam: Float32Array;
   readonly wall: Wall;
   time = 0;
 
-  private readonly u = new Float32Array(GRID * GRID);
-  private readonly w = new Float32Array(GRID * GRID);
-  private readonly rest = new Float32Array(GRID * GRID);
-  private readonly calm = new Float32Array(GRID * GRID);
-  private readonly wetCell = new Uint8Array(GRID * GRID);
-  private readonly cells: Int32Array;
+  private readonly u: Float32Array;
+  private readonly w: Float32Array;
+  private readonly rest: Float32Array;
+  private readonly calm: Float32Array;
+  private readonly wetCell: Uint8Array;
+  private readonly wet: Int32Array;
   /** Faces against the board, with the swell's velocity there split into its cosine and sine. */
   private readonly faces: { k: number; along: 'u' | 'w'; c: number; s: number }[] = [];
   /** Dry cells beside water, and the water they copy, so that smoothing at the waterline stays clean. */
@@ -74,13 +88,30 @@ export class SurfSim {
   private readonly wallSwell: Float32Array;
   private readonly rough: Float32Array;
   private readonly before: Float32Array;
-  private readonly spare = new Float32Array(GRID * GRID);
+  private readonly spare: Float32Array;
   private sets: SetWave[] = [];
   private ticks = 0;
   /** The next step only looks at where the water is, not at how fast it got there. */
   private fresh = true;
 
-  constructor(private readonly bed: SeaBed) {
+  constructor(
+    private readonly bed: SeaBed,
+    detail: Detail = FINE,
+  ) {
+    const GRID = (this.cells = detail.cells);
+    const DX = (this.dx = SPAN / GRID);
+    const STEP = (this.dt = 1 / detail.rate);
+    this.pace = TUNED / detail.rate;
+    const grid = () => new Float32Array(GRID * GRID);
+    this.eta = grid();
+    this.foam = grid();
+    this.u = grid();
+    this.w = grid();
+    this.rest = grid();
+    this.calm = grid();
+    this.spare = grid();
+    this.wetCell = new Uint8Array(GRID * GRID);
+    const at = (i: number): number => (i + 0.5) * DX - HALF;
     const board = (x: number, z: number): number => {
       const q = bed.half - bed.round;
       const a = Math.abs(x) - q;
@@ -103,7 +134,7 @@ export class SurfSim {
         const beach = board(x, z) > 0.7 ? Math.max(0, 1 - depth / 0.2) : 0;
         this.calm[k] = Math.exp(-(0.05 + 7 * edge * edge + 2.5 * beach) * STEP);
       }
-    this.cells = Int32Array.from(cells);
+    this.wet = Int32Array.from(cells);
 
     for (const k of cells) {
       for (const [other, face, along] of [[k - 1, k, 'u'], [k + 1, k + 1, 'u'], [k - GRID, k, 'w'], [k + GRID, k + GRID, 'w']] as const) {
@@ -159,7 +190,7 @@ export class SurfSim {
       this.wall.nx[i] = nx;
       this.wall.nz[i] = nz;
       let k = 0;
-      for (let d = 0.07; d < 0.5 && !this.wetCell[k]; d += 0.03) k = index(x + nx * d, z + nz * d);
+      for (let d = 0.07; d < 0.5 && !this.wetCell[k]; d += 0.03) k = this.index(x + nx * d, z + nz * d);
       this.wallCell[i] = k;
       const swell = bed.swell(x + nx * 0.1, z + nz * 0.1);
       this.wallSwell[i * 2] = swell.amp * Math.cos(swell.phase);
@@ -169,6 +200,7 @@ export class SurfSim {
 
   /** Sends a set wave at a point of the wall, travelling along (dx, dz). It starts out at sea and takes some seconds to arrive. */
   send(x: number, z: number, dx: number, dz: number, amp: number, width: number): void {
+    const DX = this.dx;
     const size = Math.hypot(dx, dz);
     dx /= size;
     dz /= size;
@@ -183,7 +215,7 @@ export class SurfSim {
     const delay: number[] = [];
     const gain: number[] = [];
     for (let s = -HALF + SPONGE; s < HALF - SPONGE; s += DX) {
-      const k = facingX ? index(line, s) : index(s, line);
+      const k = facingX ? this.index(line, s) : this.index(s, line);
       const g = Math.exp(-(((s - middle) / width) ** 4));
       if (!this.wetCell[k] || g < 0.02) continue;
       cells.push(k);
@@ -205,7 +237,7 @@ export class SurfSim {
   }
 
   step(): void {
-    const { eta, u, w, rest, cells, wetCell, bed } = this;
+    const { eta, u, w, rest, calm, foam, wetCell, bed, pace, cells: GRID, wet: cells, dx: DX, dt: STEP } = this;
     const push = (bed.gravity * STEP) / DX;
     this.time += STEP;
     const t = this.time;
@@ -232,8 +264,8 @@ export class SurfSim {
     for (let n = 0; n < cells.length; n++) {
       const k = cells[n];
       const e = eta[k];
-      if (wetCell[k - 1]) u[k] = (u[k] - push * (e - eta[k - 1])) * this.calm[k];
-      if (wetCell[k - GRID]) w[k] = (w[k] - push * (e - eta[k - GRID])) * this.calm[k];
+      if (wetCell[k - 1]) u[k] = (u[k] - push * (e - eta[k - 1])) * calm[k];
+      if (wetCell[k - GRID]) w[k] = (w[k] - push * (e - eta[k - GRID])) * calm[k];
     }
     // No water passes through the wall: what the swell brings, the wall sends back.
     // The swell comes up gently at first, so that nothing hits a standing start.
@@ -245,7 +277,8 @@ export class SurfSim {
     // The deeper side feeds each face, which lets a crest outrun its trough and steepen into a bore.
     const flux = (v: number, a: number, b: number): number => {
       const k = v > 0 ? a : b;
-      return v * Math.max(0, rest[k] + (wetCell[k] ? eta[k] : 0) || rest[v > 0 ? b : a]);
+      const deep = rest[k] + (wetCell[k] ? eta[k] : 0) || rest[v > 0 ? b : a];
+      return deep > 0 ? v * deep : 0;
     };
     const next = this.spare;
     const share = STEP / DX;
@@ -254,6 +287,8 @@ export class SurfSim {
       next[k] = eta[k] - share * (flux(u[k + 1], k, k + 1) - flux(u[k], k - 1, k) + flux(w[k + GRID], k, k + GRID) - flux(w[k], k - GRID, k));
     }
     const fade = Math.exp(-STEP / 1.7);
+    // Smoothing reaches as far in the world whatever the size of a cell.
+    const smooth = pace * (SPAN / FINE.cells / DX) ** 2;
     for (let n = 0; n < cells.length; n++) {
       const k = cells[n];
       const e = next[k];
@@ -262,11 +297,19 @@ export class SurfSim {
       const d = wetCell[k - GRID] ? next[k - GRID] : e;
       const a = wetCell[k + GRID] ? next[k + GRID] : e;
       // Too steep, or too high for the depth, to stand: it breaks, which turns motion into white water.
-      const breaking = Math.min(1, Math.max(0, Math.hypot(r - l, a - d) / (2 * DX) - 0.4, (e / rest[k] - 0.66) * 1.3) * 3.5) * (e > 0.03 ? 1 : 0);
-      eta[k] = Math.max(-rest[k], (e + (l + r + d + a - 4 * e) * (0.0015 + 0.045 * breaking)) * this.calm[k]);
-      this.foam[k] = Math.min(1, this.foam[k] * fade + breaking * STEP * 5);
+      let breaking = 0;
+      if (e > 0.03) {
+        const steep = Math.sqrt((r - l) * (r - l) + (a - d) * (a - d)) / (2 * DX) - 0.4;
+        const high = (e / rest[k] - 0.66) * 1.3;
+        breaking = Math.min(1, Math.max(0, steep, high) * 3.5);
+      }
+      const v = (e + (l + r + d + a - 4 * e) * (0.0015 + 0.045 * breaking) * smooth) * calm[k];
+      eta[k] = v > -rest[k] ? v : -rest[k];
+      const f = foam[k] * fade + breaking * STEP * 5;
+      foam[k] = f < 1 ? f : 1;
     }
-    if (++this.ticks % 2 === 0) this.carryFoam();
+    // Foam drifts slowly, so every other fine step is enough.
+    if (++this.ticks % (pace < 2 ? 2 : 1) === 0) this.carryFoam();
     this.climb(cos, sin);
     for (let n = 0; n < this.shore.length; n += 2) eta[this.shore[n]] = eta[this.shore[n + 1]];
   }
@@ -274,14 +317,20 @@ export class SurfSim {
   /** The water that the wall turns upward rises as a jet and falls back under gravity. */
   private climb(cos: number, sin: number): void {
     const { count, level, top, speed, wet } = this.wall;
+    const { dt: STEP, pace } = this;
+    /** A share that was tuned per step, over the steps this one stands for. */
+    const over = (share: number): number => 1 - (1 - share) ** pace;
+    const follow = over(0.5);
+    const lift = over(0.3);
+    const hold = 0.04 * pace * (SPAN / FINE.cells / this.dx) ** 2;
     for (let i = 0; i < count; i++) {
       const k = this.wallCell[i];
       const now = this.eta[k] + this.wallSwell[i * 2] * cos + this.wallSwell[i * 2 + 1] * sin;
       const rise = !this.fresh ? (now - this.before[i]) / STEP : 0;
       this.before[i] = now;
-      level[i] += (now - level[i]) * 0.5;
+      level[i] += (now - level[i]) * follow;
       const jet = rise * JET * this.rough[i];
-      if (rise > 0.16 && jet > speed[i]) speed[i] += (jet - speed[i]) * 0.3;
+      if (rise > 0.16 && jet > speed[i]) speed[i] += (jet - speed[i]) * lift;
       top[i] += speed[i] * STEP;
       speed[i] -= this.bed.gravity * STEP;
       if (top[i] <= level[i]) {
@@ -297,17 +346,17 @@ export class SurfSim {
     for (let i = 0; i < count; i++) {
       const a = (i + count - 1) % count;
       const b = (i + 1) % count;
-      speed[i] += (speed[a] + speed[b] - 2 * speed[i]) * 0.04;
-      top[i] += (top[a] + top[b] - 2 * top[i]) * 0.04;
+      speed[i] += (speed[a] + speed[b] - 2 * speed[i]) * hold;
+      top[i] += (top[a] + top[b] - 2 * top[i]) * hold;
     }
   }
 
   private carryFoam(): void {
-    const { foam, u, w, spare, cells, wetCell } = this;
+    const { foam, u, w, spare, wetCell, cells: GRID, wet: cells, dx: DX } = this;
     for (let n = 0; n < cells.length; n++) {
       const k = cells[n];
-      const x = Math.max(-1, Math.min(1, ((u[k] + u[k + 1]) * STEP) / DX));
-      const z = Math.max(-1, Math.min(1, ((w[k] + w[k + GRID]) * STEP) / DX));
+      const x = Math.max(-1, Math.min(1, ((u[k] + u[k + 1]) / TUNED) / DX));
+      const z = Math.max(-1, Math.min(1, ((w[k] + w[k + GRID]) / TUNED) / DX));
       const kx = x > 0 ? k - 1 : k + 1;
       const kz = z > 0 ? k - GRID : k + GRID;
       const f = foam[k];
@@ -324,6 +373,7 @@ export class SurfSim {
 
   /** Height of these waves at a point, above whatever else moves the sea. */
   height(x: number, z: number): number {
+    const { cells: GRID, dx: DX } = this;
     if (Math.abs(x) > HALF - 0.2 || Math.abs(z) > HALF - 0.2) return 0;
     const i = (x + HALF) / DX - 0.5;
     const j = (z + HALF) / DX - 0.5;
@@ -338,23 +388,25 @@ export class SurfSim {
   /** Splashes and falling drops leave foam where they hit the sea. */
   addFoam(x: number, z: number, amount: number): void {
     if (Math.abs(x) > HALF - 0.2 || Math.abs(z) > HALF - 0.2) return;
-    const k = index(x, z);
+    const k = this.index(x, z);
     if (this.wetCell[k]) this.foam[k] = Math.min(1, this.foam[k] + amount);
   }
 
   /** Height, slope and foam for the drawn sea; `half` packs a number for the texture. */
   write(out: Uint16Array, half: (v: number) => number): void {
-    const { eta, foam } = this;
+    const { eta, foam, wet, shore, cells: GRID } = this;
+    const DX = this.dx;
     const put = (k: number): void => {
       out[k * 4] = half(eta[k]);
       out[k * 4 + 1] = half((eta[k + 1] - eta[k - 1]) / (2 * DX));
       out[k * 4 + 2] = half((eta[k + GRID] - eta[k - GRID]) / (2 * DX));
       out[k * 4 + 3] = half(foam[k]);
     };
-    for (let n = 0; n < this.cells.length; n++) put(this.cells[n]);
-    for (let n = 0; n < this.shore.length; n += 2) put(this.shore[n]);
+    for (let n = 0; n < wet.length; n++) put(wet[n]);
+    for (let n = 0; n < shore.length; n += 2) put(shore[n]);
+  }
+
+  private index(x: number, z: number): number {
+    return Math.floor((z + HALF) / this.dx) * this.cells + Math.floor((x + HALF) / this.dx);
   }
 }
-
-const at = (i: number): number => (i + 0.5) * DX - HALF;
-const index = (x: number, z: number): number => Math.floor((z + HALF) / DX) * GRID + Math.floor((x + HALF) / DX);

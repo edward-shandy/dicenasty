@@ -2,6 +2,7 @@ import type { Gear, TokenId } from '@dicenasty/engine';
 import { gearFor, readProfileCode } from '@dicenasty/room';
 import type { Profile, ProfileError as RuleCode, ProfileOp, ProfileReply, ProfileRequest, SignInReply } from '@dicenasty/room';
 import type { Ticket } from './google';
+import { say } from '../i18n';
 
 const KEY = 'dicenasty:profile';
 
@@ -164,14 +165,14 @@ export const wallet = new Wallet();
 /** What went wrong, in words for the player. */
 export const failureText = (err: unknown): string =>
   ({
-    poor: "You don't have enough for that yet.",
-    owned: 'You already have that one.',
-    unknown: "That isn't available.",
-    locked: "You don't have that one yet.",
-    'too-soon': 'That was too quick. Try again in a moment.',
-    'no-profile': 'No player has that code. Check it and try again.',
-    'not-gm': "That isn't the game master's key.",
-    'gm-off': 'The game server has no GM_KEY yet, or it is shorter than 16 characters.',
-    'not-google': "Google's answer wasn't valid any more. Sign in again.",
-    offline: "Couldn't reach the game server. Try again in a moment.",
+    poor: say("You don't have enough for that yet."),
+    owned: say('You already have that one.'),
+    unknown: say("That isn't available."),
+    locked: say("You don't have that one yet."),
+    'too-soon': say('That was too quick. Try again in a moment.'),
+    'no-profile': say('No player has that code. Check it and try again.'),
+    'not-gm': say("That isn't the game master's key."),
+    'gm-off': say('The game server has no GM_KEY yet, or it is shorter than 16 characters.'),
+    'not-google': say("Google's answer wasn't valid any more. Sign in again."),
+    offline: say("Couldn't reach the game server. Try again in a moment."),
   })[err instanceof ProfileFailure ? err.code : 'offline'];

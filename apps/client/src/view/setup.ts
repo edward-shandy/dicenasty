@@ -9,6 +9,7 @@ import type { Seat } from './hud';
 import { openShop } from './shop';
 import { TEAM, TEAMS, swapPartners, teamOfSeat } from './teams';
 import { MOOD_NAME, WORLD_NAME } from './voyage';
+import { say } from '../i18n';
 
 const DEFAULT_SEATS: (Seat & { on: boolean })[] = [
   { id: 'p1', name: 'Corgi', token: 'corgi', bot: false, on: true },
@@ -44,13 +45,14 @@ export function savedRules(): Pick<GameConfig, 'skills' | 'events'> {
 export function teamRow([sun, moon]: HTMLElement[][], ...middle: HTMLElement[]): HTMLElement[] {
   const side = (t: 0 | 1, cards: HTMLElement[]) =>
     el('section', { class: 'team-side', 'data-team': t, 'aria-label': TEAM[t].name }, el('h2', { class: 'team-side__name' }, el('span', { 'aria-hidden': 'true' }, TEAM[t].emblem), ` ${TEAM[t].name}`), el('div', { class: 'team-side__cards' }, ...cards));
-  return [side(0, sun), el('div', { class: 'versus' }, el('b', { class: 'versus__vs' }, 'VS'), ...middle), side(1, moon)];
+  return [side(0, sun), el('div', { class: 'versus' }, el('b', { class: 'versus__vs' }, say('VS')), ...middle), side(1, moon)];
 }
 
+const LEVEL_LABEL: Record<BotLevel, string> = { easy: say('Easy'), normal: say('Normal'), hard: say('Hard') };
 const LEVEL_HINT: Record<BotLevel, string> = {
-  easy: 'Buys on a whim and rarely takes over. Good for learning.',
-  normal: 'Collects colour sets, keeps cash for rent and blocks your wins.',
-  hard: 'Plays like Normal and aims its rolls with the ODD / EVEN gauge.',
+  easy: say('Buys on a whim and rarely takes over. Good for learning.'),
+  normal: say('Collects colour sets, keeps cash for rent and blocks your wins.'),
+  hard: say('Plays like Normal and aims its rolls with the ODD / EVEN gauge.'),
 };
 
 const savedLevel = (): BotLevel => {
@@ -59,7 +61,7 @@ const savedLevel = (): BotLevel => {
 };
 
 const backButton = (onBack: () => void): HTMLButtonElement => {
-  const b = el('button', { class: 'btn btn--small btn--ghost play__back', type: 'button' }, '← Back');
+  const b = el('button', { class: 'btn btn--small btn--ghost play__back', type: 'button' }, say('← Back'));
   b.addEventListener('click', onBack);
   return b;
 };
@@ -89,15 +91,14 @@ export function renderSetup(
   // Playing order: in 2v2 it decides who partners whom, so a rematch keeps the order it had.
   let order = previous && teams ? previous.map((p) => seats.findIndex((s) => s.id === p.id)) : seats.map((_, i) => i);
 
-  const start = el('button', { class: 'btn play__start', type: 'button' }, 'START GAME');
+  const start = el('button', { class: 'btn play__start', type: 'button' }, say('START GAME'));
   const tally = el('p', { class: 'play__tally', 'aria-live': 'polite' });
   const levelRow = el('div', { class: 'play__rule play__rule--level' });
   let ready = false;
   const syncSeats = () => {
     const bots = seats.filter((s) => s.on && s.bot).length;
     const people = seats.filter((s) => s.on && !s.bot).length;
-    const count = (n: number, word: string) => (n ? `${n} ${word}${n > 1 ? 's' : ''}` : null);
-    tally.textContent = [count(people, 'player'), count(bots, 'bot')].filter(Boolean).join(' · ');
+    tally.textContent = [people && (people > 1 ? say`${people} players` : say`${people} player`), bots && (bots > 1 ? say`${bots} bots` : say`${bots} bot`)].filter(Boolean).join(' · ');
     levelRow.classList.toggle('is-idle', !bots);
     if (ready) dress();
   };
@@ -117,16 +118,16 @@ export function renderSetup(
     seats.forEach((s, i) => dressCard(cards[i], s.token, i === owner ? wallet.gear(s.token) : undefined, i === owner ? () => openShop('cards') : undefined));
   };
   const cards = seats.map((seat, i) => {
-    const name = el('input', { class: 'crew-card__name', type: 'text', value: seat.name, maxlength: 12, 'aria-label': `Player ${i + 1} name`, autocomplete: 'off', spellcheck: 'false' });
+    const name = el('input', { class: 'crew-card__name', type: 'text', value: seat.name, maxlength: 12, 'aria-label': say`Player ${i + 1} name`, autocomplete: 'off', spellcheck: 'false' });
     name.addEventListener('focus', () => name.select());
     name.addEventListener('input', () => (seat.name = name.value.trim() || DEFAULT_SEATS[i].name));
     name.addEventListener('blur', () => (name.value = called(i)));
     names.push(name);
     // A match needs two players, so only the last two seats can stay empty.
     const choices = [
-      { label: 'Human', on: true, bot: false },
-      { label: 'Bot', on: true, bot: true },
-      ...(i < 2 ? [] : [{ label: 'Off', on: false, bot: seat.bot }]),
+      { label: say('Human'), on: true, bot: false },
+      { label: say('Bot'), on: true, bot: true },
+      ...(i < 2 ? [] : [{ label: say('Off'), on: false, bot: seat.bot }]),
     ];
     const buttons = choices.map((c) => {
       const b = el('button', { type: 'button' }, c.label);
@@ -137,7 +138,7 @@ export function renderSetup(
       });
       return b;
     });
-    const card = crewCard(seat.token, i + 1, name, el('div', { class: 'segmented', role: 'group', 'aria-label': `Who plays seat ${i + 1}` }, ...buttons));
+    const card = crewCard(seat.token, i + 1, name, el('div', { class: 'segmented', role: 'group', 'aria-label': say`Who plays seat ${i + 1}` }, ...buttons));
     const sync = () => {
       buttons.forEach((b, k) => b.setAttribute('aria-pressed', String(choices[k].on === seat.on && (!seat.on || choices[k].bot === seat.bot))));
       card.classList.toggle('is-off', !seat.on);
@@ -154,7 +155,7 @@ export function renderSetup(
   let level = savedLevel();
   const hint = el('small');
   const levelButtons = BOT_LEVELS.map((l) => {
-    const b = el('button', { type: 'button' }, l[0].toUpperCase() + l.slice(1));
+    const b = el('button', { type: 'button' }, LEVEL_LABEL[l]);
     b.addEventListener('click', () => {
       level = l;
       localStorage.setItem(LEVEL_KEY, l);
@@ -167,11 +168,11 @@ export function renderSetup(
     hint.textContent = LEVEL_HINT[level];
   };
   syncLevel();
-  levelRow.append(el('b', {}, 'Bot level'), el('div', { class: 'segmented', role: 'group', 'aria-label': 'Bot level' }, ...levelButtons), hint);
+  levelRow.append(el('b', {}, say('Bot level')), el('div', { class: 'segmented', role: 'group', 'aria-label': say('Bot level') }, ...levelButtons), hint);
 
   const rules = savedRules();
   const crew = el('div', { class: 'crew' });
-  const swap = el('button', { class: 'versus__swap', type: 'button' }, el('span', { 'aria-hidden': 'true' }, '⇄'), 'Swap partners');
+  const swap = el('button', { class: 'versus__swap', type: 'button' }, el('span', { 'aria-hidden': 'true' }, '⇄'), say('Swap partners'));
   swap.addEventListener('click', () => {
     order = swapPartners(order);
     layOut();
@@ -187,8 +188,8 @@ export function renderSetup(
     dress();
   };
   const formats = [
-    { label: 'Solo', icon: '👑', hint: 'Everyone for themselves. Only one takes the crown.', teams: false },
-    { label: 'Duo', icon: '🤝', hint: '2 vs 2. Partners share colour sets, Wonders and the win.', teams: true },
+    { label: say('Solo'), icon: '👑', hint: say('Everyone for themselves. Only one takes the crown.'), teams: false },
+    { label: say('Duo'), icon: '🤝', hint: say('2 vs 2. Partners share colour sets, Wonders and the win.'), teams: true },
   ];
   const formatHint = el('small', { 'aria-live': 'polite' });
   const formatButtons = formats.map((f) => {
@@ -231,32 +232,32 @@ export function renderSetup(
   const local = el(
     'div',
     { class: 'play__pane', id: 'pane-local', role: 'tabpanel' },
-    el('div', { class: 'play__format' }, el('div', { class: 'play__formats', role: 'group', 'aria-label': 'Game mode' }, ...formatButtons), formatHint),
+    el('div', { class: 'play__format' }, el('div', { class: 'play__formats', role: 'group', 'aria-label': say('Game mode') }, ...formatButtons), formatHint),
     crew,
     el(
       'div',
       { class: 'play__dock' },
       levelRow,
-      ruleToggle('skills', 'Abilities', 'Skills, cards and dice. Off is Classic'),
-      ruleToggle('events', 'World events', 'A global twist every few rounds'),
+      ruleToggle('skills', say('Abilities'), say('Skills, cards and dice. Off is Classic')),
+      ruleToggle('events', say('World events'), say('A global twist every few rounds')),
       el('div', { class: 'play__go' }, start, tally),
     ),
   );
 
-  const name = el('input', { type: 'text', maxlength: 12, value: savedName(), placeholder: 'Your name', autocomplete: 'nickname' });
+  const name = el('input', { type: 'text', maxlength: 12, value: savedName(), placeholder: say('Your name'), autocomplete: 'nickname' });
   const playerName = () => {
     const value = name.value.trim();
     localStorage.setItem(NAME_KEY, value);
     return value;
   };
-  const create = el('button', { class: 'btn', type: 'button' }, 'CREATE A ROOM');
+  const create = el('button', { class: 'btn', type: 'button' }, say('CREATE A ROOM'));
   create.addEventListener('click', () => {
     create.disabled = true;
     online.create(playerName());
   });
-  const code = el('input', { class: 'play__code', type: 'text', maxlength: 4, placeholder: 'CODE', 'aria-label': 'Room code', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false' });
+  const code = el('input', { class: 'play__code', type: 'text', maxlength: 4, placeholder: say('CODE'), 'aria-label': say('Room code'), autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false' });
   code.addEventListener('input', () => (code.value = code.value.toUpperCase().replace(/[^A-Z]/g, '')));
-  const join = el('form', { class: 'play__join' }, code, el('button', { class: 'btn btn--gold', type: 'submit' }, 'JOIN'));
+  const join = el('form', { class: 'play__join' }, code, el('button', { class: 'btn btn--gold', type: 'submit' }, say('JOIN')));
   join.addEventListener('submit', (e) => {
     e.preventDefault();
     if (code.value.length === 4) online.join(code.value, playerName());
@@ -270,18 +271,18 @@ export function renderSetup(
       'div',
       { class: 'play__card' },
       online.error ? el('p', { class: 'play__error', role: 'alert' }, online.error) : null,
-      el('label', { class: 'play__field' }, el('span', {}, 'Your name'), name),
+      el('label', { class: 'play__field' }, el('span', {}, say('Your name')), name),
       el(
         'div',
         { class: 'play__ways' },
-        el('section', {}, el('h2', {}, 'Start a room'), el('p', {}, 'Get a code and invite up to 3 friends. Bots take the empty seats.'), create),
-        el('section', {}, el('h2', {}, 'Join a friend'), el('p', {}, 'Type the 4 letters of the room they made.'), join),
+        el('section', {}, el('h2', {}, say('Start a room')), el('p', {}, say('Get a code and invite up to 3 friends. Bots take the empty seats.')), create),
+        el('section', {}, el('h2', {}, say('Join a friend')), el('p', {}, say('Type the 4 letters of the room they made.')), join),
       ),
     ),
   );
 
   const panes = [local, remote];
-  const world = el('p', { class: 'play__world' }, 'Next stop: ', el('b', {}, theme ? WORLD_NAME[theme] + MOOD_NAME[mood] : ''));
+  const world = el('p', { class: 'play__world' }, say('Next stop: '), el('b', {}, theme ? WORLD_NAME[theme] + MOOD_NAME[mood] : ''));
   const show = (i: number) => {
     panes.forEach((p, j) => (p.hidden = i !== j));
     tabs.forEach((t, j) => t.setAttribute('aria-selected', String(i === j)));
@@ -289,14 +290,14 @@ export function renderSetup(
     world.style.visibility = i === 0 && theme ? '' : 'hidden';
     (i === 0 ? start : name.value ? create : name).focus({ preventScroll: true });
   };
-  const tabs = ['This device', 'Online'].map((label, i) => {
+  const tabs = [say('This device'), say('Online')].map((label, i) => {
     const tab = el('button', { type: 'button', role: 'tab', 'aria-controls': panes[i].id }, label);
     tab.addEventListener('click', () => show(i));
     return tab;
   });
 
   host.replaceChildren(
-    crewPage(theme ?? 'nusantara', theme ? mood : 'day', backButton(onBack), el('div', { class: 'play__mode', role: 'tablist', 'aria-label': 'Where to play' }, ...tabs), world, ...panes),
+    crewPage(theme ?? 'nusantara', theme ? mood : 'day', backButton(onBack), el('div', { class: 'play__mode', role: 'tablist', 'aria-label': say('Where to play') }, ...tabs), world, ...panes),
   );
   show(online.focus ? 1 : 0);
 }

@@ -1,20 +1,21 @@
 import { el } from './dom';
+import { say } from '../i18n';
 
 /** Every situation that gets a one-time tip, with its icon and text. */
 const TIPS = {
-  roll: ['🎲', 'Tap ROLL to move. Hold it and let go over ODD or EVEN to nudge the dice toward that kind of total.'],
-  buy: ['🏠', 'Buy just the land, or build right away. Every building raises the rent rivals pay when they land here.'],
-  upgrade: ['🏗️', 'Back on your own country: build it up. Each lap past START unlocks one more level, up to Hotel.'],
-  takeover: ['💸', 'You paid rent here, so you may buy this country from its owner for 1.5× what they spent. Landmarks are safe.'],
-  stranded: ['🏝️', 'Stranded! Try to roll doubles to sail off, or pay bail to leave now.'],
-  jet: ['✈️', 'Jet Travel: tap any glowing tile to fly straight there, or roll as usual.'],
-  festival: ['🎉', 'Pick one of your countries to host the Grand Festival. Its rent doubles, and doubles again with each stack.'],
-  freeUpgrade: ['🎁', 'A free building: pick one of your countries to go up a level.'],
-  deal: ['🤝', "Trade Deal: buy a rival's country at cost, with no markup. The quickest way to finish a colour set."],
-  typhoon: ['🌀', "Typhoon: knock one building off a rival's country. Pick the one that would cost you most."],
-  rent: ['🧾', 'Rent doubles when the owner has the whole colour group. Collect sets of your own to charge the same.'],
-  fortune: ['🎴', 'Fortune cards can help or hurt. A Shield blocks the next takeover of your countries.'],
-  world: ['🌍', 'A world event changes the rules for 3 rounds. The banner at the top says what is on.'],
+  roll: ['🎲', say('Tap ROLL to move. Hold it and let go over ODD or EVEN to nudge the dice toward that kind of total.')],
+  buy: ['🏠', say('Buy just the land, or build right away. Every building raises the rent rivals pay when they land here.')],
+  upgrade: ['🏗️', say('Back on your own country: build it up. Each lap past START unlocks one more level, up to Hotel.')],
+  takeover: ['💸', say('You paid rent here, so you may buy this country from its owner for 1.5× what they spent. Landmarks are safe.')],
+  stranded: ['🏝️', say('Stranded! Try to roll doubles to sail off, or pay bail to leave now.')],
+  jet: ['✈️', say('Jet Travel: tap any glowing tile to fly straight there, or roll as usual.')],
+  festival: ['🎉', say('Pick one of your countries to host the Grand Festival. Its rent doubles, and doubles again with each stack.')],
+  freeUpgrade: ['🎁', say('A free building: pick one of your countries to go up a level.')],
+  deal: ['🤝', say("Trade Deal: buy a rival's country at cost, with no markup. The quickest way to finish a colour set.")],
+  typhoon: ['🌀', say("Typhoon: knock one building off a rival's country. Pick the one that would cost you most.")],
+  rent: ['🧾', say('Rent doubles when the owner has the whole colour group. Collect sets of your own to charge the same.')],
+  fortune: ['🎴', say('Fortune cards can help or hurt. A Shield blocks the next takeover of your countries.')],
+  world: ['🌍', say('A world event changes the rules for 3 rounds. The banner at the top says what is on.')],
 } as const satisfies Record<string, readonly [string, string]>;
 
 export type TipId = keyof typeof TIPS;
@@ -87,8 +88,8 @@ class Tips {
   }
 
   private coach(icon: string, text: string, floating: boolean): HTMLElement {
-    const ok = el('button', { class: 'coach__ok', type: 'button' }, 'Got it');
-    const off = el('button', { class: 'coach__off', type: 'button' }, 'No more tips');
+    const ok = el('button', { class: 'coach__ok', type: 'button' }, say('Got it'));
+    const off = el('button', { class: 'coach__off', type: 'button' }, say('No more tips'));
     const box = el(
       'div',
       { class: ['coach', floating && 'coach--float'], role: 'note' },

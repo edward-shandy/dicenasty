@@ -6,6 +6,7 @@ import { crewCard, crewPage } from './crew';
 import { el } from './dom';
 import { teamRow } from './setup';
 import { TEAMS, teamOfSeat } from './teams';
+import { say } from '../i18n';
 
 export interface LobbyActions {
   rename(name: string): void;
@@ -28,7 +29,7 @@ export class Lobby {
   private readonly controls = el('div', { class: 'play__go lobby__controls' });
   private readonly count = el('div', { class: 'play__rule' });
   private readonly status = el('p', { class: 'lobby__status', 'aria-live': 'polite' });
-  private readonly link = el('p', { class: 'lobby__link', hidden: true }, 'Reconnecting…');
+  private readonly link = el('p', { class: 'lobby__link', hidden: true }, say('Reconnecting…'));
   private readonly nameInput: HTMLInputElement;
   private room: RoomView | null = null;
   private readonly cards = new Map<PlayerId, HTMLElement>();
@@ -39,7 +40,7 @@ export class Lobby {
     private readonly actions: LobbyActions,
     voice: Voice | null,
   ) {
-    this.nameInput = el('input', { class: 'crew-card__name', type: 'text', maxlength: 12, 'aria-label': 'Your name', autocomplete: 'nickname', spellcheck: 'false' });
+    this.nameInput = el('input', { class: 'crew-card__name', type: 'text', maxlength: 12, 'aria-label': say('Your name'), autocomplete: 'nickname', spellcheck: 'false' });
     this.nameInput.addEventListener('change', () => actions.rename(this.nameInput.value.trim()));
     this.nameInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') this.nameInput.blur();
@@ -47,20 +48,20 @@ export class Lobby {
 
     // Phones open the share sheet (WhatsApp, LINE…); elsewhere the link goes to the clipboard.
     const canShare = typeof navigator.share === 'function' && matchMedia('(pointer: coarse)').matches;
-    const label = canShare ? 'Invite friends' : 'Copy invite link';
+    const label = canShare ? say('Invite friends') : say('Copy invite link');
     const copy = el('button', { class: 'btn btn--small btn--ghost', type: 'button' }, label);
     copy.addEventListener('click', async () => {
       const url = new URL(location.href);
       url.search = `?room=${code}`;
       if (canShare) {
-        await navigator.share({ title: 'Dicenasty', text: `Join my Dicenasty game! Room ${code}`, url: url.toString() }).catch(() => {});
+        await navigator.share({ title: 'Dicenasty', text: say`Join my Dicenasty game! Room ${code}`, url: url.toString() }).catch(() => {});
         return;
       }
       await navigator.clipboard?.writeText(url.toString()).catch(() => {});
-      copy.textContent = 'Link copied!';
+      copy.textContent = say('Link copied!');
       setTimeout(() => (copy.textContent = label), 1_600);
     });
-    const leave = el('button', { class: 'btn btn--small btn--ghost play__back', type: 'button' }, '← Leave');
+    const leave = el('button', { class: 'btn btn--small btn--ghost play__back', type: 'button' }, say('← Leave'));
     leave.addEventListener('click', () => actions.leave());
 
     host.replaceChildren(
@@ -71,8 +72,8 @@ export class Lobby {
         el(
           'div',
           { class: 'lobby__code' },
-          el('span', { class: 'lobby__label' }, 'Room code'),
-          el('div', { class: 'lobby__letters', 'aria-label': `Room code ${code.split('').join(' ')}` }, ...code.split('').map((c) => el('b', { 'aria-hidden': 'true' }, c))),
+          el('span', { class: 'lobby__label' }, say('Room code')),
+          el('div', { class: 'lobby__letters', 'aria-label': say`Room code ${code.split('').join(' ')}` }, ...code.split('').map((c) => el('b', { 'aria-hidden': 'true' }, c))),
           el('div', { class: 'lobby__buttons' }, copy, voice && lobbyMic(voice)),
         ),
         this.link,
@@ -102,18 +103,18 @@ export class Lobby {
       const inGame = i < room.seatCount;
       const isYou = seat.id === you;
       const chips = [
-        seat.id === room.host ? el('span', { class: 'chip chip--host' }, 'HOST') : null,
-        isYou ? el('span', { class: 'chip chip--you' }, 'YOU') : null,
+        seat.id === room.host ? el('span', { class: 'chip chip--host' }, say('HOST')) : null,
+        isYou ? el('span', { class: 'chip chip--you' }, say('YOU')) : null,
         seat.voice === null ? null : callMark(),
         seat.kind === 'human' && !seat.connected ? el('span', { class: 'chip' }, 'offline') : null,
       ];
       const human = seat.kind === 'human';
-      const label = isYou ? this.nameInput : el('p', { class: ['crew-card__name', !human && 'crew-card__name--open'] }, human ? seat.name : inGame ? 'Open seat' : 'Not playing');
-      if (!human && inGame) chips.push(el('span', { class: 'chip' }, 'A bot fills in'));
+      const label = isYou ? this.nameInput : el('p', { class: ['crew-card__name', !human && 'crew-card__name--open'] }, human ? seat.name : inGame ? say('Open seat') : say('Not playing'));
+      if (!human && inGame) chips.push(el('span', { class: 'chip' }, say('A bot fills in')));
       const foot = el('div', { class: 'crew-card__chips' }, ...chips);
       // Who sits where decides the teams, so 2v2 rooms let people change seats.
       if (room.teams && you && !isYou && (!human || isHost)) {
-        const move = el('button', { class: 'crew-card__sit', type: 'button' }, human ? '⇄ Swap seats' : 'Sit here');
+        const move = el('button', { class: 'crew-card__sit', type: 'button' }, human ? say('⇄ Swap seats') : say('Sit here'));
         move.addEventListener('click', () => this.actions.sit(seat.id));
         foot.append(move);
       }
@@ -136,36 +137,36 @@ export class Lobby {
         b.addEventListener('click', () => this.actions.setSeats(n));
         return b;
       });
-      const start = el('button', { class: 'btn play__start', type: 'button' }, 'START GAME');
+      const start = el('button', { class: 'btn play__start', type: 'button' }, say('START GAME'));
       start.addEventListener('click', () => {
         start.disabled = true;
         this.actions.start();
       });
       const modes = [false, true].map((on) => {
-        const b = el('button', { type: 'button', 'aria-pressed': String(room.teams === on) }, on ? 'Duo 2v2' : 'Solo');
+        const b = el('button', { type: 'button', 'aria-pressed': String(room.teams === on) }, on ? say('Duo 2v2') : say('Solo'));
         b.addEventListener('click', () => this.actions.setTeams(on));
         return b;
       });
       const powers = [false, true].map((off) => {
-        const b = el('button', { type: 'button', 'aria-pressed': String(room.classic === off), title: off ? 'Classic: skills, cards and dice do nothing' : 'Skills, cards and dice count' }, off ? 'Classic' : 'On');
+        const b = el('button', { type: 'button', 'aria-pressed': String(room.classic === off), title: off ? say('Classic: skills, cards and dice do nothing') : say('Skills, cards and dice count') }, off ? say('Classic') : say('On'));
         b.addEventListener('click', () => this.actions.setClassic(off));
         return b;
       });
       this.count.replaceChildren(
-        el('b', {}, 'Mode'),
-        el('div', { class: 'segmented', role: 'group', 'aria-label': 'Game mode' }, ...modes),
-        el('b', {}, 'Players'),
-        el('div', { class: 'segmented', role: 'group', 'aria-label': 'Number of players' }, ...counts),
-        el('b', {}, 'Abilities'),
-        el('div', { class: 'segmented', role: 'group', 'aria-label': 'Skills, cards and dice' }, ...powers),
+        el('b', {}, say('Mode')),
+        el('div', { class: 'segmented', role: 'group', 'aria-label': say('Game mode') }, ...modes),
+        el('b', {}, say('Players')),
+        el('div', { class: 'segmented', role: 'group', 'aria-label': say('Number of players') }, ...counts),
+        el('b', {}, say('Abilities')),
+        el('div', { class: 'segmented', role: 'group', 'aria-label': say('Skills, cards and dice') }, ...powers),
       );
       this.controls.replaceChildren(start);
-      this.status.textContent = room.teams ? 'Swap seats to choose who plays with whom. Bots fill the open ones.' : 'Share the code, then start when everyone is in.';
+      this.status.textContent = room.teams ? say('Swap seats to choose who plays with whom. Bots fill the open ones.') : say('Share the code, then start when everyone is in.');
     } else {
       this.count.replaceChildren();
       this.controls.replaceChildren();
       const hostName = room.seats.find((s) => s.id === room.host)?.name;
-      this.status.textContent = you ? `${room.classic ? 'Classic match: no abilities. ' : ''}Waiting for ${hostName ?? 'the host'} to start…` : 'The room is full, so you are watching.';
+      this.status.textContent = you ? say`${room.classic ? say('Classic match: no abilities. ') : ''}Waiting for ${hostName ?? say('the host')} to start…` : say('The room is full, so you are watching.');
     }
     if (first && mine) this.nameInput.focus();
   }

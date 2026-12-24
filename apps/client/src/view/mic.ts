@@ -1,14 +1,15 @@
 import type { Voice, VoiceState } from '../net/voice';
 import { ICON } from './icons';
 import { el } from './dom';
+import { say } from '../i18n';
 
 /** What a tap on the button does, and the word beside it where there is room. */
 const LABEL: Record<VoiceState, [action: string, word: string]> = {
-  off: ['Join voice chat', 'Join voice'],
-  connecting: ['Connecting voice chat', 'Connecting…'],
-  live: ['Mute microphone', 'Mic on'],
-  muted: ['Unmute microphone', 'Mic off'],
-  listening: ['The microphone is blocked, so you only listen. Leave voice chat', 'Listen only'],
+  off: [say('Join voice chat'), say('Join voice')],
+  connecting: [say('Connecting voice chat'), say('Connecting…')],
+  live: [say('Mute microphone'), say('Mic on')],
+  muted: [say('Unmute microphone'), say('Mic off')],
+  listening: [say('The microphone is blocked, so you only listen. Leave voice chat'), say('Listen only')],
 };
 
 /** Shows the call on a button: grey while out of it, green while others can hear you, red while muted. */
@@ -34,7 +35,7 @@ export function lobbyMic(voice: Voice): HTMLButtonElement {
 
 /** The small microphone beside the name of someone in the call. */
 export const callMark = (): HTMLElement => {
-  const mark = el('span', { class: 'call-mark', role: 'img', 'aria-label': 'In voice chat', title: 'In voice chat' });
+  const mark = el('span', { class: 'call-mark', role: 'img', 'aria-label': say('In voice chat'), title: say('In voice chat') });
   mark.innerHTML = ICON.mic;
   return mark;
 };
