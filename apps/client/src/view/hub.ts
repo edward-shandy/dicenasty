@@ -9,7 +9,7 @@ import tall from '../assets/lobby/tall.webp?url';
 import { GRADE_NAME, amount, bust, cardName, characterName, coin, gleamingDie, hasCostume, outfitUrl, shard } from './card';
 import { el } from './dom';
 import { openNickname } from './account';
-import { ART, ICON } from './icons';
+import { ART, ICON, art } from './icons';
 import type { ShopTab } from './shop';
 import { air } from './voyage';
 import { say } from '../i18n';
@@ -42,12 +42,6 @@ const button = (className: string, label: string | null, run: () => void, ...chi
   const b = el('button', { class: className, type: 'button', 'aria-label': label }, ...children);
   b.addEventListener('click', run);
   return b;
-};
-
-const art = (className: string, svg: string): HTMLElement => {
-  const box = el('span', { class: className, 'aria-hidden': 'true' });
-  box.innerHTML = svg;
-  return box;
 };
 
 /**

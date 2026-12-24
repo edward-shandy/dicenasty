@@ -28,6 +28,8 @@ export const ICON = {
   chevron: svg('<path d="M6 9.5l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>'),
   globe: svg('<g fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3.5 9h17M3.5 15h17"/></g>'),
   help: svg('<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5V14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="17.2" r="1.2" fill="currentColor"/>'),
+  home: svg('<path d="M12 3 2.500 11.200h2.700V20a1.200 1.200 0 0 0 1.200 1.200h3.800v-6h3.600v6h3.800a1.200 1.200 0 0 0 1.200-1.200v-8.800h2.700z" fill="currentColor"/>'),
+  chart: svg('<path d="M3.500 13h4v8h-4zM10 8h4v13h-4zM16.500 3h4v18h-4z" fill="currentColor"/>'),
   door: svg('<path d="M14 4H6v16h8M10 12h10m-3-3 3 3-3 3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'),
 };
 
@@ -50,4 +52,49 @@ ${[0, 1, 2, 3, 4].map((i) => `<path d="M${12 + i * 8} 5h8l${(i - 1.5) * 1.8 + 0.
 <path d="M42 19l2.8 7.200L52 29l-7.2 2.800L42 39l-2.8-7.200L32 29l7.2-2.800z" fill="#fff3c0" transform="rotate(10 42 29)"/></svg>`,
   die: `<svg viewBox="0 0 64 64" aria-hidden="true"><g stroke="#4a2208" stroke-width="2.4" stroke-linejoin="round"><path d="M32 5l24 12-24 13L8 17z" fill="#b8702c"/><path d="M8 17l24 13v29L9 45z" fill="#7a4114"/><path d="M56 17L32 30v29l23-14z" fill="#94531d"/></g>
 <g fill="#ffeab8"><ellipse cx="32" cy="17.5" rx="5" ry="2.8"/><ellipse cx="14.5" cy="27" rx="2.4" ry="3.4"/><ellipse cx="25.5" cy="47" rx="2.4" ry="3.4"/><ellipse cx="20" cy="37" rx="2.4" ry="3.4"/><ellipse cx="38.5" cy="35" rx="2.4" ry="3.4"/><ellipse cx="49.5" cy="29" rx="2.4" ry="3.4"/><ellipse cx="38.5" cy="48.5" rx="2.4" ry="3.4"/><ellipse cx="49.5" cy="42" rx="2.4" ry="3.4"/></g></svg>`,
+  crown: `<svg viewBox="0 0 96 72" aria-hidden="true"><defs>
+<linearGradient id="art-gold" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff3b8"/><stop offset=".45" stop-color="#ffc83c"/><stop offset="1" stop-color="#c9761a"/></linearGradient>
+<radialGradient id="art-gem" cx=".4" cy=".3" r=".8"><stop stop-color="#f0c4ff"/><stop offset=".45" stop-color="#a04af0"/><stop offset="1" stop-color="#5a1aa8"/></radialGradient></defs>
+<g stroke="#7a3d08" stroke-width="2.4" stroke-linejoin="round"><path d="M14 58C10 44 7 34 4 24c8 6 15 8 21 6 6-3 9-10 11-18 5 3 8 3 12-6 4 9 7 9 12 6 2 8 5 15 11 18 6 2 13 0 21-6-3 10-6 20-10 34z" fill="url(#art-gold)"/><path d="M12 56c22-6 50-6 72 0l-2 12c-22-5-46-5-68 0z" fill="url(#art-gold)"/>
+<path d="M48 24l9 13-9 15-9-15z" fill="url(#art-gem)"/><g fill="url(#art-gold)"><circle cx="4.500" cy="22" r="4"/><circle cx="91.500" cy="22" r="4"/><circle cx="48" cy="6" r="4.500"/></g></g>
+<path d="M48 27l5 9-5 4-5-4z" fill="#fff" opacity=".45"/><g fill="#d63a5a" stroke="#7a1428" stroke-width="1.200"><circle cx="28" cy="59.500" r="3"/><circle cx="68" cy="59.500" r="3"/></g><circle cx="48" cy="58.500" r="3.400" fill="#5ad0ff" stroke="#14507a" stroke-width="1.200"/>
+<path d="M18 52C15 44 13 38 11 32" fill="none" stroke="#fff" stroke-width="2.500" stroke-linecap="round" opacity=".6"/></svg>`,
+  landlord: `<svg viewBox="0 0 64 56" aria-hidden="true"><defs>
+<linearGradient id="art-stone" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#d8c4ae"/></linearGradient>
+<linearGradient id="art-roof" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#7ab4ff"/><stop offset="1" stop-color="#2c58c0"/></linearGradient></defs>
+<g stroke="#5a3a2a" stroke-width="2" stroke-linejoin="round"><path d="M32 3 60 19v5H4v-5z" fill="url(#art-roof)"/>${[9, 21, 35, 47].map((x) => `<path d="M${x} 25h8v19h-8z" fill="url(#art-stone)"/>`).join('')}<path d="M5 44h54v5H5zM2 49h60v5H2z" fill="url(#art-stone)"/></g><circle cx="32" cy="15.500" r="5" fill="#ffc83c" stroke="#8a4a08" stroke-width="1.600"/></svg>`,
+  bill: `<svg viewBox="0 0 64 56" aria-hidden="true"><defs><linearGradient id="art-paper" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#e2dcee"/></linearGradient></defs>
+<g transform="rotate(-7 30 28)"><path d="M14 3h34v48l-5.700-4-5.600 4-5.700-4-5.700 4-5.600-4-5.700 4z" fill="url(#art-paper)" stroke="#54486c" stroke-width="2" stroke-linejoin="round"/><path d="M20 12h14M20 19h22M20 26h22" stroke="#8c82a6" stroke-width="2.600" stroke-linecap="round"/><path d="M20 36h9" stroke="#d63a4a" stroke-width="3.400" stroke-linecap="round"/></g>
+<circle cx="47" cy="40" r="11" fill="#ffc83c" stroke="#8a4a08" stroke-width="2"/><path d="M47 33v14M50.500 36.500c-1-1.200-2.200-1.500-3.500-1.500-2 0-3.500.9-3.500 2.500 0 3.600 7.200 1.500 7.200 5 0 1.700-1.700 2.500-3.700 2.500-1.500 0-2.900-.5-3.800-1.700" fill="none" stroke="#8a4a08" stroke-width="2" stroke-linecap="round"/></svg>`,
+  raider: `<svg viewBox="0 0 64 56" aria-hidden="true"><defs><linearGradient id="art-steel" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#fff"/><stop offset=".5" stop-color="#c4d4ec"/><stop offset="1" stop-color="#7c90b8"/></linearGradient></defs>
+${[-1, 1].map((k) => `<g transform="translate(32 28) scale(${k} 1) rotate(45)" stroke="#33405e" stroke-width="1.800" stroke-linejoin="round"><path d="M-3.500 12V-24L0-30l3.500 6v36z" fill="url(#art-steel)"/><path d="M-10 12h20v4.500h-20z" fill="#ffc83c" stroke="#8a4a08"/><path d="M-2.500 16.500h5V27h-5z" fill="#a03a2c" stroke="#5a1a10"/><circle cy="29" r="3.400" fill="#ffc83c" stroke="#8a4a08"/></g>`).join('')}</svg>`,
+  builder: `<svg viewBox="0 0 64 56" aria-hidden="true"><defs><linearGradient id="art-crane" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffd85a"/><stop offset="1" stop-color="#ee9418"/></linearGradient></defs>
+<path d="M18 10v41M28 10v41M18 18l10 8-10 8 10 8-10 8M4 10h54M23 2 6 10M23 2l33 8" fill="none" stroke="#7a4208" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="M18 10v41M28 10v41M18 18l10 8-10 8 10 8-10 8M4 10h54M23 2 6 10M23 2l33 8" fill="none" stroke="url(#art-crane)" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M4 11h8v9H4z" fill="#8a94ac" stroke="#3c465e" stroke-width="1.800"/><path d="M50 11v14" stroke="#3c465e" stroke-width="2"/><path d="M39 26h22v13H39z" fill="#e8604a" stroke="#7a1c14" stroke-width="2"/><path d="M39 32.500h22M46 26v6.500M54 32.500V39" stroke="#7a1c14" stroke-width="1.600"/><path d="M11 51h24v4H11z" fill="#8a94ac" stroke="#3c465e" stroke-width="1.800"/></svg>`,
+  traveller: `<svg viewBox="0 0 64 56" aria-hidden="true"><defs><radialGradient id="art-dial" cx=".4" cy=".35" r=".8"><stop stop-color="#fff"/><stop offset="1" stop-color="#cfe2f6"/></radialGradient></defs>
+<circle cx="32" cy="29" r="24" fill="url(#art-gold)" stroke="#7a3d08" stroke-width="2"/><circle cx="32" cy="29" r="18" fill="url(#art-dial)" stroke="#7a3d08" stroke-width="1.600"/><path d="M32 13.500v4M32 40.500v4M16.500 29h4M43.500 29h4" stroke="#54688c" stroke-width="2.200" stroke-linecap="round"/>
+<g transform="rotate(38 32 29)" stroke-width="1.200" stroke-linejoin="round"><path d="M32 14l4.500 15h-9z" fill="#e8404a" stroke="#7a1420"/><path d="M32 44l4.500-15h-9z" fill="#4a6cc8" stroke="#1c2c6a"/></g><circle cx="32" cy="29" r="2.200" fill="#ffc83c" stroke="#7a3d08"/><path d="M28 1h8v5h-8z" fill="url(#art-gold)" stroke="#7a3d08" stroke-width="1.600"/></svg>`,
+  /** The left half of a wreath; the right one is this turned over. */
+  laurel: `<svg viewBox="0 0 40 72" aria-hidden="true"><path d="M37 69C16 63 7 44 12 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><g fill="currentColor">${[0, 1, 2, 3, 4, 5]
+    .map((i) => {
+      const t = 0.08 + i * 0.16;
+      // Along the stem's curve, a leaf to either side.
+      const b = (a: number, c: number, d: number, e: number) => (1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * c + 3 * (1 - t) * t * t * d + t ** 3 * e;
+      const at = `${b(37, 16, 7, 12).toFixed(1)} ${b(69, 63, 44, 14).toFixed(1)}`;
+      const turn = 200 + i * 13;
+      return [-38, 34].map((k) => `<path d="M0 0C4-4.500 10-5 15 0 10 3.500 4 3 0 0z" transform="translate(${at}) rotate(${turn + k})"/>`).join('');
+    })
+    .join('')}<path d="M0 0C4-4.500 10-5 15 0 10 3.500 4 3 0 0z" transform="translate(12 15) rotate(-82)"/></g></svg>`,
+};
+
+/** The same half of a wreath in painted gold; its colours come from the crown's picture, so that has to be on the page. */
+export const GOLD_LAUREL = ART.laurel.replace('<g fill="currentColor">', '<g fill="url(#art-gold)" stroke="#a8560c" stroke-width=".7">');
+
+/** One of the pictures above, for beside a text that says the same. */
+export const art = (className: string, svg: string): HTMLElement => {
+  const box = document.createElement('span');
+  box.className = className;
+  box.setAttribute('aria-hidden', 'true');
+  box.innerHTML = svg;
+  return box;
 };
