@@ -456,14 +456,6 @@ class Finish:
         g = self.a @ np.array([0.3, 0.59, 0.11])
         self.a = np.clip((g[..., None] + (self.a - g[..., None]) * colour - 0.5) * contrast + 0.5, 0, 1)
 
-    def tile(self, path):
-        """The middle of it, small, for the list of dice."""
-        s = int(720 * self.k) // 2 * 2
-        x = int((CX + 20) * self.k) - s // 2
-        a = self.a[: int(H * self.k) // 2 * 2, x : x + s]
-        self.a = (a[::2, ::2] + a[1::2, ::2] + a[::2, 1::2] + a[1::2, 1::2]) / 4
-        self.save(path)
-
     def save(self, path):
         h, w = self.a.shape[:2]
         im = bpy.data.images.new('out', w, h)

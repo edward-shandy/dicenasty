@@ -1,14 +1,20 @@
-import { DICE, DIE_IDS, GRADES, HERO_IDS } from '@dicenasty/engine';
-import type { DieId, Grade } from '@dicenasty/engine';
-import { CARDS, DIE_PRICE, EARN, EXP, GIFT_MAX, GM_DIE, PACK, SHARDS, TOKEN_IDS, TOKEN_NAME, owns, showProfileCode, splitCard } from '@dicenasty/room';
+import { DICE, DIE_IDS, GRADES } from '@dicenasty/engine';
+import type { CharacterId, DieId } from '@dicenasty/engine';
+import { DIE_PRICE, EARN, EXP, GIFT_MAX, GM_DIE, PACK, showProfileCode, splitCard } from '@dicenasty/room';
 import type { CardId, DieForSale, Profile, ProfileReply, Pull } from '@dicenasty/room';
 import { sound } from '../audio/sound';
 import { failureText, wallet } from '../net/profile';
-import { DIE_SCENE, GRADE_NAME, abilities, amount, cardName, cardView, characterName, coin, dieAbilities, diePicture, dieScene, loadDieArt, dieTile, isHero, luckByGrade, outfitUrl, shard, stars } from './card';
+import { DIE_SCENE, GRADE_NAME, WORLD_SCENE, amount, cardName, cardView, characterName, coin, DIE_GRADE, dieAbilities, dieCard, dieGradeName, diePicture, dieScene, loadDieArt, isHero, outfitUrl, sceneUrl, shard, stars, worldOf } from './card';
+import { cardPage, cardShelves } from './cards';
+import { picks, shelf as shelfOf, slot } from './shelf';
+import type { Pick } from './shelf';
 import { googlePart } from './account';
 import { liveDie } from './livedie';
 import { el, reducedMotion, sleep } from './dom';
-import { backdrop } from './voyage';
+import { ART, ICON } from './icons';
+import { button, priceButton } from './price';
+import { graphics } from '../three/graphics';
+import { air } from './voyage';
 import { say } from '../i18n';
 
 export type ShopTab = 'pack' | 'cards' | 'dice';
@@ -19,43 +25,12 @@ const TABS: { id: ShopTab; label: string }[] = [
 ];
 /** Dearest first: the shop window. */
 const SHELF: readonly DieId[] = [...DIE_IDS].reverse();
-const DIE_GRADE: Readonly<Record<DieId, Grade>> = { star: 'mythic', genesis: 'mythic', sakura: 'epic', lava: 'legend', ice: 'rare', jade: 'epic', ivory: 'rare' };
 /** The game master's die is on the shelf of whoever has it, and nowhere else. */
 const shelf = (p: Profile | null): readonly DieId[] => SHELF.filter((die) => die !== GM_DIE || p?.dice.includes(die));
 /** `?gm` in the address shows the game master's button. It opens nothing by itself: the server asks for the key. */
 const GM = new URLSearchParams(location.search).has('gm');
-/** How long a buy button waits for the second tap that confirms it. */
-const SURE_MS = 3_500;
 
-const dieGrade = (die: DieId): HTMLElement => el('b', { class: 'shop__grade', 'data-grade': DIE_GRADE[die] }, die === GM_DIE ? say('Game master') : GRADE_NAME[DIE_GRADE[die]]);
-
-const button = (label: string | Node[], kind: string, run: () => void, disabled = false): HTMLButtonElement => {
-  const b = el('button', { class: ['btn', kind], type: 'button' }, ...[label].flat());
-  b.disabled = disabled;
-  b.addEventListener('click', run);
-  return b;
-};
-
-/** A price that asks once more before it takes the money. */
-function priceButton(price: number, money: () => HTMLElement, have: number, buy: () => void): HTMLButtonElement {
-  const label = () => [money(), document.createTextNode(amount(price))];
-  let sure = 0;
-  const b = button(label(), 'btn--small shop__buy', () => {
-    if (sure) {
-      clearTimeout(sure);
-      return buy();
-    }
-    b.replaceChildren(say('Buy it?'));
-    b.classList.add('is-sure');
-    sure = window.setTimeout(() => {
-      sure = 0;
-      b.classList.remove('is-sure');
-      b.replaceChildren(...label());
-    }, SURE_MS);
-  }, have < price);
-  b.title = have < price ? say`${amount(price - have)} more to go` : '';
-  return b;
-}
+const dieGrade = (die: DieId): HTMLElement => el('b', { class: 'shop__grade', 'data-grade': DIE_GRADE[die] }, dieGradeName(die));
 
 /**
  * Packs, cards and dice, over whatever screen opened it, so a room stays connected underneath.
@@ -76,6 +51,16 @@ class Shop {
   /** The die whose page is open; none shows them all. */
   private die: DieId | null = null;
   private scene: { die: DieId; view: HTMLElement } | null = null;
+  /** The card whose page is open; none shows the shelves. */
+  private card: CardId | null = null;
+  /** What the shelves of cards and of dice show. */
+  private readonly pick: Pick = { grade: 'all', mine: false };
+  private readonly dicePick: Pick = { grade: 'all', mine: false };
+  private raised: CardId | null = null;
+  /** The painting behind everything, and which one it is. */
+  private readonly sky = el('div', { class: 'shop__sky', 'aria-hidden': 'true' });
+  private painted = '';
+  private readonly title = el('b');
   private listTop = 0;
   private busy = false;
   /** The card or reveal lying over the shelves. */
@@ -91,17 +76,20 @@ class Shop {
       b.addEventListener('click', () => this.show(id));
       return b;
     });
+    const icon = el('i', { 'aria-hidden': 'true' });
+    icon.innerHTML = ART.shop;
+    const title = el('span', { class: 'shop__title' }, icon, this.title);
     this.root = el(
       'div',
-      { class: 'shop', tabindex: '-1', role: 'dialog', 'aria-modal': 'true', 'aria-label': say('Cards and dice') },
-      el('div', { class: 'play__bg', 'data-mood': 'day', 'aria-hidden': 'true' }, backdrop('sakura', 'day')),
+      { class: ['shop', graphics.grade === 'low' && 'is-plain'], tabindex: '-1', role: 'dialog', 'aria-modal': 'true', 'aria-label': say('Cards and dice') },
+      this.sky,
       el(
         'div',
         { class: 'shop__page' },
         el(
           'header',
           { class: 'shop__top' },
-          back,
+          el('div', { class: 'shop__way' }, back, title),
           el('div', { class: 'play__mode', role: 'tablist', 'aria-label': say('Shop') }, ...this.tabs),
           el('div', { class: 'shop__purse' }, this.shardPill, el('span', { class: 'shop__pill', title: say('Coins') }, coin(), this.coins)),
         ),
@@ -122,9 +110,10 @@ class Shop {
     void this.load();
   }
 
-  /** One step back: from a die to all dice, from there out of the shop. */
+  /** One step back: from a die or card to all of them, from there out of the shop. */
   private leave(): void {
     if (this.tab === 'dice' && this.die) this.look(null);
+    else if (this.tab === 'cards' && this.card) this.lookAt(null);
     else this.close();
   }
 
@@ -152,7 +141,7 @@ class Shop {
 
   private show(tab: ShopTab): void {
     this.tab = tab;
-    this.die = null;
+    this.die = this.card = null;
     this.tabs.forEach((b, i) => b.setAttribute('aria-selected', String(TABS[i].id === tab)));
     this.render();
     this.body.scrollTop = 0;
@@ -183,13 +172,36 @@ class Shop {
     this.shards.textContent = p ? amount(p.shards) : '';
     this.shardPill.hidden = !p?.shards;
     const top = this.body.scrollTop;
-    const one = this.tab === 'dice' && !!this.die;
-    this.body.dataset.tab = one ? 'die' : this.tab;
-    this.back.textContent = one ? say('← All dice') : say('← Back');
+    const page = this.tab === 'dice' && this.die ? 'die' : this.tab === 'cards' && this.card ? 'card' : null;
+    this.root.dataset.tab = this.body.dataset.tab = page ?? this.tab;
+    this.back.textContent = page === 'die' ? say('← All dice') : page === 'card' ? say('← Cards') : say('← Back');
+    this.title.textContent = page === 'card' ? say('Card details') : say('Shop');
+    this.paint(page === 'card' ? splitCard(this.card!).character : null);
     this.body.replaceChildren(...{ pack: () => this.packTab(p), cards: () => this.cardsTab(p), dice: () => this.diceTab(p) }[this.tab]());
     this.body.scrollTop = top;
     // The button that was pressed is gone now: keep the keyboard, and Escape, in the shop.
     if (this.root.isConnected && !this.root.contains(document.activeElement)) this.root.focus({ preventScroll: true });
+  }
+
+  /** Puts the home of a character behind the page, or the coast at dusk behind the shelves. */
+  private paint(who: CharacterId | null): void {
+    const world = who && worldOf(who);
+    const scene = world ? WORLD_SCENE[world] : 'coast';
+    const key = `${scene} ${!!world}`;
+    if (key === this.painted) return;
+    this.painted = key;
+    const img = el('img', { src: sceneUrl(scene), alt: '', draggable: 'false' });
+    const layer = el('div', { class: ['shop__layer', world && 'is-page'] }, img, world && graphics.grade !== 'low' ? el('div', { class: 'shop__air', 'data-theme': world }, air()) : null);
+    // The one before stays until the new one is there to cover it.
+    void img
+      .decode()
+      .catch(() => {})
+      .then(() => {
+        if (key !== this.painted) return;
+        const before = [...this.sky.children];
+        this.sky.append(layer);
+        setTimeout(() => before.forEach((old) => old.remove()), 600);
+      });
   }
 
   // ---------------------------------------------------------------- pack
@@ -263,56 +275,35 @@ class Shop {
   // ---------------------------------------------------------------- cards
 
   private cardsTab(p: Profile | null): HTMLElement[] {
-    const mine = p ? CARDS.filter((c) => owns(p, c)).length : 0;
-    const slot = (id: CardId) => {
-      const { character, grade } = splitCard(id);
-      const has = !!p && owns(p, id);
-      const worn = has && isHero(character) && p.loadout.hero === character;
-      const b = el('button', { class: ['shop__slot', worn && 'is-worn'], type: 'button' }, cardView(character, grade, { missing: !has }), worn ? el('span', { class: 'shop__worn' }, say('Playing ✓')) : null);
-      b.addEventListener('click', () => this.cardSheet(id));
-      return b;
-    };
+    const { card } = this;
+    if (!card) return cardShelves(p, this.pick, { open: (id) => this.lookAt(id), changed: () => this.render() });
     return [
-      el('section', { class: 'shop__row' }, el('h3', {}, say('Heroes'), el('small', {}, say`${mine} of ${CARDS.length} cards`)), el('div', { class: 'shop__cards' }, ...HERO_IDS.map((h) => slot(`${h}-mythic`)))),
-      ...TOKEN_IDS.map((t) => el('section', { class: 'shop__row shop__row--three' }, el('h3', {}, TOKEN_NAME[t]), el('div', { class: 'shop__cards' }, ...(['legend', 'epic', 'rare'] as const).map((g) => slot(`${t}-${g}`))))),
+      cardPage(p, card, this.raised === card, {
+        open: (id) => this.lookAt(id),
+        craft: () => void this.run('craft', { card }).then((ok) => ok && this.raise(card, 'set')),
+        level: () => void this.run('level', { card }).then((ok) => ok && this.raise(card, 'salary')),
+        play: (hero) => void this.run('equip', { loadout: { hero } }),
+      }),
     ];
   }
 
-  private cardSheet(id: CardId): void {
-    const { character, grade } = splitCard(id);
-    const p = wallet.profile;
-    const has = !!p && owns(p, id);
-    const actions: HTMLElement[] = [];
-    let how = '';
-    if (has && isHero(character)) {
-      const worn = p.loadout.hero === character;
-      actions.push(button(worn ? say('PLAY AS AN EXPLORER') : say`PLAY AS ${cardName(character, grade).toUpperCase()}`, worn ? 'btn--ghost' : '', () => void this.run('equip', { loadout: { hero: worn ? null : character } }).then((ok) => ok && this.closeSheet())));
-      how = worn ? say('You bring them to every match, whichever seat you take.') : say('They come along whichever seat you take.');
-    } else if (has) how = say`Yours whenever you sit as ${characterName(character)}. Your best card counts.`;
-    else {
-      const cost = SHARDS.craft[grade];
-      how = say('In Explorer Packs, or for shards.');
-      actions.push(priceButton(cost, shard, p?.shards ?? 0, () => void this.run('craft', { card: id }).then((ok) => {
-        if (!ok) return;
-        sound.play('set');
-        this.cardSheet(id);
-      })));
-    }
-    this.openSheet(
-      'detail',
-      cardName(character, grade),
-      cardView(character, grade),
-      el(
-        'div',
-        { class: 'detail__text' },
-        el('h2', {}, cardName(character, grade)),
-        abilities(character, grade),
-        isHero(character) ? null : el('h3', {}, say('Luck grows with the grade')),
-        isHero(character) ? null : luckByGrade(character, grade),
-        el('p', {}, how),
-        el('div', { class: 'reveal__buttons' }, ...actions, button(say('CLOSE'), 'btn--ghost', () => this.closeSheet())),
-      ),
-    );
+  /** Shows a card in a burst of light: it is new, or a level higher. */
+  private raise(id: CardId, cue: Parameters<typeof sound.play>[0]): void {
+    sound.play(cue);
+    this.raised = id;
+    this.render();
+    this.raised = null;
+  }
+
+  /** Opens the page of one card, or goes back to the shelves. */
+  private lookAt(id: CardId | null): void {
+    const from = this.card;
+    if (!from) this.listTop = this.body.scrollTop;
+    this.card = id;
+    this.render();
+    this.body.scrollTop = id ? 0 : this.listTop;
+    if (!id && from) this.body.querySelector<HTMLElement>(`[data-card="${from}"]`)?.focus({ preventScroll: true });
+    else if (id) this.body.querySelector<HTMLElement>('.thumbs [aria-current]')?.focus({ preventScroll: true });
   }
 
   // ---------------------------------------------------------------- dice
@@ -320,25 +311,19 @@ class Shop {
   private diceTab(p: Profile | null): HTMLElement[] {
     const dice = shelf(p);
     if (this.die && dice.includes(this.die)) return [this.dieDetail(p, this.die, dice)];
-    return dice.map((die) => {
-      const used = (p?.loadout.die ?? 'ivory') === die;
-      const has = p ? p.dice.includes(die) : die === 'ivory';
-      const tile = el(
-        'button',
-        { class: ['shop__tile', used && 'is-used'], type: 'button', 'data-die': die, 'data-grade': DIE_GRADE[die] },
-        dieTile(die),
-        dieGrade(die),
-        el('b', { class: 'shop__name' }, DICE[die].name),
-        used
-          ? el('span', { class: 'shop__state is-used' }, say('In use ✓'))
-          : has
-            ? el('span', { class: 'shop__state' }, say('Yours ✓'))
-            : el('span', { class: ['shop__state', 'is-price', !!p && p.coins < DIE_PRICE[die as DieForSale] && 'is-dear'] }, coin(), el('span', { class: 'num' }, amount(DIE_PRICE[die as DieForSale]))),
-      );
-      for (const soon of ['pointerenter', 'pointerdown', 'focus']) tile.addEventListener(soon, () => loadDieArt(die), { once: true });
-      tile.addEventListener('click', () => this.look(die));
-      return tile;
+    const has = (die: DieId) => (p ? p.dice.includes(die) : die === 'ivory');
+    const used = p?.loadout.die ?? 'ivory';
+    const price = (die: DieForSale) => el('span', { class: ['slot__state', 'is-price', !!p && p.coins < DIE_PRICE[die] && 'is-dear'] }, coin(), el('span', { class: 'num' }, amount(DIE_PRICE[die])));
+    const all = shelfOf(this.dicePick, {
+      title: say('Dice'),
+      art: ICON.die,
+      all: dice,
+      grade: (die) => DIE_GRADE[die],
+      mine: has,
+      count: (mine, of) => say`${mine} of ${of} dice`,
+      slot: (die, i) => slot({ 'data-die': die }, i, dieCard(die), used === die ? 'used' : has(die) ? 'mine' : price(die as DieForSale), () => void loadDieArt(die), () => this.look(die)),
     });
+    return [picks(this.dicePick, () => this.render()), ...(all ? [all] : [])];
   }
 
   /** Opens the page of one die, or goes back to the list of all. */

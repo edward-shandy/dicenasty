@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CARD_LEVELS,
   CORNER,
   DICE,
   ECONOMY,
+  GRADES,
   LUCK,
   LUCK_OF,
   SKILLS,
@@ -98,6 +100,25 @@ describe('card luck', () => {
   it('grows with the grade and is full for Legend and Mythic', () => {
     expect((['rare', 'epic', 'legend', 'mythic'] as const).map((g) => luckChance('raka', g))).toEqual([0.04, 0.08, 0.12, 0.12]);
     for (const c of Object.keys(LUCK_OF) as (keyof typeof LUCK_OF)[]) expect(luckChance(c, 'legend')).toBe(LUCK_OF[c].chance);
+  });
+
+  it('grows with every level, but never past the next grade', () => {
+    for (const c of Object.keys(LUCK_OF) as (keyof typeof LUCK_OF)[]) {
+      for (const g of GRADES) {
+        for (let level = 2; level <= CARD_LEVELS; level++) expect(luckChance(c, g, level)).toBeGreaterThan(luckChance(c, g, level - 1));
+      }
+      expect(luckChance(c, 'rare', CARD_LEVELS)).toBeLessThan(luckChance(c, 'epic'));
+      expect(luckChance(c, 'epic', CARD_LEVELS)).toBeLessThan(luckChance(c, 'legend'));
+    }
+    expect([1, 2, 10, 99].map((level) => luckChance('hana', 'mythic', level))).toEqual([0.15, 0.156, 0.2, 0.2]);
+  });
+
+  it('is rolled at the level of the card', () => {
+    const between = (x: number) => x > 0.16 && x < 0.2;
+    const s = own(geared({ hero: 'hana', grade: 'mythic' }, {}), 'p2', [INDIA], 2);
+    expect(lucks(act(rigged(s, 1, 3, between), { type: 'ROLL' }))).toEqual([]);
+    const high = own(geared({ hero: 'hana', grade: 'mythic', level: CARD_LEVELS }, {}), 'p2', [INDIA], 2);
+    expect(lucks(act(rigged(high, 1, 3, between), { type: 'ROLL' }))).toEqual(['PETAL_GUARD']);
   });
 
   it('needs a card: without a grade there is no luck and no extra dice are drawn', () => {

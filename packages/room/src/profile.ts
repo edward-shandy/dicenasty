@@ -1,4 +1,4 @@
-import { DIE_IDS, GRADES, HERO_IDS, SKILL_OF } from '@dicenasty/engine';
+import { CARD_LEVELS, DIE_IDS, GRADES, HERO_IDS, SKILL_OF } from '@dicenasty/engine';
 import type { CharacterId, DieId, Gear, Grade, HeroId, TokenId } from '@dicenasty/engine';
 import { NAME_MAX } from './protocol.js';
 
@@ -38,6 +38,9 @@ export const SHARDS = {
   duplicate: { rare: 5, epic: 20, legend: 100, mythic: 400 } as Readonly<Record<Grade, number>>,
   craft: { rare: 30, epic: 120, legend: 500, mythic: 2_000 } as Readonly<Record<Grade, number>>,
 } as const;
+
+/** Coins for the next level of a card, times the level it has. */
+export const LEVEL_PRICE: Readonly<Record<Grade, number>> = { rare: 20, epic: 40, legend: 80, mythic: 150 };
 
 export const EARN = {
   onlineWin: 150,
@@ -97,6 +100,8 @@ export interface Profile {
   coins: number;
   shards: number;
   cards: Partial<Record<CardId, number>>;
+  /** Cards above level 1. */
+  levels?: Partial<Record<CardId, number>>;
   dice: DieId[];
   loadout: Loadout;
   packs: number;
@@ -125,7 +130,7 @@ export interface Pull {
   shards: number;
 }
 
-export type ProfileError = 'poor' | 'owned' | 'unknown' | 'locked' | 'too-soon';
+export type ProfileError = 'poor' | 'owned' | 'unknown' | 'locked' | 'too-soon' | 'top';
 export class ProfileRuleError extends Error {
   constructor(readonly code: ProfileError) {
     super(code);
@@ -155,6 +160,14 @@ export function upgradeProfile(p: Omit<Profile, 'v'> & { v: number }): Profile {
 
 export const owns = (p: Profile, card: CardId): boolean => (p.cards[card] ?? 0) > 0;
 
+export const cardLevel = (p: Profile, card: CardId): number => p.levels?.[card] ?? 1;
+
+/** What the next level of a card costs; null at the top. */
+export function levelPrice(p: Profile, card: CardId): number | null {
+  const level = cardLevel(p, card);
+  return level < CARD_LEVELS ? LEVEL_PRICE[splitCard(card).grade] * level : null;
+}
+
 /** The best grade a player has of an explorer. */
 export const bestGrade = (p: Profile, token: TokenId): Grade | undefined => [...TOKEN_GRADES].reverse().find((g) => owns(p, `${token}-${g}`));
 
@@ -171,7 +184,8 @@ export function leadingToken(p: Profile | null): TokenId {
 export function gearFor(p: Profile, token: TokenId): Gear {
   const { hero, die } = p.loadout;
   const grade = hero ? 'mythic' : bestGrade(p, token);
-  return { ...(hero && { hero }), ...(grade && { grade }), ...(die !== 'ivory' && { die }) };
+  const level = grade ? cardLevel(p, `${hero ?? token}-${grade}`) : 1;
+  return { ...(hero && { hero }), ...(grade && { grade }), ...(level > 1 && { level }), ...(die !== 'ivory' && { die }) };
 }
 
 /** What a room needs of a profile: the gear for whichever seat the player takes. */
@@ -222,6 +236,16 @@ export function craft(p: Profile, card: CardId): void {
   if (p.shards < cost) throw new ProfileRuleError('poor');
   p.shards -= cost;
   p.cards[card] = 1;
+}
+
+/** Buys the next level of a card. */
+export function levelUp(p: Profile, card: CardId): void {
+  if (!CARDS.includes(card)) throw new ProfileRuleError('unknown');
+  if (!owns(p, card)) throw new ProfileRuleError('locked');
+  const price = levelPrice(p, card);
+  if (price === null) throw new ProfileRuleError('top');
+  pay(p, price);
+  p.levels = { ...p.levels, [card]: cardLevel(p, card) + 1 };
 }
 
 export function equip(p: Profile, { hero, die }: Partial<Loadout>): void {
@@ -317,7 +341,7 @@ export function readProfileCode(raw: unknown): string | null {
 export const showProfileCode = (code: string): string => code.match(/.{4}/g)!.join('-');
 
 /** What the page asks of the server about its profile. `code` is missing only for `create`. */
-export type ProfileOp = 'create' | 'load' | 'die' | 'pack' | 'craft' | 'equip' | 'solo' | 'name';
+export type ProfileOp = 'create' | 'load' | 'die' | 'pack' | 'craft' | 'level' | 'equip' | 'solo' | 'name';
 export interface ProfileRequest {
   code?: string;
   die?: DieId;
@@ -335,7 +359,7 @@ export interface ProfileReply {
   reward?: Reward;
 }
 
-export const PROFILE_OPS: readonly ProfileOp[] = ['create', 'load', 'die', 'pack', 'craft', 'equip', 'solo', 'name'];
+export const PROFILE_OPS: readonly ProfileOp[] = ['create', 'load', 'die', 'pack', 'craft', 'level', 'equip', 'solo', 'name'];
 
 /** Runs one request on a profile and says what came of it. */
 export function runProfile(p: Profile, op: ProfileOp, req: ProfileRequest, random: () => number, now: number): Omit<ProfileReply, 'profile' | 'code' | 'linked'> {
@@ -347,6 +371,9 @@ export function runProfile(p: Profile, op: ProfileOp, req: ProfileRequest, rando
       return { pull: openPack(p, random) };
     case 'craft':
       craft(p, req.card as CardId);
+      return {};
+    case 'level':
+      levelUp(p, req.card as CardId);
       return {};
     case 'equip':
       equip(p, req.loadout ?? {});
