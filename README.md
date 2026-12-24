@@ -153,6 +153,8 @@ Numbers and texts live in `packages/engine/src/data/gear.ts` (abilities) and `pa
 | Lava | 3,000 | Every double pays $200 | 3% |
 | **Dynasty Star** | 20,000 | Every double pays $400, and three doubles in a row no longer strand you | 5% |
 
+Every throw is real physics, worked out before it is shown and then turned so that the rolled numbers land on top (`three/tumble.ts`). The dearer the die, the grander its throw: trail, waves, emblem and landing are written down per die in `three/throwlooks.ts`.
+
 ## Popups (landing flow)
 
 Every landing opens a centred card over the board in the style of the concept art: cream panel with gold trim, a country illustration, a name ribbon with the flag, a price line, a teal primary button and a red secondary button.

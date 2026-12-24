@@ -18,7 +18,11 @@ import { Surf } from './surf';
 import type { Mood, Theme } from './theme';
 import { TileLabels } from './labels';
 import { TEAM } from '../view/teams';
-import { DIE_SIZE, FACE_VALUES, StarShow, makeDie } from './dice';
+import { DIE_SIZE, FACE_VALUES, makeDie } from './dice';
+import { ThrowShow } from './show';
+import { LOOKS } from './throwlooks';
+import { faceTurn, findTumble, finish } from './tumble';
+import type { Tumble } from './tumble';
 import { Hero } from './hero';
 import type { Ending } from './hero';
 import { GOLD, building, cachedMaterials, mat, token, wonder } from './models';
@@ -119,37 +123,22 @@ interface TokenView {
   shares: boolean;
 }
 
-interface DieAnim {
+/** A throw being shown: the dice are first scooped up from where they lay, then let go. */
+interface Throw {
   start: number;
-  duration: number;
-  target: THREE.Quaternion;
-  axis: THREE.Vector3;
-  spins: number;
-  base: THREE.Vector3;
-  /** Where the throw starts, on the table plane; the die slides from here to `base`. */
-  from: THREE.Vector3;
-  /** Axis of the small rock it makes as it settles. */
-  wobble: THREE.Vector3;
+  kind: DieId;
+  tumble: Tumble;
+  /** Turns each die's painted faces so that its number lands on top. */
+  faces: THREE.Quaternion[];
+  from: { position: THREE.Vector3; turn: THREE.Quaternion }[];
+  /** Knocks shown so far. */
+  hits: number;
 }
 
-/** Ground contacts of a throw as fractions of its time: the fall, three shrinking bounces, then the settle. */
-const BOUNCES = [
-  { from: 0, to: 0.34, height: 1.7, fall: true },
-  { from: 0.34, to: 0.58, height: 0.5, fall: false },
-  { from: 0.58, to: 0.73, height: 0.17, fall: false },
-  { from: 0.73, to: 0.81, height: 0.05, fall: false },
-];
-const SETTLE_AT = 0.81;
-
-/** Height above the table `k` (0..1) into a throw. */
-function throwHeight(k: number): number {
-  for (const b of BOUNCES) {
-    if (k > b.to) continue;
-    const u = (k - b.from) / (b.to - b.from);
-    return b.fall ? b.height * (1 - u * u) : 4 * b.height * u * (1 - u);
-  }
-  return 0;
-}
+/** The scoop, in ms. */
+const SCOOP = 260;
+/** Knocks older than this, in seconds, are not made up for: the tab was away. */
+const STALE = 0.12;
 
 /** A pair of dice lifting off after a double, turning once and settling again. */
 const LIFT_MS = 1_150;
@@ -191,6 +180,12 @@ function awayFromCamera(rect: TileRect): { x: number; z: number } {
 const AZIMUTH = Math.PI / 4;
 const ELEVATION = THREE.MathUtils.degToRad(38);
 
+/** Throws are worked out coming from +z around the origin; on the board they come from the camera, to the middle. */
+const TO_CAMERA = new THREE.Quaternion().setFromAxisAngle(UP, AZIMUTH);
+const ACROSS = new THREE.Vector3(1, 0, 0).applyQuaternion(TO_CAMERA);
+const DICE_CENTRE = new THREE.Vector3(0.15, 0.02, 0.15);
+const onTable = (p: THREE.Vector3): THREE.Vector3 => p.applyQuaternion(TO_CAMERA).add(DICE_CENTRE);
+
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
 const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
 
@@ -217,10 +212,13 @@ export class Board3D implements BoardRenderer {
   private readonly dice: THREE.Group[] = [];
   /** Every kind of die thrown so far, one pair each. */
   private readonly diceKinds = new Map<DieId, THREE.Object3D[]>();
-  private readonly diceRest: THREE.Quaternion[] = [];
-  private starShow: StarShow | null = null;
+  private readonly diceRest: { position: THREE.Vector3; turn: THREE.Quaternion }[] = [];
   private liftAt = 0;
-  private readonly diceAnim: (DieAnim | null)[] = [null, null];
+  private throwing: Throw | null = null;
+  /** The next throw, worked out a little at a time while nothing else happens. */
+  private search = findTumble(DIE_SIZE);
+  private ready: Tumble | null = null;
+  private readonly show = new ThrowShow(DICE_CENTRE);
   private readonly particles: Particle[] = [];
   private readonly flashes = new Map<number, number>();
   private readonly raycaster = new THREE.Raycaster();
@@ -517,12 +515,27 @@ export class Board3D implements BoardRenderer {
   private buildDice(): void {
     for (let i = 0; i < 2; i++) {
       const die = new THREE.Group();
-      die.position.copy(diceSpot(i));
-      die.quaternion.copy((this.diceRest[i] = this.restingQuaternion(i === 0 ? 5 : 2, 0.4 - i * 0.7)));
+      this.diceRest[i] = { position: diceSpot(i), turn: this.restingQuaternion(i === 0 ? 5 : 2, 0.4 - i * 0.7) };
+      die.position.copy(this.diceRest[i].position);
+      die.quaternion.copy(this.diceRest[i].turn);
       this.dice.push(die);
       this.scene.add(die);
     }
     this.useDice('ivory');
+    this.scene.add(this.show.group);
+    this.prepareThrow();
+  }
+
+  /** One try at a time, so that a slow phone never drops a frame for it. */
+  private prepareThrow(): void {
+    if (this.gone || this.ready) return;
+    const step = this.search.next();
+    if (step.done) {
+      this.ready = step.value;
+      this.search = findTumble(DIE_SIZE);
+      // Built now, or the first knock would hold the picture still for as long as the shaders take.
+      void this.renderer.compileAsync(this.show.group, this.camera, this.scene);
+    } else setTimeout(() => this.prepareThrow(), 30);
   }
 
   /** Centre of the building lot: the part of the tile away from the camera, so labels stay in front. */
@@ -710,60 +723,80 @@ export class Board3D implements BoardRenderer {
     this.placeTokens();
   }
 
-  /** Throws both dice from the camera side: they fall, bounce three times as they slide in, tumble and settle. */
+  /** Scoops the dice up and throws them in from the camera side; they knock about, tip over and settle. */
   async rollDice(values: [number, number], kind: DieId = 'ivory'): Promise<void> {
-    const ms = reducedMotion() ? 80 : 1_250;
     this.useDice(kind);
-    const show = kind === 'star' && !reducedMotion() ? this.stars() : null;
-    show?.throw();
-    values.forEach((v, i) => {
-      const base = diceSpot(i);
-      const reach = 1.5 + Math.random() * 0.5;
-      const from = base.clone().add(new THREE.Vector3(reach + (Math.random() - 0.5) * 0.4, 0, reach + (Math.random() - 0.5) * 0.4));
-      const travel = base.clone().sub(from).setY(0).normalize();
-      // Rolling forward means turning about the horizontal axis across the direction of travel, plus some wobble.
-      const roll = new THREE.Vector3().crossVectors(UP, travel).normalize();
-      const axis = roll.add(new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(0.7)).normalize();
-      this.diceAnim[i] = {
-        start: performance.now() + i * 60,
-        duration: scaled(ms),
-        target: this.restingQuaternion(v, (Math.random() - 0.5) * 0.9),
-        axis,
-        spins: Math.PI * 2 * (2 + Math.floor(Math.random() * 2)) + Math.random() * Math.PI,
-        base,
-        from,
-        wobble: travel.clone().applyAxisAngle(UP, Math.PI / 2),
-      };
-      this.diceRest[i] = this.diceAnim[i]!.target;
+    const tumble = this.ready ?? finish(this.search);
+    if (!this.ready) this.search = findTumble(DIE_SIZE);
+    this.ready = null;
+    const from = this.dice.map((die) => ({ position: die.position.clone(), turn: die.quaternion.clone() }));
+    const faces = values.map((v, i) => faceTurn(tumble.rest[i].turn, FACE_NORMALS[FACE_VALUES.indexOf(v)]));
+    tumble.rest.forEach(({ position, turn }, i) => {
+      this.diceRest[i] = { position: onTable(position.clone()), turn: turn.clone().premultiply(TO_CAMERA).multiply(faces[i]) };
     });
-    if (!show) return sleep(ms + 200);
-    // The dice touch down for good a little before the throw is over.
-    await sleep(ms * 0.62);
+    if (reducedMotion()) {
+      this.dice.forEach((die, i) => {
+        die.position.copy(this.diceRest[i].position);
+        die.quaternion.copy(this.diceRest[i].turn);
+      });
+      this.shadowRest = 0;
+      this.prepareThrow();
+      return sleep(280);
+    }
+
+    const double = values[0] === values[1];
+    const { hold, dark } = LOOKS[kind];
+    this.show.lite = this.lite;
+    this.show.throw(kind);
+    sound.rattle();
+    this.throwing = { start: performance.now(), kind, tumble, faces, from, hits: 0 };
+    await sleep(SCOOP + tumble.duration * 1_000);
     if (this.gone) return;
-    show.land();
-    this.dimAround(values[0] === values[1] ? 2_100 : 900, values[0] === values[1]);
-    await sleep(ms * 0.38 + 260);
-    if (values[0] !== values[1] || this.gone) return;
-    show.supernova();
+    setTimeout(() => this.prepareThrow(), 200);
+    this.show.settle(this.diceRest.map((r) => r.position), double ? 1.5 : 1);
+    sound.settle(kind);
+    const nova = double && kind === 'star';
+    if (dark) this.dimAround(nova ? 2_100 : 900, dark, nova);
+    await sleep(hold);
+    if (!nova || this.gone) return;
+    this.show.supernova();
     sound.play('festival');
     this.liftAt = performance.now();
     await sleep(LIFT_MS + 150);
   }
 
-  private stars(): StarShow {
-    if (!this.starShow) {
-      this.starShow = new StarShow(diceSpot(0).add(diceSpot(1)).multiplyScalar(0.5));
-      this.scene.add(this.starShow.group);
+  /** Shows the throw as it is now, and what each knock stirs up. */
+  private moveDice(now: number): void {
+    const shown = this.throwing;
+    if (!shown) return;
+    const { tumble, faces, from } = shown;
+    const t = (now - shown.start - scaled(SCOOP)) / scaled(1_000);
+    this.dice.forEach((die, i) => {
+      tumble.pose(i, t, die.position, die.quaternion);
+      onTable(die.position);
+      die.quaternion.premultiply(TO_CAMERA).multiply(faces[i]);
+      if (t >= 0) return;
+      // Pulled back and up in a curve, already spinning when it leaves the hand.
+      const k = 1 + t / (SCOOP / 1_000);
+      const e = k * k * (3 - 2 * k);
+      die.position.lerpVectors(from[i].position, die.position, e).y += Math.sin(Math.PI * k) * 0.45;
+      die.quaternion.slerpQuaternions(from[i].turn, die.quaternion, e).premultiply(new THREE.Quaternion().setFromAxisAngle(ACROSS, k * k * Math.PI * 2));
+    });
+    for (; shown.hits < tumble.hits.length && tumble.hits[shown.hits].at <= t; shown.hits++) {
+      const hit = tumble.hits[shown.hits];
+      if (t - hit.at > STALE) continue;
+      sound.knock(hit.power, hit.table, shown.kind);
+      this.show.hit(hit, onTable(hit.spot.clone()));
     }
-    return this.starShow;
+    if (t >= tumble.duration) this.throwing = null;
   }
 
-  /** The Dynasty Star's stage: the board goes dark around the dice, and a double gets its word. */
-  private dimAround(ms: number, double: boolean): void {
+  /** The stage of the dearer dice: the board goes dark around them, and the Dynasty Star's double gets its word. */
+  private dimAround(ms: number, dark: number, double: boolean): void {
     const { x, y } = this.screenPoint(0.15, 0.4, 0.15);
     const stage = document.createElement('div');
     stage.className = 'star-stage';
-    stage.style.cssText = `--x:${x.toFixed(0)}px;--y:${y.toFixed(0)}px;--ms:${scaled(ms).toFixed(0)}ms`;
+    stage.style.cssText = `--x:${x.toFixed(0)}px;--y:${y.toFixed(0)}px;--ms:${scaled(ms).toFixed(0)}ms;--dark:${dark}`;
     if (double) stage.append(Object.assign(document.createElement('b'), { textContent: 'DOUBLE!' }));
     this.el.append(stage);
     void sleep(ms).then(() => stage.remove());
@@ -776,6 +809,7 @@ export class Board3D implements BoardRenderer {
       const first = makeDie(kind);
       this.diceKinds.set(kind, (pair = [first, makeDie(kind, first)]));
       this.dice.forEach((die, i) => die.add(pair![i]));
+      for (const picture of this.show.prepare(kind)) this.renderer.initTexture(picture);
     }
     for (const [id, dice] of this.diceKinds) for (const die of dice) die.visible = id === kind;
   }
@@ -1236,7 +1270,7 @@ export class Board3D implements BoardRenderer {
   private castShadows(): void {
     const moving =
       this.particles.length > 0 ||
-      this.diceAnim.some(Boolean) ||
+      !!this.throwing ||
       this.liftAt > 0 ||
       [...this.buildings.values()].some((b) => b.appear) ||
       [...this.tokens.values()].some((v) => v.hop || (v.group.userData.target && v.group.position.distanceToSquared(v.group.userData.target as THREE.Vector3) > 1e-6));
@@ -1292,34 +1326,22 @@ export class Board3D implements BoardRenderer {
       this.turnRing.scale.setScalar(1 + Math.sin(t * 4) * 0.08);
     }
 
-    for (const [i, die] of this.dice.entries()) {
-      const anim = this.diceAnim[i];
-      if (!anim) continue;
-      const k = clamp01((now - anim.start) / anim.duration);
-      // Sliding slows with every bounce; spinning dies away by the time it settles.
-      const slide = easeOut(clamp01(k / SETTLE_AT));
-      const spin = new THREE.Quaternion().setFromAxisAngle(anim.axis, anim.spins * (1 - slide));
-      const rest = clamp01((k - SETTLE_AT) / (1 - SETTLE_AT));
-      const rock = new THREE.Quaternion().setFromAxisAngle(anim.wobble, k < SETTLE_AT ? 0 : 0.09 * Math.sin(rest * Math.PI * 3) * (1 - rest));
-      die.quaternion.copy(rock.multiply(spin.multiply(anim.target)));
-      die.position.lerpVectors(anim.from, anim.base, slide);
-      die.position.y = anim.base.y + throwHeight(k);
-      if (k >= 1) this.diceAnim[i] = null;
-    }
+    this.moveDice(now);
     if (this.liftAt) {
       const k = clamp01((now - this.liftAt) / scaled(LIFT_MS));
       const turn = new THREE.Quaternion().setFromAxisAngle(UP, Math.PI * 2 * k * k * (3 - 2 * k));
       this.dice.forEach((die, i) => {
-        die.quaternion.copy(turn).multiply(this.diceRest[i]);
+        die.quaternion.copy(turn).multiply(this.diceRest[i].turn);
         // They rise, grow and move apart so neither hides the other.
         const up = Math.sin(Math.PI * k) ** 0.6;
-        die.position.lerpVectors(diceSpot(1 - i), diceSpot(i), 1 + up * 0.45);
-        die.position.y = diceSpot(i).y + up * 0.8;
+        die.position.lerpVectors(this.diceRest[1 - i].position, this.diceRest[i].position, 1 + up * 0.45);
+        die.position.y = DIE_REST_Y + up * 0.8;
         die.scale.setScalar(1 + up * 0.85);
       });
       if (k >= 1) this.liftAt = 0;
     }
-    this.starShow?.update(now, this.dice, this.camera, (this.renderer.domElement.height / 2) * this.camera.projectionMatrix.elements[5]);
+    const pixels = (this.renderer.domElement.height / 2) * this.camera.projectionMatrix.elements[5];
+    this.show.update(now, this.dice, this.camera, pixels);
 
     for (const [index, b] of this.buildings) {
       if (!b.appear) continue;

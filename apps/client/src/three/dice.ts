@@ -11,13 +11,13 @@ export const FACE_VALUES = [2, 5, 1, 6, 3, 4];
 
 const SIZE = 256;
 
-function canvas(size = SIZE): { c: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
+export function canvas(size = SIZE): { c: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
   const c = document.createElement('canvas');
   c.width = c.height = size;
   return { c, ctx: c.getContext('2d')! };
 }
 
-function texture(c: HTMLCanvasElement): THREE.CanvasTexture {
+export function texture(c: HTMLCanvasElement): THREE.CanvasTexture {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
@@ -25,7 +25,7 @@ function texture(c: HTMLCanvasElement): THREE.CanvasTexture {
 }
 
 /** Repeatable 0..1 noise from whole numbers. */
-function hash(x: number, y: number, seed: number): number {
+export function hash(x: number, y: number, seed: number): number {
   let h = Math.imul(x, 374_761_393) ^ Math.imul(y, 668_265_263) ^ Math.imul(seed, 1_274_126_177);
   h = Math.imul(h ^ (h >>> 13), 1_103_515_245);
   return ((h ^ (h >>> 16)) >>> 0) / 2 ** 32;
@@ -227,230 +227,4 @@ export function makeDie(id: DieId, like?: THREE.Object3D): THREE.Object3D {
   if (id === 'star') die.add(frame());
   die.traverse((o) => (o.castShadow = true));
   return die;
-}
-
-// ---------------------------------------------------------------- the Dynasty Star's show
-
-const SPARKS = 420;
-const TRAIL = 40;
-const SPARK_COLOURS = ['#ffd873', '#ff7ad0', '#66d4ff', '#b58cff', '#ffffff'].map((c) => new THREE.Color(c));
-const RIBBONS = [
-  { colour: new THREE.Color('#b06bff'), width: 0.075, off: 0 },
-  { colour: new THREE.Color('#4fc3ff'), width: 0.04, off: 0.16 },
-  { colour: new THREE.Color('#ffcf5a'), width: 0.04, off: -0.16 },
-];
-const GLOW = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false } as const;
-
-interface Ribbon {
-  mesh: THREE.Mesh;
-  die: number;
-  off: number;
-  width: number;
-  colour: THREE.Color;
-}
-
-/** Ribbons and stars behind the flying dice, rings of light where they land, and a supernova for a double. */
-export class StarShow {
-  readonly group = new THREE.Group();
-  private readonly trails: THREE.Vector3[][] = [[], []];
-  private readonly ribbons: Ribbon[] = [];
-  private readonly rings: THREE.Mesh[] = [];
-  private readonly rays: THREE.Mesh;
-  private readonly sparks: THREE.Points;
-  private readonly speed = Array.from({ length: SPARKS }, () => new THREE.Vector3());
-  private readonly born = new Float32Array(SPARKS).fill(-1e9);
-  private readonly life = new Float32Array(SPARKS).fill(1);
-  private readonly size = new Float32Array(SPARKS);
-  private next = 0;
-  private flying = false;
-  private landedAt = -1e9;
-  private burstAt = -1e9;
-  private last = 0;
-
-  constructor(private readonly centre: THREE.Vector3) {
-    for (const die of [0, 1])
-      for (const { colour, width, off } of RIBBONS) {
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAIL * 6), 3));
-        geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(TRAIL * 6), 3));
-        geo.setIndex(Array.from({ length: TRAIL - 1 }, (_, i) => [i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2]).flat());
-        const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ ...GLOW, vertexColors: true, side: THREE.DoubleSide }));
-        mesh.frustumCulled = false;
-        this.ribbons.push({ mesh, die, off, width, colour });
-        this.group.add(mesh);
-      }
-    for (const colour of ['#ffffff', '#f3b8ff', '#9ae6ff']) {
-      const ring = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 72), new THREE.MeshBasicMaterial({ ...GLOW, color: colour, side: THREE.DoubleSide }));
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.copy(centre).setY(0.03);
-      this.rings.push(ring);
-      this.group.add(ring);
-    }
-    this.rays = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ ...GLOW, map: raysTexture() }));
-    this.rays.renderOrder = -1;
-    this.group.add(this.rays);
-
-    const geo = new THREE.BufferGeometry();
-    for (const [name, width] of [['position', 3], ['color', 3], ['size', 1]] as const) geo.setAttribute(name, new THREE.BufferAttribute(new Float32Array(SPARKS * width), width));
-    this.sparks = new THREE.Points(
-      geo,
-      new THREE.ShaderMaterial({
-        ...GLOW,
-        uniforms: { scale: { value: 500 } },
-        vertexShader: 'attribute float size; attribute vec3 color; uniform float scale; varying vec3 c; void main() { c = color; vec4 p = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * p; gl_PointSize = size * scale / -p.z; }',
-        // A round glow with four thin points.
-        fragmentShader: 'varying vec3 c; void main() { vec2 q = gl_PointCoord * 2.0 - 1.0; float d = length(q); float s = max(0.0, 1.0 - d); float x = max(0.0, 1.0 - abs(q.x) * 9.0) * s + max(0.0, 1.0 - abs(q.y) * 9.0) * s; gl_FragColor = vec4(c * (s * s * 1.4 + x), 1.0); }',
-      }),
-    );
-    this.sparks.frustumCulled = false;
-    this.group.add(this.sparks);
-    this.group.visible = false;
-  }
-
-  throw(): void {
-    this.trails.forEach((t) => (t.length = 0));
-    this.flying = true;
-    this.group.visible = true;
-  }
-
-  land(): void {
-    this.flying = false;
-    this.landedAt = performance.now();
-    for (let i = 0; i < 70; i++) {
-      const a = Math.random() * Math.PI * 2;
-      this.spark(this.centre, new THREE.Vector3(Math.cos(a), 0.35 + Math.random() * 0.5, Math.sin(a)).multiplyScalar(1 + Math.random() * 2), 900, 0.12);
-    }
-  }
-
-  supernova(): void {
-    this.group.visible = true;
-    this.burstAt = performance.now();
-    for (let i = 0; i < 230; i++) {
-      const v = new THREE.Vector3().randomDirection();
-      v.y = Math.abs(v.y) + 0.2;
-      this.spark(this.centre.clone().setY(1.2), v.multiplyScalar(2 + Math.random() * 4.4), 1_500, 0.28);
-    }
-  }
-
-  private spark(at: THREE.Vector3, speed: THREE.Vector3, life: number, size: number): void {
-    const i = this.next;
-    this.next = (i + 1) % SPARKS;
-    const { position, color } = this.sparks.geometry.attributes as Record<string, THREE.BufferAttribute>;
-    position.setXYZ(i, at.x, at.y, at.z);
-    const c = SPARK_COLOURS[i % SPARK_COLOURS.length];
-    color.setXYZ(i, c.r, c.g, c.b);
-    this.speed[i].copy(speed);
-    this.born[i] = performance.now();
-    this.life[i] = life * (0.6 + Math.random() * 0.4);
-    this.size[i] = size * (0.4 + Math.random() ** 2);
-  }
-
-  /** `scale` turns world size into pixels for the sparks. */
-  update(now: number, dice: readonly THREE.Object3D[], camera: THREE.Camera, scale: number): void {
-    if (!this.group.visible) return;
-    const dt = Math.min(0.05, (now - this.last) / 1000);
-    this.last = now;
-    (this.sparks.material as THREE.ShaderMaterial).uniforms.scale.value = scale;
-
-    dice.forEach((die, d) => {
-      const trail = this.trails[d];
-      if (this.flying) {
-        trail.unshift(die.position.clone());
-        for (let k = 0; k < 3; k++) {
-          const jitter = new THREE.Vector3().randomDirection().multiplyScalar(0.25 + Math.random() * 0.5);
-          this.spark(die.position, jitter, 700, 0.13);
-        }
-      } else trail.pop();
-      if (trail.length > TRAIL) trail.length = TRAIL;
-    });
-
-    const view = new THREE.Vector3();
-    const side = new THREE.Vector3();
-    for (const { mesh, die, off, width, colour } of this.ribbons) {
-      const trail = this.trails[die];
-      mesh.visible = trail.length > 2;
-      if (!mesh.visible) continue;
-      const { position, color } = mesh.geometry.attributes as Record<string, THREE.BufferAttribute>;
-      for (let i = 0; i < TRAIL; i++) {
-        const p = trail[Math.min(i, trail.length - 1)];
-        const q = trail[Math.min(i + 1, trail.length - 1)];
-        const k = Math.max(0, 1 - i / (trail.length - 1));
-        view.copy(camera.position).sub(p);
-        side.copy(q).sub(p).cross(view).normalize();
-        // The side ribbons wind around the middle one.
-        const wave = off * Math.sin(i * 0.33 + now * 0.004) * (1 - k * 0.6);
-        for (const [n, s] of [[0, -1], [1, 1]] as const) {
-          const w = s * width * k + wave;
-          position.setXYZ(i * 2 + n, p.x + side.x * w, p.y + side.y * w + wave * 0.6, p.z + side.z * w);
-          color.setXYZ(i * 2 + n, colour.r * k, colour.g * k, colour.b * k);
-        }
-      }
-      position.needsUpdate = color.needsUpdate = true;
-    }
-
-    let busy = this.flying;
-    this.rings.forEach((ring, i) => {
-      const k = (now - this.landedAt - i * 110) / 900;
-      ring.visible = k > 0 && k < 1;
-      if (!ring.visible) return;
-      busy = true;
-      ring.scale.setScalar(0.5 + (1 - (1 - k) ** 3) * (2 + i * 0.7));
-      (ring.material as THREE.MeshBasicMaterial).opacity = (1 - k) ** 1.5;
-    });
-
-    const burst = (now - this.burstAt) / 1_500;
-    this.rays.visible = burst > 0 && burst < 1;
-    if (this.rays.visible) {
-      busy = true;
-      view.copy(camera.position).sub(this.centre).normalize();
-      this.rays.position.copy(this.centre).setY(0.9).addScaledVector(view, -1.2);
-      this.rays.quaternion.copy(camera.quaternion);
-      this.rays.rotateZ(burst * 0.7);
-      this.rays.scale.setScalar(3 + (1 - (1 - Math.min(1, burst * 3)) ** 3) * 11);
-      (this.rays.material as THREE.MeshBasicMaterial).opacity = Math.min(1, (1 - burst) * 2.2) * 0.85;
-    }
-
-    const { position, size } = this.sparks.geometry.attributes as Record<string, THREE.BufferAttribute>;
-    for (let i = 0; i < SPARKS; i++) {
-      const k = (now - this.born[i]) / this.life[i];
-      if (k >= 1) {
-        size.setX(i, 0);
-        continue;
-      }
-      busy = true;
-      const v = this.speed[i];
-      v.y -= dt * 1.4;
-      position.setXYZ(i, position.getX(i) + v.x * dt, Math.max(0.03, position.getY(i) + v.y * dt), position.getZ(i) + v.z * dt);
-      size.setX(i, this.size[i] * Math.sin(Math.PI * Math.min(1, 0.25 + k * 0.75)));
-    }
-    position.needsUpdate = size.needsUpdate = (this.sparks.geometry.attributes.color as THREE.BufferAttribute).needsUpdate = true;
-    if (!busy) this.group.visible = false;
-  }
-}
-
-/** Light bursting from the middle: uneven rays that thin out toward the edge. */
-function raysTexture(): THREE.CanvasTexture {
-  const { c, ctx } = canvas(512);
-  ctx.translate(256, 256);
-  for (let i = 0; i < 26; i++) {
-    const a = (i / 26) * Math.PI * 2;
-    const half = 0.05 + hash(i, 3, 5) * 0.06;
-    const far = 190 + hash(i, 4, 6) * 66;
-    const light = ctx.createRadialGradient(0, 0, 0, 0, 0, far);
-    light.addColorStop(0, 'rgb(255 255 255 / 0.9)');
-    light.addColorStop(0.3, i % 2 ? 'rgb(255 200 90 / 0.55)' : 'rgb(196 120 255 / 0.55)');
-    light.addColorStop(1, 'rgb(120 60 255 / 0)');
-    ctx.fillStyle = light;
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.arc(0, 0, far, a - half, a + half);
-    ctx.fill();
-  }
-  const core = ctx.createRadialGradient(0, 0, 0, 0, 0, 120);
-  core.addColorStop(0, 'rgb(255 255 255 / 1)');
-  core.addColorStop(0.35, 'rgb(255 214 250 / 0.6)');
-  core.addColorStop(1, 'rgb(160 90 255 / 0)');
-  ctx.fillStyle = core;
-  ctx.fillRect(-256, -256, 512, 512);
-  return texture(c);
 }
