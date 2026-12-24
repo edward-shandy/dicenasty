@@ -12,7 +12,7 @@ import {
   PROFILE_OPS,
   ProfileRuleError,
   RoomCore,
-  giveCoins,
+  giveCoins, giveGmDie,
   newProfile,
   newProfileCode,
   readProfileCode,
@@ -21,6 +21,7 @@ import {
   runProfile,
   seatGear,
   signIn,
+  upgradeProfile,
 } from '@dicenasty/room';
 import type { ClientMessage, Out, Profile, ProfileOp, ProfileReply, ProfileRequest, Reward, RoomData, SeatGear, SignInRequest } from '@dicenasty/room';
 import { googleAccount } from './google';
@@ -69,7 +70,8 @@ export class PlayerProfile extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
-      this.profile = (await ctx.storage.get<Profile>('profile')) ?? null;
+      const kept = await ctx.storage.get<Profile>('profile');
+      this.profile = kept ? upgradeProfile(kept) : null;
       this.owner = (await ctx.storage.get<string>('owner')) ?? null;
     });
   }
@@ -101,12 +103,13 @@ export class PlayerProfile extends DurableObject<Env> {
     else await this.ctx.storage.delete('owner');
   }
 
-  /** Coins from the game master; only `gmApi` calls this, after checking the key. */
-  async gift(coins: unknown): Promise<{ profile: Profile; linked: boolean } | { error: string } | null> {
+  /** Coins or the game master's die; only `gmApi` calls this, after checking the key. */
+  async gift(gift: { coins?: unknown; die?: unknown }): Promise<{ profile: Profile; linked: boolean } | { error: string } | null> {
     if (!this.profile) return null;
     const next = structuredClone(this.profile);
     try {
-      giveCoins(next, coins);
+      if (gift.die === true) giveGmDie(next);
+      else giveCoins(next, gift.coins);
       await this.keep(next);
       return { profile: next, linked: !!this.owner };
     } catch (err) {
@@ -394,9 +397,9 @@ async function isKey(real: string, key: unknown): Promise<boolean> {
   return crypto.subtle.timingSafeEqual(a, b);
 }
 
-/** `POST /api/gm/coins` with `{ key, code, coins }`: the game master gives a player coins. */
+/** `POST /api/gm/gift` with `{ key, code, coins }` or `{ key, code, die: true }`: the game master gives a player coins, or the game master's die. */
 async function gmApi(env: Env, request: Request): Promise<Response> {
-  let req: { key?: unknown; code?: unknown; coins?: unknown };
+  let req: { key?: unknown; code?: unknown; coins?: unknown; die?: unknown };
   try {
     const text = await request.text();
     req = text.length > 2_000 ? {} : (JSON.parse(text) ?? {});
@@ -407,7 +410,7 @@ async function gmApi(env: Env, request: Request): Promise<Response> {
   if (!real) return json({ error: 'gm-off' }, 403);
   if (!(await isKey(real, req.key))) return json({ error: 'not-gm' }, 403);
   const code = readProfileCode(req.code);
-  const result = code && (await profileStub(env, await walletName(code)).gift(req.coins));
+  const result = code && (await profileStub(env, await walletName(code)).gift({ coins: req.coins, die: req.die }));
   if (!result) return json({ error: 'no-profile' }, 404);
   return json(result, 'error' in result ? 409 : 200);
 }
@@ -426,7 +429,7 @@ export default {
     const op = url.pathname.match(/^\/api\/profile\/(\w+)$/)?.[1] as ProfileOp | undefined;
     if (op) return request.method === 'POST' && PROFILE_OPS.includes(op) ? profileApi(env, op, request) : json({ error: 'bad-request' }, 405);
     if (url.pathname === '/api/account/google') return request.method === 'POST' ? accountApi(env, request) : json({ error: 'bad-request' }, 405);
-    if (url.pathname === '/api/gm/coins') return request.method === 'POST' ? gmApi(env, request) : json({ error: 'bad-request' }, 405);
+    if (url.pathname === '/api/gm/gift') return request.method === 'POST' ? gmApi(env, request) : json({ error: 'bad-request' }, 405);
     if (url.pathname === '/api/turn') return iceServers(env);
     const match = url.pathname.match(/^\/api\/rooms\/([A-Za-z]{4})\/ws$/);
     if (match) {

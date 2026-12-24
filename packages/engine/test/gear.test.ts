@@ -172,7 +172,7 @@ describe('card luck', () => {
 
 describe('dice', () => {
   it('Lava and Dynasty Star pay for doubles', () => {
-    for (const die of ['lava', 'star'] as const) {
+    for (const die of ['lava', 'sakura', 'genesis', 'star'] as const) {
       const s = geared({ die });
       const next = act(rigged(s, 2, 2), { type: 'ROLL' });
       expect(next.events).toContainEqual({ type: 'DIE_BONUS', playerId: 'p1', die, amount: DICE[die].doubleCash });
@@ -221,16 +221,29 @@ describe('Classic', () => {
   });
 });
 
+describe("the game master's die", () => {
+  it('is at least as strong as every other die in everything', () => {
+    const { star, ...rest } = DICE;
+    for (const die of Object.values(rest)) {
+      expect(star.luck).toBeGreaterThan(die.luck);
+      expect(star.aim ?? 0).toBeGreaterThanOrEqual(die.aim ?? 0);
+      expect(star.bail ?? 1).toBeLessThanOrEqual(die.bail ?? 1);
+      expect(star.doubleCash ?? 0).toBeGreaterThan(die.doubleCash ?? 0);
+    }
+    expect(star.keepsRolling).toBe(true);
+  });
+});
+
 describe('whole games with every card and die', () => {
   it('finish, never lose money from nowhere, and replay the same way', () => {
     const heroes = ['hana', 'kai', 'sari', 'raka'] as const;
-    const dice = ['jade', 'ice', 'lava', 'star'] as const;
+    const dice = ['jade', 'ice', 'lava', 'sakura', 'genesis', 'star'] as const;
     const seen = new Set<string>();
     for (let seed = 1; seed <= 120; seed++) {
       const make = () =>
         createGame({
           seed,
-          players: TOKENS.map((token, i) => ({ id: `p${i}`, name: token, token, gear: { die: dice[(seed + i) % 4], grade: seed % 2 ? 'mythic' : 'legend', ...(seed % 2 && { hero: heroes[(seed + i) % 4] }) } })),
+          players: TOKENS.map((token, i) => ({ id: `p${i}`, name: token, token, gear: { die: dice[(seed + i) % 6], grade: seed % 2 ? 'mythic' : 'legend', ...(seed % 2 && { hero: heroes[(seed + i) % 4] }) } })),
           config: { teams: seed % 3 === 0 },
         });
       const end = playOut(make(), {

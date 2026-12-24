@@ -4,14 +4,14 @@
  */
 import * as THREE from 'three';
 import type { DieId } from '@dicenasty/engine';
-import { SHEET, emblemTexture, raysTexture, sheetTexture } from './emblems';
+import { SHEET, crownTexture, emblemTexture, impactTexture, raysTexture, sealRing, sheetTexture, wingTexture } from './emblems';
 import { LOOKS, SHAPES } from './throwlooks';
 import type { Look, Shape } from './throwlooks';
 import type { Hit } from './tumble';
 
-const MOTES = 720;
+const MOTES = 1_100;
 const CHIPS = 72;
-const WAVES = 14;
+const WAVES = 20;
 const EMBLEMS = 8;
 const SPIKES = 18;
 const SAMPLES = 96;
@@ -22,6 +22,11 @@ const EMBLEM_MS = 1_500;
 const SPIKE_MS = 1_300;
 const PILLAR_MS = 1_000;
 const BURST_MS = 1_500;
+const WINGS_MS = 1_900;
+const IMPACT_MS = 780;
+const CROWN_MS = 1_700;
+/** How large the seal and the great blossom lie under the pair. */
+const UNDER: Partial<Record<DieId, number>> = { sakura: 1.75, star: 2.5 };
 
 const NOISE = `
 float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
@@ -29,7 +34,8 @@ float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
 }
-float clouds(vec2 p) { return noise(p) * 0.6 + noise(p * 2.1 + 7.0) * 0.28 + noise(p * 4.3 + 3.0) * 0.12; }`;
+float clouds(vec2 p) { return noise(p) * 0.6 + noise(p * 2.1 + 7.0) * 0.28 + noise(p * 4.3 + 3.0) * 0.12; }
+vec3 prism(float h) { return pow(0.5 + 0.5 * cos(6.2832 * (h + vec3(0.0, 0.67, 0.33))), vec3(1.6)); }`;
 
 /** Ends a fragment: `c` is the colour, `a` how much of it, `cover` how far it hides what is behind it rather than adding light. */
 const FINISH = `
@@ -102,13 +108,38 @@ void main() {
     heat *= 0.55 + 0.75 * clouds(at * 9.0 - normalize(at + 0.001) * k * 6.0 + seed);
     c = mix(two, one, smoothstep(0.35, 0.95, heat)); c = mix(c, vec3(1.0, 0.93, 0.62), smoothstep(0.85, 1.15, heat));
     a = smoothstep(0.02, 0.3, heat); cover = 0.95;
+  } else if (tier < 4.5) {
+    // Sakura: ripples in the outline of a blossom, opening one after another, blush water between them.
+    float turn = angle + seed * 6.28 + k * 0.5;
+    float lobe = 0.84 + 0.16 * pow(abs(cos(turn * 2.5)), 0.6) - 0.06 * smoothstep(0.93, 1.0, abs(cos(turn * 2.5)));
+    float edge = front * lobe;
+    float lip = crest(r, edge, 0.022), second = crest(r, edge * 0.72, 0.018), third = crest(r, edge * 0.47, 0.014);
+    float blush = smoothstep(edge, edge - 0.04, r) * smoothstep(front * 0.15, front, r);
+    float vein = pow(abs(cos(turn * 20.0)), 14.0) * blush * smoothstep(edge * 0.6, edge, r);
+    c = mix(one, two, clamp(lip + second * 0.7 + third * 0.5 + vein * 0.5, 0.0, 1.0));
+    a = lip + second * 0.75 + third * 0.6 + blush * 0.42 + vein * 0.3; cover = 0.85;
+  } else if (tier < 5.5) {
+    // Genesis: a sunrise. A golden front, a rainbow close behind it, a ring of beads, and rays that reach back to the middle.
+    float lip = crest(r, front, 0.026), bow = crest(r, front - 0.105, 0.062), inner = crest(r, front * 0.56, 0.022);
+    float ray = pow(abs(cos(angle * 12.0 + seed * 6.28)), 10.0) * smoothstep(front * 0.2, front, r) * smoothstep(front + 0.09, front - 0.02, r);
+    // Beads, every third one large.
+    float bead = angle * 5.7296 + seed * 7.0, big = step(mod(floor(bead), 3.0), 0.5);
+    float gem = abs(fract(bead) - 0.5) * 0.1745 * max(r, 0.2) + abs(r - front * 0.74) * 0.8;
+    float beads = smoothstep(0.018 + 0.02 * big, 0.008 + 0.016 * big, gem);
+    c = mix(one, prism((r - front) * 4.2 + angle * 0.159 + seed), clamp(bow - ray * 0.5, 0.0, 1.0));
+    c = mix(c, two, clamp(lip * 0.75 + beads + inner * 0.6, 0.0, 1.0));
+    a = lip * 1.2 + bow * 0.85 + ray * 0.75 + beads + inner; cover = 0.75;
   } else {
-    // Star: three bands of the galaxy, hue turning with the angle, dusted with stars.
-    float turn = 0.5 + 0.5 * sin(angle * 2.0 + seed * 6.28 + k * 5.0), gold = 0.5 + 0.5 * sin(angle * 3.0 - k * 7.0 + seed);
-    float b1 = crest(r, front, 0.03), b2 = crest(r, front - 0.11, 0.055), b3 = crest(r, front * 0.62, 0.025);
-    vec2 cell = floor(at * 34.0); float dust = step(0.9, hash(cell + seed)) * smoothstep(0.5, 0.1, length(fract(at * 34.0) - 0.5)) * smoothstep(front, front - 0.05, r) * smoothstep(front - 0.4, front - 0.1, r);
-    c = mix(one, two, turn); c = mix(c, vec3(1.0, 0.72, 0.18), clamp(b1 * gold + b3, 0.0, 1.0)); c = mix(c, vec3(1.0), dust);
-    a = b1 + b2 * 0.65 + b3 * 0.7 + dust; cover = 0.8;
+    // Star: gold rings drawn thin and exact on a swell of violet, needles of light standing out of them.
+    vec3 gold = vec3(1.0, 0.62, 0.13), pale = vec3(1.0, 0.94, 0.74);
+    float b1 = crest(r, front, 0.014), b2 = crest(r, front - 0.05, 0.007), b3 = crest(r, front * 0.6, 0.011);
+    float glow = crest(r, front - 0.03, 0.075), swell = smoothstep(front * 0.25, front, r) * smoothstep(front + 0.01, front - 0.05, r);
+    float needle = pow(abs(cos(angle * 4.0 + seed * 6.28)), 90.0) * crest(r, front, 0.13) + pow(abs(cos(angle * 16.0 + seed * 6.28)), 24.0) * crest(r, front - 0.02, 0.05) * 0.6;
+    float mist = clouds(at * 7.0 + seed * 9.0);
+    vec2 cell = floor(at * 38.0); float dust = step(0.9, hash(cell + seed)) * smoothstep(0.5, 0.1, length(fract(at * 38.0) - 0.5)) * swell;
+    c = mix(one, two, smoothstep(0.35, 0.75, mist)); c = mix(c, gold, clamp(b1 + b2 + b3 + needle, 0.0, 1.0));
+    c = mix(c, pale, clamp(b1 * 0.8 + needle * 0.7 + dust, 0.0, 1.0));
+    a = b1 * 1.3 + b2 + b3 + needle + glow * 0.6 + swell * (0.25 + mist * 0.5) + dust; cover = 0.75;
   }
   a = clamp(a, 0.0, 1.0) * left * (0.55 + 0.45 * power) * smoothstep(1.0, 0.93, r);
   ${FINISH}
@@ -144,26 +175,51 @@ void main() {
     c = mix(vec3(0.32, 0.01, 0.0), vec3(1.0, 0.13, 0.0), smoothstep(0.0, 0.28, heat));
     c = mix(c, vec3(1.0, 0.5, 0.03), smoothstep(0.22, 0.6, heat)); c = mix(c, vec3(1.0, 0.92, 0.5), smoothstep(0.58, 1.0, heat));
     a = smoothstep(0.0, 0.16, heat) * smoothstep(1.0, 0.8, u); cover = 0.8;
+  } else if (tier < 4.5) {
+    // Sakura: a silk scarf in the wind, rose at the heart, its hem lit.
+    float wind = 0.18 * sin(u * 9.0 - time * 5.0);
+    float fold = 0.5 + 0.5 * sin((v + wind) * 6.0 + u * 7.0 - time * 3.0);
+    c = mix(vec3(0.74, 0.05, 0.32), vec3(1.0, 0.36, 0.63), fold); c = mix(c, vec3(1.0, 0.84, 0.92), smoothstep(0.72, 1.0, fold) * 0.8);
+    float hem = smoothstep(0.09, 0.0, abs(abs(v) - 0.84)), thread = smoothstep(0.07, 0.0, abs(v - wind * 3.0));
+    c = mix(c, vec3(1.0, 0.95, 0.9), clamp(hem + thread * 0.6, 0.0, 1.0));
+    a = clamp(smoothstep(0.0, 0.3, edge) * (0.55 + 0.35 * fold) + hem * 0.8, 0.0, 1.0) * pow(left, 0.7); cover = 0.8;
+  } else if (tier < 5.5) {
+    // A comet of molten gold: white at the heart, a breath of rainbow on its rim, two bright threads wound round it.
+    float n = clouds(vec2(u * 7.0 - time * 1.6, v * 2.2 + sin(u * 8.0 - time * 3.0) * 0.4));
+    float body = smoothstep(0.0, 0.75, edge + (n - 0.5) * 0.35);
+    c = mix(vec3(0.85, 0.22, 0.0), vec3(1.0, 0.56, 0.06), smoothstep(0.2, 0.6, n + edge * 0.35));
+    c = mix(c, vec3(1.0, 0.9, 0.55), smoothstep(0.55, 0.95, edge * 0.8 + (n - 0.5) * 0.7 + left * 0.15));
+    c = mix(c, prism(u * 1.4 - time * 0.5 + v * 0.25), smoothstep(0.55, 0.2, edge) * 0.6);
+    float weave = 0.6 * sin(u * 13.0 - time * 7.0);
+    float strand = smoothstep(0.09, 0.0, abs(v - weave)) + smoothstep(0.09, 0.0, abs(v + weave));
+    float dust = step(0.9, hash(floor(vec2(u * 60.0, v * 9.0)))) * edge;
+    c = mix(c, vec3(1.0, 0.97, 0.86), clamp(strand + dust, 0.0, 1.0));
+    a = clamp(body + strand * 0.6 * smoothstep(0.0, 0.2, edge), 0.0, 1.0) * pow(left, 0.7); cover = 0.8;
   } else {
-    float n = clouds(vec2(u * 5.0 - time * 0.9, v * 1.8 + sin(u * 9.0 - time * 3.0) * 0.6));
-    c = mix(vec3(0.06, 0.02, 0.34), vec3(0.42, 0.06, 0.95), smoothstep(0.2, 0.5, n));
-    c = mix(c, vec3(0.98, 0.16, 0.6), smoothstep(0.46, 0.66, n)); c = mix(c, vec3(0.12, 0.66, 1.0), smoothstep(0.62, 0.82, n + abs(v) * 0.14));
-    float strand = smoothstep(0.12, 0.0, abs(v - 0.62 * sin(u * 12.0 - time * 6.0))) + smoothstep(0.12, 0.0, abs(v + 0.62 * sin(u * 12.0 - time * 6.0)));
-    c = mix(c, vec3(1.0, 0.72, 0.2), clamp(strand, 0.0, 1.0));
-    float dust = step(0.9, hash(floor(vec2(u * 52.0, v * 8.0)))) * edge; c = mix(c, vec3(1.0), dust);
-    a = smoothstep(0.0, 0.35, edge) * pow(left, 0.65) * (0.85 + 0.15 * dust); cover = 0.85;
+    // Star: an arm of the galaxy between two threads of gold, brightest where it leaves the die.
+    float sway = 0.16 * sin(u * 7.0 - time * 3.0);
+    float n = clouds(vec2(u * 4.5 - time * 0.8, (v + sway) * 1.9));
+    float silk = 0.5 + 0.5 * sin((v + sway) * 13.0 + n * 5.0);
+    c = mix(vec3(0.035, 0.008, 0.2), vec3(0.3, 0.035, 0.86), smoothstep(0.22, 0.56, n + silk * 0.1));
+    c = mix(c, vec3(0.74, 0.32, 1.0), smoothstep(0.52, 0.8, n + silk * 0.12 + left * 0.1));
+    float heart = smoothstep(0.55, 0.0, abs(v + sway)) * smoothstep(0.45, 0.0, u); c = mix(c, vec3(1.0, 0.86, 1.0), heart * 0.75);
+    float hem = smoothstep(0.075, 0.0, abs(abs(v) - 0.86)), halo = smoothstep(0.34, 0.0, abs(abs(v) - 0.86));
+    float hair = smoothstep(0.05, 0.0, abs(v - 0.5 * sin(u * 5.0 - time * 4.0) - 0.1)) + smoothstep(0.05, 0.0, abs(v + 0.62 * sin(u * 4.0 - time * 3.0 + 1.0)));
+    c = mix(c, vec3(1.0, 0.45, 0.05), halo * 0.75); c = mix(c, vec3(1.0, 0.86, 0.5), clamp(hem + hair * 0.8, 0.0, 1.0));
+    float dust = step(0.9, hash(floor(vec2(u * 62.0, v * 9.0)))) * edge; c = mix(c, vec3(1.0), dust);
+    a = clamp(smoothstep(0.0, 0.26, edge) * 0.9 + hem, 0.0, 1.0) * pow(left, 0.6); cover = 0.9;
   }
   ${FINISH}
 }`;
 
 const PILLAR_FRAGMENT = `
-uniform float k; uniform vec3 tint; varying vec2 at;
+uniform float k; uniform float strong; uniform vec3 tint; varying vec2 at;
 ${NOISE}
 void main() {
   float up = at.y, rise = smoothstep(0.0, 0.25, k), left = 1.0 - smoothstep(0.45, 1.0, k);
   float streak = 0.35 + 0.9 * noise(vec2(at.x * 26.0, up * 1.2 - k * 5.0));
   vec3 c = mix(vec3(1.0, 0.93, 0.7), tint, smoothstep(0.0, 0.5, up));
-  float a = clamp(pow(max(0.0, 1.0 - up / max(rise, 0.01)), 1.4) * streak * left * 0.8, 0.0, 1.0), cover = 0.35;
+  float a = clamp(pow(max(0.0, 1.0 - up / max(rise, 0.01)), 1.4) * streak * left * strong, 0.0, 1.0), cover = 0.35;
   ${FINISH}
 }`;
 
@@ -193,6 +249,25 @@ interface Sample {
   at: number;
 }
 
+interface Standing {
+  mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  at: THREE.Vector3;
+  born: number;
+}
+/** The pictures stand on their light, a little above their lower edge. */
+const standing = (): Standing => ({
+  mesh: new THREE.Mesh(new THREE.PlaneGeometry(1, 1).translate(0, 0.5 - 84 / 1024, 0), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: false, toneMapped: false })),
+  at: new THREE.Vector3(),
+  born: -1e9,
+});
+
+/** Columns of light over the resting dice. */
+const PILLARS: Partial<Record<DieId, { wide: number; tall: number; strong: number; tints: [string, string] }>> = {
+  sakura: { wide: 1.1, tall: 1.2, strong: 0.55, tints: ['#ff5fae', '#ff8fc8'] },
+  genesis: { wide: 1, tall: 2.4, strong: 0.42, tints: ['#ffab1f', '#ffc966'] },
+  star: { wide: 1.15, tall: 2.6, strong: 0.36, tints: ['#8a2bff', '#a24bff'] },
+};
+
 const flat = (fragment: string, uniforms: Record<string, unknown>, vertex = FLAT_VERTEX): THREE.ShaderMaterial =>
   new THREE.ShaderMaterial({ ...BLEND, vertexShader: vertex, fragmentShader: fragment, uniforms: Object.fromEntries(Object.entries(uniforms).map(([name, value]) => [name, { value }])) });
 
@@ -220,7 +295,22 @@ export class ThrowShow {
   private spikesAt = -1e9;
   private readonly pillars: Flat[] = [];
   private readonly rays: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  private readonly rayMaps = new Map<DieId, THREE.Texture>();
   private burstAt = -1e9;
+  private burstSize = 1;
+  /** The game master's wings: two halves on one stand that turns to the camera. */
+  private readonly wings = new THREE.Group();
+  private readonly wingLook = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false });
+  /** Upright pictures behind the dice, standing on their lower edge: the Dynasty Star's blow of light and its crown. */
+  private readonly impact = standing();
+  private readonly crown = standing();
+  private crownSize = 1;
+  private impactSize = 1;
+  /** Whether this throw has struck the table yet. */
+  private struck = false;
+  private ring?: THREE.Texture;
+  private wingsAt = -1e9;
+  private wingsSize = 1;
   /** From the dice toward the camera. */
   private readonly eye = new THREE.Vector3(1, 0, 1);
 
@@ -254,9 +344,9 @@ export class ThrowShow {
     this.spikes.frustumCulled = false;
     lay(this.spikes, 0);
 
-    for (const tint of ['#a45cff', '#3fb8ff']) {
+    for (let i = 0; i < 2; i++) {
       const tube = new THREE.CylinderGeometry(0.72, 0.5, 3, 28, 1, true).translate(0, 1.5, 0);
-      const mesh = new THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>(tube, flat(PILLAR_FRAGMENT, { k: 0, tint: new THREE.Color(tint) }, 'varying vec2 at; void main() { at = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }'));
+      const mesh = new THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>(tube, flat(PILLAR_FRAGMENT, { k: 0, strong: 0.8, tint: new THREE.Color() }, 'varying vec2 at; void main() { at = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }'));
       // Only the far half of the tube, so the light stands behind the numbers.
       mesh.material.side = THREE.BackSide;
       lay(mesh, 3);
@@ -288,7 +378,19 @@ export class ThrowShow {
     this.group.add(this.moteMesh);
 
     this.rays = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false }));
-    lay(this.rays, -1);
+    lay(this.rays, -2);
+
+    // Hinged at the shoulder, the lower left corner of the picture.
+    const half = new THREE.PlaneGeometry(1, 1).translate(0.5 - 34 / 512, 0.5 - 112 / 512, 0);
+    for (const side of [1, -1]) {
+      const wing = new THREE.Mesh(half, this.wingLook);
+      wing.scale.x = side;
+      wing.renderOrder = -1;
+      this.wings.add(wing);
+    }
+    lay(this.wings, -1);
+    lay(this.impact.mesh, -1);
+    lay(this.crown.mesh, 4);
     this.group.visible = false;
   }
 
@@ -299,8 +401,18 @@ export class ThrowShow {
       // Any map will do for building the shader.
       for (const { mesh } of this.emblems) mesh.material.map ??= this.emblemMaps.get(kind)!;
     }
-    if (kind === 'star') this.rays.material.map ??= raysTexture();
-    return [this.moteMesh.material.uniforms.sheet.value as THREE.Texture, ...this.emblemMaps.values(), ...(this.rays.material.map ? [this.rays.material.map] : [])];
+    if ((kind === 'star' || kind === 'genesis') && !this.rayMaps.has(kind)) {
+      this.rayMaps.set(kind, raysTexture(kind === 'genesis'));
+      this.rays.material.map ??= this.rayMaps.get(kind)!;
+    }
+    if (kind === 'genesis') this.wingLook.map ??= wingTexture();
+    if (kind === 'star') {
+      this.impact.mesh.material.map ??= impactTexture();
+      this.crown.mesh.material.map ??= crownTexture();
+      this.ring ??= sealRing();
+    }
+    const more = [this.wingLook.map, this.impact.mesh.material.map, this.crown.mesh.material.map, this.ring];
+    return [this.moteMesh.material.uniforms.sheet.value as THREE.Texture, ...this.emblemMaps.values(), ...this.rayMaps.values(), ...more.filter((map): map is THREE.Texture => !!map)];
   }
 
   /** The dice leave the hand. */
@@ -310,6 +422,7 @@ export class ThrowShow {
     this.kind = kind;
     this.look = LOOKS[kind];
     this.flying = true;
+    this.struck = false;
     for (const { mesh, samples } of this.trails) {
       samples.length = 0;
       mesh.material.uniforms.tier.value = this.look.tier;
@@ -332,7 +445,11 @@ export class ThrowShow {
     for (const s of shed) for (let i = this.few(s.rate * 0.16 * power); i > 0; i--) this.mote(s.shape, pick(s.colours), at, out(1.3, 1.5), s.life, s.size, s.fall);
     if (!table) return;
     for (let i = 0; i < (power > 0.3 ? wave.count : 1); i++) this.wave(at, wave.far * (0.4 + power * 0.6) * (1 - i * 0.24), power, i * 120);
-    if (emblem === 'knocks' && power > 0.3) this.emblem(at, 0.42 + 0.1 * tier * power, 760);
+    if (emblem === 'knocks' && power > 0.3) this.emblem(at, 0.42 + 0.1 * Math.min(4, tier) * power, 760);
+    if (this.kind !== 'star' || power < 0.3) return;
+    // The first blow is the great one, the later ones echo it.
+    this.strike(at, this.struck ? 1.5 + power : 3.9);
+    this.struck = true;
   }
 
   /** Both dice lie still. `strength` above 1 is for a double. */
@@ -341,36 +458,100 @@ export class ThrowShow {
     const { finale, emblem, wave, tier } = this.look;
     if (!tier) return;
     this.wake();
+    const under = UNDER[this.kind];
+    if (under) this.seal(spots, under, EMBLEM_MS + 500);
     spots.forEach((spot, i) => {
-      if (emblem !== 'none') this.emblem(spot, 0.62 + tier * 0.085, EMBLEM_MS, i ? -1 : 1);
+      if (emblem !== 'none' && !under) this.emblem(spot, 0.62 + tier * 0.085, EMBLEM_MS, i ? -1 : 1);
       this.wave(spot, wave.far * 0.62, 0.9, 0);
       for (const f of finale)
         for (let n = this.few((f.count * strength) / 2); n > 0; n--) {
           const speed = out(f.up, f.out);
           // What would hide the numbers goes up behind the dice.
-          if ((f.shape === 'flame' || f.shape === 'smoke') && speed.x * this.eye.x + speed.z * this.eye.z > 0) speed.set(-speed.x, speed.y, -speed.z);
+          if ((tier > 3 || f.shape === 'flame' || f.shape === 'smoke') && speed.x * this.eye.x + speed.z * this.eye.z > 0) speed.set(-speed.x, speed.y, -speed.z);
           // Started at the die's foot, all round it.
           const from = spot.clone().add(new THREE.Vector3(speed.x, 0, speed.z).setLength(0.34)).setY(WATER + 0.05);
           this.mote(f.shape, pick(f.colours), from, speed, f.life, f.size, f.fall);
         }
     });
-    if (tier >= 3) for (let i = 0; i < tier - 2; i++) this.wave(this.centre, wave.far * strength, 1, 90 + i * 150);
+    if (tier >= 3) for (let i = 0; i < Math.min(3, tier - 2); i++) this.wave(this.centre, wave.far * strength, 1, 90 + i * 150);
     if (this.kind === 'ice') this.freeze(spots);
-    if (this.kind === 'star') spots.forEach((spot, i) => {
+    const light = PILLARS[this.kind];
+    if (light) spots.forEach((spot, i) => {
+      const { mesh } = this.pillars[i];
       this.pillars[i].born = performance.now();
-      this.pillars[i].mesh.position.copy(spot).setY(0);
+      mesh.position.copy(spot).setY(0);
+      mesh.scale.set(light.wide, light.tall, light.wide);
+      mesh.material.uniforms.strong.value = light.strong;
+      mesh.material.uniforms.tint.value.set(light.tints[i]);
     });
+    if (this.kind === 'genesis') {
+      this.burst(0.8);
+      this.spread(strength > 1 ? 1.2 : 1);
+    }
+    if (this.kind === 'star') {
+      this.burst(0.9);
+      this.raise(1.9);
+    }
   }
 
-  /** The Dynasty Star's double. */
+  /** One great emblem under both dice. */
+  private seal(spots: THREE.Vector3[], size: number, life: number): void {
+    const middle = spots[0].clone().lerp(spots[1], 0.5);
+    this.emblem(middle, size, life);
+    const e = this.emblems[this.next.emblem];
+    if (this.kind !== 'star') return;
+    // The crown has to stand the right way up for the player; only the ring around it turns.
+    e.spin = 0;
+    e.mesh.rotation.z = Math.atan2(this.eye.x, this.eye.z);
+    this.emblem(middle, size, life);
+    this.emblems[this.next.emblem].mesh.material.map = this.ring!;
+  }
+
+  /** Light and splinters thrown up where a die drops. */
+  private strike(at: THREE.Vector3, size: number): void {
+    this.impact.at.copy(at);
+    this.impact.born = performance.now();
+    this.impactSize = size;
+  }
+
+  /** The crown rises over the dice. */
+  private raise(size: number): void {
+    this.crown.at.copy(this.centre);
+    this.crown.born = performance.now();
+    this.crownSize = size;
+  }
+
+  /** Light from behind the dice. */
+  private burst(size: number): void {
+    this.rays.material.map = this.rayMaps.get(this.kind)!;
+    this.burstAt = performance.now();
+    this.burstSize = size;
+  }
+
+  /** The wings open behind the dice. */
+  private spread(size: number): void {
+    this.wingsAt = performance.now();
+    this.wingsSize = size;
+  }
+
+  /** A double of the dearest dice. */
   supernova(): void {
     this.wake();
-    this.burstAt = performance.now();
+    const holy = this.kind === 'genesis';
+    this.burst(1.35);
+    if (holy) this.spread(1.55);
+    else {
+      this.strike(this.centre, 7.5);
+      this.raise(3.1);
+      this.seal([this.centre, this.centre], UNDER.star! * 1.35, 1_900);
+    }
+    for (let i = 0; i < 3; i++) this.wave(this.centre, this.look.wave.far * 1.7, 1, i * 170);
     const from = this.centre.clone().setY(1.2);
-    for (let i = this.few(230); i > 0; i--) {
+    const colours = this.look.shed.find((s) => s.shape === 'star')!.colours;
+    for (let i = this.few(holy ? 380 : 460); i > 0; i--) {
       const v = new THREE.Vector3().randomDirection();
       v.y = Math.abs(v.y) + 0.2;
-      this.mote(i % 3 ? 'star' : 'glow', pick(LOOKS.star.shed[0].colours), from, v.multiplyScalar(2 + Math.random() * 4.4), 1_500, 0.36, 1.4);
+      this.mote(i % 3 ? 'star' : holy ? 'feather' : i % 2 ? 'crown' : 'glow', pick(colours), from, v.multiplyScalar(holy ? 2 + Math.random() * 4.4 : 3.5 + Math.random() * 6.5), 1_500, 0.36, 1.4);
     }
   }
 
@@ -389,7 +570,7 @@ export class ThrowShow {
     m.shape = shape;
     m.tint.set(colour);
     // Flames and the four-pointed stars stand upright; the rest tumbles.
-    const upright = shape === 'flame' || shape === 'star';
+    const upright = shape === 'flame' || shape === 'star' || shape === 'crown';
     m.turn = upright ? (Math.random() - 0.5) * 0.7 : Math.random() * 6.3;
     m.spin = upright ? 0 : (Math.random() - 0.5) * (shape === 'smoke' ? 1 : 7);
     m.strength = shape === 'smoke' ? 0.34 : 0.95;
@@ -412,7 +593,7 @@ export class ThrowShow {
   private wave(at: THREE.Vector3, far: number, power: number, wait: number): void {
     const w = this.waves[(this.next.wave = (this.next.wave + 1) % WAVES)];
     w.born = performance.now() + wait;
-    w.life = 560 + this.look.tier * 90;
+    w.life = 560 + Math.min(5, this.look.tier) * 90;
     w.mesh.position.set(at.x, WATER, at.z);
     w.mesh.scale.setScalar(far);
     const { uniforms } = w.mesh.material;
@@ -428,8 +609,8 @@ export class ThrowShow {
     e.born = performance.now();
     e.size = size;
     e.mesh.userData.life = life;
-    // Ice and burnt crust lie still; the jade disc and the chart of stars turn.
-    e.spin = way * (this.kind === 'star' ? 1.1 : this.kind === 'jade' ? 0.6 : 0);
+    // Ice and burnt crust lie still; the jade disc, the chart of stars and the sun turn.
+    e.spin = way * (this.kind === 'star' || this.kind === 'genesis' ? 1.1 : this.kind === 'jade' ? 0.6 : this.kind === 'sakura' ? 0.35 : 0);
     e.mesh.position.x = at.x;
     e.mesh.position.z = at.z;
     e.mesh.rotation.z = Math.random() * 6.3;
@@ -459,7 +640,7 @@ export class ThrowShow {
     this.last = now;
     this.eye.copy(camera.position).sub(this.centre);
     if (this.flying) dice.forEach((die, i) => this.shed(i, die.position, camera.position, now, dt));
-    const busy = [this.drawTrails(now, camera), this.drawMotes(now, dt, pixels), this.drawChips(now, dt), this.drawFlats(now), this.drawEmblems(now, dt), this.drawSpikes(now), this.drawRays(now, camera)];
+    const busy = [this.drawTrails(now, camera), this.drawMotes(now, dt, pixels), this.drawChips(now, dt), this.drawFlats(now), this.drawEmblems(now, dt), this.drawSpikes(now), this.drawRays(now, camera), this.drawWings(now, camera), this.drawStanding(now, camera)];
     if (!this.flying && !busy.includes(true)) this.group.visible = false;
   }
 
@@ -501,7 +682,9 @@ export class ThrowShow {
         if (across.lengthSq() > 1e-6) side.copy(across.normalize().multiplyScalar(across.dot(side) < 0 ? -1 : 1));
         const age = clamp01((now - at) / linger);
         // Smoke, flames and frost spread as they age; ribbons run to a point.
-        const w = width * (this.kind === 'ice' || this.kind === 'lava' ? 0.75 + age * 0.55 : 1 - age * 0.75);
+        const spread = this.kind === 'ice' || this.kind === 'lava' ? 0.75 + age * 0.55 : 1 - age * 0.75;
+        // The tail comes to a point from the first moment on.
+        const w = width * spread * (this.look.tier > 3 ? Math.min(1, (samples.length - 1 - i) / 14) ** 0.7 : 1);
         for (const s of [-1, 1]) {
           const v = n * 2 + (s > 0 ? 1 : 0);
           position.setXYZ(v, p.x + side.x * w * s - view.x * BEHIND, Math.max(WATER, p.y + side.y * w * s - view.y * BEHIND), p.z + side.z * w * s - view.z * BEHIND);
@@ -537,7 +720,7 @@ export class ThrowShow {
       position.setXYZ(i, m.at.x, m.at.y, m.at.z);
       tint.setXYZW(i, m.tint.r, m.tint.g, m.tint.b, m.strength * Math.min(1, (1 - k) * 2.2));
       // Lights add to what is behind them, things cover it.
-      const cover = m.shape === 'glow' ? 0.35 : m.shape === 'flame' || m.shape === 'star' ? 0.7 : 1;
+      const cover = m.shape === 'glow' ? 0.35 : m.shape === 'flame' || m.shape === 'star' || m.shape === 'crown' ? 0.7 : 1;
       look.setXYZW(i, m.size * grow, m.turn, SHAPES.indexOf(m.shape), cover);
     }
     position.needsUpdate = tint.needsUpdate = look.needsUpdate = true;
@@ -611,8 +794,53 @@ export class ThrowShow {
     this.rays.position.copy(this.centre).setY(0.9).addScaledVector(view, -1.2);
     this.rays.quaternion.copy(camera.quaternion);
     this.rays.rotateZ(k * 0.7);
-    this.rays.scale.setScalar(3 + (1 - (1 - Math.min(1, k * 3)) ** 3) * 11);
-    this.rays.material.opacity = Math.min(1, (1 - k) * 2.2) * 0.85;
+    this.rays.scale.setScalar((3 + (1 - (1 - Math.min(1, k * 3)) ** 3) * 11) * this.burstSize);
+    // Dim enough for the wings and the crown to stand out against it.
+    this.rays.material.opacity = Math.min(1, (1 - k) * 2.2) * 0.42;
+    return true;
+  }
+
+  private drawStanding(now: number, camera: THREE.Camera): boolean {
+    const view = camera.position.clone().sub(this.centre).normalize();
+    const stand = ({ mesh, at }: Standing, size: number, back: number, up: number, opacity: number) => {
+      mesh.position.copy(at).setY(up + view.y * back).addScaledVector(view, -back);
+      mesh.quaternion.copy(camera.quaternion);
+      mesh.scale.setScalar(size);
+      mesh.material.opacity = opacity;
+    };
+    const hit = (now - this.impact.born) / IMPACT_MS;
+    this.impact.mesh.visible = hit < 1;
+    // Out in a flash, then it only thins.
+    if (hit < 1) stand(this.impact, this.impactSize * (1 - 0.75 * (1 - clamp01(hit * 4.5)) ** 3), 0.35, 0.06, Math.min(1, (1 - hit) * 1.7));
+    const age = now - this.crown.born;
+    this.crown.mesh.visible = age < CROWN_MS;
+    if (age < CROWN_MS) {
+      const open = clamp01(age / 380) - 1;
+      const grown = Math.max(0.01, 1 + 2.7 * open ** 3 + 1.7 * open ** 2);
+      stand(this.crown, this.crownSize * grown, 0.8, 0.75 + (age / CROWN_MS) * 0.35, Math.min(1, age / 110) * clamp01((CROWN_MS - age) / 520));
+    }
+    return hit < 1 || age < CROWN_MS;
+  }
+
+  private drawWings(now: number, camera: THREE.Camera): boolean {
+    const t = now - this.wingsAt;
+    this.wings.visible = t < WINGS_MS;
+    if (!this.wings.visible) return false;
+    // Folded upward at first, thrown open a little too far, then one slow beat while they fade.
+    const open = clamp01(t / 420) - 1;
+    const spread = 1 + 2.7 * open ** 3 + 1.7 * open ** 2;
+    const beat = Math.sin((t / WINGS_MS) * Math.PI * 2) * 0.09;
+    const view = camera.position.clone().sub(this.centre).normalize();
+    this.wings.position.copy(this.centre).setY(0.85).addScaledVector(view, -0.9);
+    this.wings.quaternion.copy(camera.quaternion);
+    this.wings.children.forEach((wing, i) => {
+      const side = i ? -1 : 1;
+      const size = (1.1 + 1.9 * spread) * this.wingsSize;
+      wing.position.x = side * 0.18;
+      wing.scale.set(side * size * (0.35 + 0.65 * spread), size, 1);
+      wing.rotation.z = side * ((1 - spread) * 0.8 + beat);
+    });
+    this.wingLook.opacity = Math.min(1, t / 120) * clamp01((WINGS_MS - t) / 620);
     return true;
   }
 }

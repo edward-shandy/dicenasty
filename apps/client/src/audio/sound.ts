@@ -27,7 +27,9 @@ const KNOCK: Record<DieId, { pitch: number; ring: number }> = {
   jade: { pitch: 1.2, ring: 1_480 },
   ice: { pitch: 1.55, ring: 2_640 },
   lava: { pitch: 0.7, ring: 0 },
+  sakura: { pitch: 1.35, ring: 1_760 },
   star: { pitch: 1.25, ring: 1_976 },
+  genesis: { pitch: 1.4, ring: 2_349 },
 };
 
 export type Effect = 'click' | 'dice' | 'hop' | 'coin' | 'buy' | 'rent' | 'takeover' | 'fortune' | 'festival' | 'bankrupt' | 'turn' | 'win' | 'lose' | 'stranded' | 'fly' | 'target' | 'salary' | 'set' | 'reach' | 'emote';
@@ -453,10 +455,33 @@ export class Sound {
       this.tone(out, 41, t, 0.9, 'triangle', 0.3, 0.01);
       this.hat(out, t, 0.4, 0.7, 700);
     }
+    if (kind === 'sakura') {
+      // A koto run on the Japanese scale, and a breeze.
+      [74, 75, 79, 81, 86, 87].forEach((n, i) => this.marimba(out, midi(n), t + i * 0.06, 0.22));
+      this.tone(out, midi(62), t, 0.9, 'triangle', 0.14, 0.02);
+      this.hat(out, t, 0.12, 1, 4_200);
+    }
     if (kind === 'star') {
-      this.tone(out, 55, t, 0.8, 'sine', 0.42, 0.005);
-      [72, 79, 84, 88, 91, 96].forEach((n, i) => this.steel(out, midi(n), t + i * 0.045, 0.24));
-      this.hat(out, t, 0.3, 0.8, 5_500);
+      // A blow on a great drum, a royal fanfare, and starlight running up out of it.
+      this.tone(out, 41, t, 1.6, 'sine', 0.55, 0.004);
+      this.tone(out, 82, t, 0.9, 'triangle', 0.26, 0.008);
+      [[60, 0], [67, 0.1], [72, 0.2], [76, 0.2], [79, 0.2]].forEach(([n, at]) => {
+        this.tone(out, midi(n), t + at, at < 0.2 ? 0.2 : 1.5, 'sawtooth', 0.035, 0.02);
+        this.tone(out, midi(n) * 1.005, t + at, at < 0.2 ? 0.2 : 1.6, 'triangle', 0.085, 0.02);
+      });
+      [72, 76, 79, 84, 88, 91, 96, 100, 103].forEach((n, i) => this.steel(out, midi(n), t + 0.22 + i * 0.04, 0.22));
+      this.hat(out, t, 0.36, 1.3, 5_500);
+    }
+    if (kind === 'genesis') {
+      // A drum from the deep, a harp running up, and a choir that opens over it.
+      this.tone(out, 49, t, 1.3, 'sine', 0.5, 0.005);
+      this.tone(out, 98, t, 0.8, 'triangle', 0.22, 0.01);
+      [62, 69, 74, 78, 81, 86, 90, 93, 98].forEach((n, i) => this.steel(out, midi(n), t + i * 0.04, 0.22));
+      [62, 69, 74, 78, 81].forEach((n, i) => {
+        this.tone(out, midi(n), t + 0.12, 1.5, 'triangle', 0.075, 0.25);
+        this.tone(out, midi(n) * 1.004, t + 0.12 + i * 0.01, 1.6, 'sine', 0.07, 0.3);
+      });
+      this.hat(out, t, 0.32, 1.2, 6_500);
     }
   }
 

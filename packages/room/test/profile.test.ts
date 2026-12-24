@@ -12,6 +12,7 @@ import {
   gearFor,
   leadingToken,
   giveCoins,
+  giveGmDie,
   newProfile,
   newProfileCode,
   openPack,
@@ -22,6 +23,7 @@ import {
   runProfile,
   showProfileCode,
   splitCard,
+  upgradeProfile,
 } from '../src';
 import type { Profile } from '../src';
 
@@ -95,17 +97,17 @@ describe('packs', () => {
 
 describe('dice and what a player has on', () => {
   it('are bought once and only worn when owned', () => {
-    const p = rich(DIE_PRICE.star);
+    const p = rich(DIE_PRICE.genesis);
     const run = (op: 'die' | 'equip', req: object) => runProfile(p, op, req, () => 0, NOON);
-    expect(why(() => run('equip', { loadout: { die: 'star' } }))).toBe('locked');
-    run('die', { die: 'star' });
+    expect(why(() => run('equip', { loadout: { die: 'genesis' } }))).toBe('locked');
+    run('die', { die: 'genesis' });
     expect(p.coins).toBe(0);
-    expect(why(() => run('die', { die: 'star' }))).toBe('owned');
+    expect(why(() => run('die', { die: 'genesis' }))).toBe('owned');
     expect(why(() => run('die', { die: 'jade' }))).toBe('poor');
     expect(why(() => run('die', { die: 'gold' }))).toBe('unknown');
     expect(why(() => run('equip', { loadout: { hero: 'hana' } }))).toBe('locked');
-    run('equip', { loadout: { die: 'star' } });
-    expect(gearFor(p, 'corgi')).toEqual({ die: 'star' });
+    run('equip', { loadout: { die: 'genesis' } });
+    expect(gearFor(p, 'corgi')).toEqual({ die: 'genesis' });
   });
 
   it("use the best card of the seat's explorer, or the hero anywhere", () => {
@@ -162,6 +164,33 @@ describe('coins from the game master', () => {
     const p = rich(50);
     for (const bad of [0, -5, 1.5, NaN, Infinity, GIFT_MAX + 1, '100', null, undefined]) expect(why(() => giveCoins(p, bad))).toBe('unknown');
     expect(p.coins).toBe(50);
+  });
+});
+
+describe("the game master's die", () => {
+  it('is not for sale, whatever a player has', () => {
+    const p = rich(GIFT_MAX);
+    expect(why(() => runProfile(p, 'die', { die: 'star' }, () => 0, 0))).toBe('unknown');
+    expect(why(() => runProfile(p, 'equip', { loadout: { die: 'star' } }, () => 0, 0))).toBe('locked');
+    expect(p.coins).toBe(GIFT_MAX);
+    expect(p.dice).toEqual(['ivory']);
+    expect(DIE_PRICE).not.toHaveProperty('star');
+  });
+
+  it('comes ready to throw, once', () => {
+    const p = rich(0);
+    giveGmDie(p);
+    giveGmDie(p);
+    expect(p.dice).toEqual(['ivory', 'star']);
+    expect(gearFor(p, 'corgi')).toEqual({ die: 'star' });
+  });
+
+  it('turns into Genesis for whoever bought it when it was on sale, and only then', () => {
+    const old = { ...rich(5), v: 1, dice: ['ivory', 'jade', 'star'], loadout: { hero: null, die: 'star' } } as Parameters<typeof upgradeProfile>[0];
+    const now = upgradeProfile(old);
+    expect(now).toMatchObject({ v: 2, coins: 5, dice: ['ivory', 'jade', 'genesis'], loadout: { die: 'genesis' } });
+    giveGmDie(now);
+    expect(upgradeProfile(now).dice).toContain('star');
   });
 });
 

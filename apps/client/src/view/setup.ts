@@ -10,6 +10,7 @@ import { openShop } from './shop';
 import { TEAM, TEAMS, swapPartners, teamOfSeat } from './teams';
 import { MOOD_NAME, WORLD_NAME } from './voyage';
 import { say } from '../i18n';
+import { nickname, setNickname } from '../nickname';
 
 const DEFAULT_SEATS: (Seat & { on: boolean })[] = [
   { id: 'p1', name: 'Corgi', token: 'corgi', bot: false, on: true },
@@ -27,7 +28,6 @@ export interface OnlineSetup {
   focus?: boolean;
 }
 
-const NAME_KEY = 'dicenasty:name';
 const LEVEL_KEY = 'dicenasty:bot-level';
 const RULES_KEY = 'dicenasty:rules';
 const TEAMS_KEY = 'dicenasty:teams';
@@ -65,8 +65,6 @@ const backButton = (onBack: () => void): HTMLButtonElement => {
   b.addEventListener('click', onBack);
   return b;
 };
-export const savedName = (): string => localStorage.getItem(NAME_KEY) ?? '';
-
 /**
  * Start screen, in front of the island the match will be played at (`theme`; null when only the match itself decides).
  * "This device": name the explorers and choose who plays each: a person, a bot, or nobody.
@@ -84,8 +82,8 @@ export function renderSetup(
   let teams = previous ? previous.some((p) => p.team !== undefined) : localStorage.getItem(TEAMS_KEY) === '1';
   const seats = DEFAULT_SEATS.map((d) => {
     const prev = previous?.find((p) => p.id === d.id);
-    // A name that came from a hero doesn't stay behind when the hero is put away.
-    const borrowed = HERO_IDS.some((h) => cardName(h, 'mythic') === prev?.name);
+    // A name that came from the nickname or a hero doesn't stay behind when it is changed or the hero is put away.
+    const borrowed = prev?.name === nickname() || HERO_IDS.some((h) => cardName(h, 'mythic') === prev?.name);
     return prev ? { ...prev, ...(borrowed && { name: d.name }), on: true } : { ...d, on: previous ? false : d.on };
   });
   // Playing order: in 2v2 it decides who partners whom, so a rematch keeps the order it had.
@@ -106,8 +104,11 @@ export function renderSetup(
   const updates: (() => void)[] = [];
   const names: HTMLInputElement[] = [];
   let hero: { seat?: number; id?: HeroId } = {};
-  /** A seat's name; a hero goes by their own until the player types another. */
-  const called = (i: number): string => (hero.id && i === hero.seat && seats[i].name === DEFAULT_SEATS[i].name ? cardName(hero.id, 'mythic') : seats[i].name);
+  /** A seat's name. The player's own seat goes by their nickname, or by their hero's name without one. */
+  const called = (i: number): string => {
+    if (i !== hero.seat || seats[i].name !== DEFAULT_SEATS[i].name) return seats[i].name;
+    return nickname() || (hero.id ? cardName(hero.id, 'mythic') : seats[i].name);
+  };
   /** The first person in playing order uses this browser's card and die, and can change them here. */
   const dress = () => {
     const owner = order.find((i) => seats[i].on && !seats[i].bot);
@@ -120,7 +121,11 @@ export function renderSetup(
   const cards = seats.map((seat, i) => {
     const name = el('input', { class: 'crew-card__name', type: 'text', value: seat.name, maxlength: 12, 'aria-label': say`Player ${i + 1} name`, autocomplete: 'off', spellcheck: 'false' });
     name.addEventListener('focus', () => name.select());
-    name.addEventListener('input', () => (seat.name = name.value.trim() || DEFAULT_SEATS[i].name));
+    name.addEventListener('input', () => {
+      const own = i === hero.seat;
+      if (own) setNickname(name.value);
+      seat.name = (!own && name.value.trim()) || DEFAULT_SEATS[i].name;
+    });
     name.addEventListener('blur', () => (name.value = called(i)));
     names.push(name);
     // A match needs two players, so only the last two seats can stay empty.
@@ -244,10 +249,10 @@ export function renderSetup(
     ),
   );
 
-  const name = el('input', { type: 'text', maxlength: 12, value: savedName(), placeholder: say('Your name'), autocomplete: 'nickname' });
+  const name = el('input', { type: 'text', maxlength: 12, value: nickname(), placeholder: say('Your name'), autocomplete: 'nickname' });
   const playerName = () => {
     const value = name.value.trim();
-    localStorage.setItem(NAME_KEY, value);
+    setNickname(value);
     return value;
   };
   const create = el('button', { class: 'btn', type: 'button' }, say('CREATE A ROOM'));

@@ -347,7 +347,7 @@ function handleRoll(s: GameState, player: Player, aim?: Parity): void {
   s.turn.extraRoll = roll.doubles;
   if (roll.doubles) {
     s.turn.doubles += 1;
-    // Three in a row always end the streak; the Dynasty Star only spares its owner the island.
+    // Three in a row always end the streak; the dearest dice only spare their owner the island.
     if (s.turn.doubles >= 3) s.turn.extraRoll = false;
     if (s.turn.doubles >= 3 && !die.keepsRolling) {
       moveTo(s, player, CORNER.ISLAND, 'triple-doubles', false);
