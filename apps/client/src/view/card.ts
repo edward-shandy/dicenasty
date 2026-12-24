@@ -56,11 +56,39 @@ export const DIE_SCENE: Readonly<Record<DieId, { icon: string; line: string }>> 
 };
 /** The die on a small cut of its painting, for the list. */
 export const dieTile = (die: DieId): HTMLElement =>
-  el('span', { class: 'shop__stage', 'aria-hidden': 'true' }, el('img', { src: picture(`scenes/${die}-tile`), alt: '', draggable: 'false', decoding: 'async' }), gleamingDie(die));
+  el('span', { class: 'shop__stage', 'aria-hidden': 'true' }, el('img', { src: picture(`scenes/${die}-tile`), alt: '', draggable: 'false', decoding: 'sync' }), gleamingDie(die));
 
-/** The painting, with its dice standing in it. */
-export const dieScene = (die: DieId, dice: HTMLElement): HTMLElement =>
-  el('div', { class: 'shop__scene' }, el('div', { class: 'shop__painting' }, el('img', { src: picture(`scenes/${die}`), alt: '', draggable: 'false', decoding: 'async' }), dice));
+/** The big pictures of a die's page, kept once they are here, so going back and forth never waits twice. */
+const art = new Map<DieId, { ready: boolean; done: Promise<void> }>();
+
+/** Fetches and decodes the pictures of a die's page ahead of time. */
+export function loadDieArt(die: DieId): { ready: boolean; done: Promise<void> } {
+  const known = art.get(die);
+  if (known) return known;
+  const one = (src: string): Promise<void> => Object.assign(new Image(), { src }).decode();
+  const entry = {
+    ready: false,
+    done: Promise.all([one(picture(`scenes/${die}`)), one(picture(`dice/${die}-pair`))]).then(
+      () => void (entry.ready = true),
+      // Offline: the next visit asks again, and the soft colours stay until then.
+      () => void art.delete(die),
+    ),
+  };
+  art.set(die, entry);
+  return entry;
+}
+
+/**
+ * The painting, with its dice standing in it. Until both are here a soft copy of the small picture holds the place;
+ * with the painting `before` it at hand, the new one fades in over that.
+ */
+export function dieScene(die: DieId, dice: HTMLElement, before: Element | null): HTMLElement {
+  const { ready, done } = loadDieArt(die);
+  const painting = el('div', { class: ['shop__painting', !ready && 'is-waiting'] }, el('img', { src: picture(`scenes/${die}`), alt: '', draggable: 'false', decoding: 'sync' }), dice);
+  void done.then(() => painting.classList.remove('is-waiting'));
+  if (ready && before) setTimeout(() => before.remove(), 500);
+  return el('div', { class: 'shop__scene', style: `--soft:url("${picture(`scenes/${die}-tile`)}")` }, ready ? before as HTMLElement | null : null, painting);
+}
 
 export const GRADE_NAME: Record<Grade, string> = { rare: say('Rare'), epic: say('Epic'), legend: say('Legend'), mythic: say('Mythic') };
 export const stars = (grade: Grade): string => '★'.repeat(GRADES.indexOf(grade) + 1);
