@@ -117,7 +117,7 @@ async function startGame(seats: Seat[], seed = randomSeed()): Promise<void> {
   const make3D = await loadBoard3D(seed, PATIENCE_MS, TRIP_MS, seats.map((s) => s.gear), () => true);
   // The player went somewhere else while the match was loading.
   if (mine !== trips) return;
-  const game = new Game(host, seats, seed, make3D, (s, sd) => void startGame(s, sd), showSetup);
+  const game = new Game(host, seats, seed, make3D, (s, sd) => void startGame(s, sd), showSetup, showHub);
   current = game;
   expose(game);
   menu.setContext({ board: game.boardView, auto: game.auto, leave: { label: say('Leave game'), run: showHub } });
@@ -254,13 +254,13 @@ function joinRoom(code: string, name: string): void {
       const seat = lastRoom?.seats.find((s) => s.id === p.id);
       return { id: p.id, name: p.name, token: p.token, bot: seat?.kind === 'bot', gear: p.gear, you: p.id === you, team: p.team };
     });
-    const g = new Game(host, seats, first.state.seed, make3D, () => {}, () => {}, {
+    const g = new Game(host, seats, first.state.seed, make3D, () => {}, () => {}, leave, {
       you,
       initial: first.state,
       send: (action) => net.send({ t: 'action', action }),
       setAuto: (on) => net.send({ t: 'auto', on }),
       onAgain: (on) => net.send({ t: 'rematch', on }),
-      onLobby: () => net.send({ t: 'lobby' }),
+      onRoom: () => net.send({ t: 'lobby' }),
       emote: (emote) => net.send({ t: 'emote', emote }),
       onLeave: leave,
     });
@@ -301,7 +301,7 @@ function joinRoom(code: string, name: string): void {
   };
   net.onEmote = (from, emote) => void game?.then((g) => g.showEmote(from, emote));
   net.onReward = (reward) => {
-    wallet.setCoins(reward.coins);
+    wallet.paid(reward);
     void game?.then((g) => g.setReward(reward));
   };
   net.onError = (message) => void game?.then((g) => g.rejected(message));
