@@ -171,8 +171,13 @@ describe('card luck', () => {
 });
 
 describe('dice', () => {
-  it('Lava and Dynasty Star pay for doubles', () => {
-    for (const die of ['lava', 'star'] as const) {
+  it("the game master's die is a grander show, not a stronger die", () => {
+    const { luck, doubleCash, keepsRolling, aim, bail } = DICE.gm;
+    expect({ luck, doubleCash, keepsRolling, aim, bail }).toEqual({ luck: DICE.star.luck, doubleCash: DICE.star.doubleCash, keepsRolling: DICE.star.keepsRolling, aim: DICE.star.aim, bail: DICE.star.bail });
+  });
+
+  it('Lava, Dynasty Star and Game Master pay for doubles', () => {
+    for (const die of ['lava', 'star', 'gm'] as const) {
       const s = geared({ die });
       const next = act(rigged(s, 2, 2), { type: 'ROLL' });
       expect(next.events).toContainEqual({ type: 'DIE_BONUS', playerId: 'p1', die, amount: DICE[die].doubleCash });

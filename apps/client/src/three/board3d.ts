@@ -3,6 +3,7 @@ import { sound } from '../audio/sound';
 import { BOARD, allied, isCountry, tileAt, wondersOwned } from '@dicenasty/engine';
 import type { DieId, GameState, PlayerId } from '@dicenasty/engine';
 import { TOKEN_COLOR } from '../format';
+import { outfitUrl } from '../view/card';
 import { el, reducedMotion, scaled, sleep } from '../view/dom';
 import type { BoardRenderer, Purse } from '../view/renderer';
 import { BOARD_SIZE, CORNER, GAP, TILE_HEIGHT, TILE_RECTS } from './layout';
@@ -19,9 +20,10 @@ import type { Mood, Theme } from './theme';
 import { TileLabels } from './labels';
 import { TEAM } from '../view/teams';
 import { DIE_SIZE, FACE_VALUES, StarShow, makeDie } from './dice';
-import { Hero } from './hero';
+import { GM_DOUBLE_MS, GmShow } from './gmShow';
+import { Hero, hasFigure } from './hero';
 import type { Ending } from './hero';
-import { GOLD, building, cachedMaterials, mat, token, wonder } from './models';
+import { GOLD, building, cachedMaterials, mat, standee, token, wonder } from './models';
 import { release } from './release';
 import { LOT, TileFace, loadFlag } from './textures';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -218,7 +220,7 @@ export class Board3D implements BoardRenderer {
   /** Every kind of die thrown so far, one pair each. */
   private readonly diceKinds = new Map<DieId, THREE.Object3D[]>();
   private readonly diceRest: THREE.Quaternion[] = [];
-  private starShow: StarShow | null = null;
+  private readonly shows = new Map<'star' | 'gm', StarShow>();
   private liftAt = 0;
   private readonly diceAnim: (DieAnim | null)[] = [null, null];
   private readonly particles: Particle[] = [];
@@ -600,7 +602,8 @@ export class Board3D implements BoardRenderer {
         view = { group: token(p.token, p.team === undefined ? undefined : TEAM[p.team].color), hop: null, out: false, hero: null, end: null, shares: false };
         // Classic matches switch the abilities off, not the looks.
         const hero = p.gear?.hero;
-        if (hero) {
+        if (hero && !hasFigure(hero)) standee(view.group, outfitUrl(hero)!);
+        else if (hero) {
           const { group } = view;
           // Until the figure has arrived, the explorer's face stands in for it.
           view.hero = new Hero(hero, TOKEN_COLOR[p.token], () => group.getObjectByName('face')?.removeFromParent());
@@ -714,7 +717,7 @@ export class Board3D implements BoardRenderer {
   async rollDice(values: [number, number], kind: DieId = 'ivory'): Promise<void> {
     const ms = reducedMotion() ? 80 : 1_250;
     this.useDice(kind);
-    const show = kind === 'star' && !reducedMotion() ? this.stars() : null;
+    const show = (kind === 'star' || kind === 'gm') && !reducedMotion() ? this.show(kind) : null;
     show?.throw();
     values.forEach((v, i) => {
       const base = diceSpot(i);
@@ -741,30 +744,34 @@ export class Board3D implements BoardRenderer {
     await sleep(ms * 0.62);
     if (this.gone) return;
     show.land();
-    this.dimAround(values[0] === values[1] ? 2_100 : 900, values[0] === values[1]);
+    const double = values[0] === values[1];
+    if (kind === 'gm') sound.play('fortune');
+    this.dimAround(double ? (kind === 'gm' ? GM_DOUBLE_MS + 700 : 2_100) : kind === 'gm' ? 1_300 : 900, double ? (kind === 'gm' ? 'ROYAL DOUBLE!' : 'DOUBLE!') : '', kind === 'gm');
     await sleep(ms * 0.38 + 260);
-    if (values[0] !== values[1] || this.gone) return;
+    if (!double || this.gone) return;
     show.supernova();
     sound.play('festival');
     this.liftAt = performance.now();
-    await sleep(LIFT_MS + 150);
+    await sleep(kind === 'gm' ? GM_DOUBLE_MS : LIFT_MS + 150);
   }
 
-  private stars(): StarShow {
-    if (!this.starShow) {
-      this.starShow = new StarShow(diceSpot(0).add(diceSpot(1)).multiplyScalar(0.5));
-      this.scene.add(this.starShow.group);
+  private show(kind: 'star' | 'gm'): StarShow {
+    let show = this.shows.get(kind);
+    if (!show) {
+      const centre = diceSpot(0).add(diceSpot(1)).multiplyScalar(0.5);
+      this.shows.set(kind, (show = kind === 'gm' ? new GmShow(centre) : new StarShow(centre)));
+      this.scene.add(show.group);
     }
-    return this.starShow;
+    return show;
   }
 
-  /** The Dynasty Star's stage: the board goes dark around the dice, and a double gets its word. */
-  private dimAround(ms: number, double: boolean): void {
+  /** The stage of the grand dice: the board goes dark around them, and a double gets its word. */
+  private dimAround(ms: number, word: string, royal: boolean): void {
     const { x, y } = this.screenPoint(0.15, 0.4, 0.15);
     const stage = document.createElement('div');
-    stage.className = 'star-stage';
+    stage.className = `star-stage${royal ? ' star-stage--gm' : ''}`;
     stage.style.cssText = `--x:${x.toFixed(0)}px;--y:${y.toFixed(0)}px;--ms:${scaled(ms).toFixed(0)}ms`;
-    if (double) stage.append(Object.assign(document.createElement('b'), { textContent: 'DOUBLE!' }));
+    if (word) stage.append(Object.assign(document.createElement('b'), { textContent: word }));
     this.el.append(stage);
     void sleep(ms).then(() => stage.remove());
   }
@@ -1319,7 +1326,7 @@ export class Board3D implements BoardRenderer {
       });
       if (k >= 1) this.liftAt = 0;
     }
-    this.starShow?.update(now, this.dice, this.camera, (this.renderer.domElement.height / 2) * this.camera.projectionMatrix.elements[5]);
+    for (const show of this.shows.values()) show.update(now, this.dice, this.camera, (this.renderer.domElement.height / 2) * this.camera.projectionMatrix.elements[5]);
 
     for (const [index, b] of this.buildings) {
       if (!b.appear) continue;

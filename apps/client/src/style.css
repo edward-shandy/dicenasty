@@ -6376,9 +6376,9 @@ body:has(.results:not([hidden]), .knockout) .rail {
   .player__face img, .player.is-close .player__reach, .pin--crown, .reach, .reach *, .emote, .emote img, .emotes { animation: none; }
   .emote { opacity: 1; }
 }
-/* The four buttons of an online match keep to one line of short words under PLAY AGAIN on an upright phone. */
+/* The four buttons keep to one line of short words under PLAY AGAIN on an upright phone. */
 @media (max-width: 560px) {
-  .results__actions--room .wide { display: none; }
+  .results__actions--four .wide { display: none; }
 }
 /* Two teams side by side leave no room for the word: the tick sits on the face. */
 @media (max-height: 500px) and (orientation: landscape) {
@@ -6707,9 +6707,11 @@ button.shop__slot { cursor: pointer; }
 .shop__about .perkbox { justify-self: stretch; padding: 8px 12px 10px; box-shadow: 0 0 0 2px #f0dfb8; }
 .shop__about .perkbox p { font-size: 14px; }
 .shop__about .perkbox b { font-size: 16px; }
-.shop__die[data-die='star'] { grid-column: 1 / -1; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); background: radial-gradient(circle at 26% 44%, #8a35ea, #1c0d55 68%); color: #fff; }
-.shop__die[data-die='star'] > img { width: min(100%, 48vh); margin: auto; }
-.shop__die[data-die='star'] h3 { font-size: 32px; }
+.shop__die:is([data-die='star'], [data-die='gm']) { grid-column: 1 / -1; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); background: radial-gradient(circle at 26% 44%, #8a35ea, #1c0d55 68%); color: #fff; }
+.shop__die:is([data-die='star'], [data-die='gm']) > img { width: min(100%, 48vh); margin: auto; }
+.shop__die:is([data-die='star'], [data-die='gm']) h3 { font-size: 32px; }
+.shop__die[data-die='gm'] { background: conic-gradient(from 210deg at 26% 46%, #2a0f05, #6a3d00, #12324a, #3a1260, #5a1030, #2a0f05); box-shadow: 0 0 0 3px #ffe9a8, 0 0 34px rgb(255 206 90 / 0.55); }
+.gm__die { width: 40px; margin: -8px 8px -8px -4px; vertical-align: middle; }
 .shop__buy .coin,
 .shop__buy .shard,
 .reveal__buttons .shard,
@@ -6772,8 +6774,8 @@ button.shop__slot { cursor: pointer; }
   .shop__body[data-tab='dice'] { grid-template-columns: minmax(0, 1fr); }
   .shop__body[data-tab='cards'] { grid-template-columns: 1fr 1fr; gap: 20px 22px; }
   .shop__row:first-child .shop__cards { grid-template-columns: 1fr 1fr; }
-  .shop__die[data-die='star'] { grid-template-columns: minmax(0, 1fr); }
-  .shop__die[data-die='star'] > img { width: min(100%, 300px); }
+  .shop__die:is([data-die='star'], [data-die='gm']) { grid-template-columns: minmax(0, 1fr); }
+  .shop__die:is([data-die='star'], [data-die='gm']) > img { width: min(100%, 300px); }
   .shop__die { grid-template-columns: 88px minmax(0, 1fr); }
   .detail .shop__sheetbody { grid-template-columns: minmax(0, 400px); justify-items: center; gap: 18px; }
   .detail .gcard { width: min(230px, 36vh); }
@@ -6854,6 +6856,7 @@ button.crew-card__gear:focus-visible { outline: 3px solid var(--ink); outline-of
 .luck__band { position: absolute; inset: 16% -4% 12%; border-block: 5px solid #ffe27a; background: repeating-linear-gradient(115deg, rgb(255 255 255 / 0.12) 0 26px, transparent 26px 74px), linear-gradient(90deg, var(--deep), var(--glow) 70%, color-mix(in srgb, var(--glow) 40%, #fff)); box-shadow: 0 12px 34px rgb(0 0 0 / 0.45); rotate: -4deg; animation: band-in 340ms var(--ease-out) backwards; }
 [data-who='die-ice'] { --glow: #3f9be8; --deep: #0c2a6b; }
 [data-who='die-lava'] { --glow: #ff6a1c; --deep: #4a0a0c; }
+[data-who='die-gm'] { --glow: #ffc23a; --deep: #3a1a00; }
 [data-who='die-star'] { --glow: #a24bff; --deep: #1c0d55; }
 [data-who='die-jade'] { --glow: #1fae7c; --deep: #07382c; }
 @keyframes band-in { from { transform: translateX(-102%); } }
@@ -6868,8 +6871,11 @@ button.crew-card__gear:focus-visible { outline: 3px solid var(--ink); outline-of
 
 /* Dynasty Star: the table goes dark around the throw, and a double lights it up. */
 .star-stage { position: absolute; inset: 0; z-index: 3; background: radial-gradient(circle at var(--x) var(--y), transparent 60px, rgb(14 6 52 / 0.62) min(46%, 420px)); animation: star-stage var(--ms) ease-in-out both; pointer-events: none; }
+.star-stage--gm { background: radial-gradient(circle at var(--x) var(--y), transparent 70px, rgb(20 8 2 / 0.72) min(48%, 460px)); }
 @keyframes star-stage { 0%, 100% { opacity: 0; } 14%, 82% { opacity: 1; } }
 .star-stage b { position: absolute; top: var(--y); left: var(--x); translate: -50% -230%; color: #fff; font: 400 clamp(34px, 9vmin, 84px) / 1 var(--font-display); text-shadow: 0 4px 0 #4a1590, 0 0 34px #ffd76a; animation: star-word calc(var(--ms) * 0.55) cubic-bezier(0.2, 1.4, 0.4, 1) calc(var(--ms) * 0.45) both; }
+/* Below the dice, for the crown hangs above them. */
+.star-stage--gm b { translate: -50% 95%; font-size: clamp(38px, 11vmin, 104px); white-space: nowrap; background: linear-gradient(#fffbe6 20%, #ffd95e 52%, #e08a10 80%); background-clip: text; color: transparent; text-shadow: none; filter: drop-shadow(0 4px 0 #5a2c00) drop-shadow(0 0 26px #ffcf5a); }
 @keyframes star-word { 0% { opacity: 0; transform: scale(2.2); } 28%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; transform: scale(1.1); } }
 
 /* The flat board's dice wear their colours too. */
@@ -6877,7 +6883,8 @@ button.crew-card__gear:focus-visible { outline: 3px solid var(--ink); outline-of
 .dice[data-die='ice'] .die { background: linear-gradient(#f2fbff, #8ccdf4); }
 .dice[data-die='lava'] .die { background: linear-gradient(#ff8a3a, #a3170f); }
 .dice[data-die='star'] .die { background: linear-gradient(#9b5bff, #27106e); }
-.dice:is([data-die='jade'], [data-die='lava'], [data-die='star']) .die span.on { background: #fff3c0; }
+.dice[data-die='gm'] .die { background: conic-gradient(#ff5d73, #ffc23f, #7ddc5a, #3fc7ff, #b07bff, #ff5d73); box-shadow: 0 0 0 3px #ffd970, 0 0 22px #ffcf5a; }
+.dice:is([data-die='jade'], [data-die='lava'], [data-die='star'], [data-die='gm']) .die span.on { background: #fff3c0; }
 .token__body img { display: block; width: 92%; height: 92%; }
 
 @media (prefers-reduced-motion: reduce) {

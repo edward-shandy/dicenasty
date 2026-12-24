@@ -1,6 +1,6 @@
 import { BUILDINGS, preloadKit } from './kit';
 import type { HeroId } from '@dicenasty/engine';
-import { loadHero } from './hero';
+import { hasFigure, loadHero } from './hero';
 import type { Theme } from './theme';
 import { CORNERS, WONDERS, expectWorld, loadHeights, loadModel } from './world';
 
@@ -24,7 +24,7 @@ export function loadMatch(theme: Theme | null, heroes: readonly HeroId[] = []): 
   const islands = theme ? [theme, ...islets] : [];
   if (theme) expectWorld(theme);
   const land = Promise.all(islands.map(loadHeights));
-  const first = Promise.all([loadModel('frame'), ...CORNERS.map(loadModel), theme && loadModel(theme), ...heroes.map(loadHero)]);
+  const first = Promise.all([loadModel('frame'), ...CORNERS.map(loadModel), theme && loadModel(theme), ...heroes.filter(hasFigure).map(loadHero)]);
   const rest = first.then(() =>
     Promise.all([preloadKit(BUILDINGS), ...WONDERS.map(loadModel), ...islets.map(loadModel), ...(['cruise', 'yacht', 'cloud', 'balloon', 'gull', 'dolphin', 'plane', 'gondola'] as const).map(loadModel)]),
   );

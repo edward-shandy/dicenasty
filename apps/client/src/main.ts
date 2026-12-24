@@ -112,7 +112,7 @@ async function startGame(seats: Seat[], seed = randomSeed()): Promise<void> {
   const make3D = await loadBoard3D(seed, PATIENCE_MS, TRIP_MS, seats.map((s) => s.gear), () => true);
   // The player went somewhere else while the match was loading.
   if (mine !== trips) return;
-  const game = new Game(host, seats, seed, make3D, (s, sd) => void startGame(s, sd), showSetup);
+  const game = new Game(host, seats, seed, make3D, (s, sd) => void startGame(s, sd), showSetup, showHome);
   current = game;
   expose(game);
   menu.setContext({ board: game.boardView, auto: game.auto, leave: { label: 'Leave game', run: () => showHome() } });
@@ -238,7 +238,7 @@ function joinRoom(code: string, name: string): void {
       const seat = lastRoom?.seats.find((s) => s.id === p.id);
       return { id: p.id, name: p.name, token: p.token, bot: seat?.kind === 'bot', gear: p.gear, you: p.id === you, team: p.team };
     });
-    const g = new Game(host, seats, first.state.seed, make3D, () => {}, () => {}, {
+    const g = new Game(host, seats, first.state.seed, make3D, () => {}, () => {}, leave, {
       you,
       initial: first.state,
       send: (action) => net.send({ t: 'action', action }),

@@ -11,6 +11,7 @@ import {
   GIFT_MAX,
   gearFor,
   giveCoins,
+  giveGmDie,
   newProfile,
   newProfileCode,
   openPack,
@@ -22,7 +23,7 @@ import {
   showProfileCode,
   splitCard,
 } from '../src';
-import type { Profile } from '../src';
+import type { CardId, Profile } from '../src';
 
 const DAY = 86_400_000;
 const NOON = Date.UTC(2026, 11, 23, 12);
@@ -69,7 +70,7 @@ describe('packs', () => {
   it('bring a Mythic within 80, and start counting again after one', () => {
     const p = rich();
     for (let i = 1; i < PACK.mythicWithin; i++) expect(splitCard(openPack(p, () => 0.99).card).grade).toBe('rare');
-    expect(openPack(p, () => 0.99).card).toBe('hana-mythic');
+    expect(openPack(p, () => 0.99).card).toMatch(/-mythic$/);
     expect(p.dry).toBe(0);
     expect(splitCard(openPack(p, () => 0.99).card).grade).toBe('rare');
   });
@@ -87,8 +88,8 @@ describe('packs', () => {
   });
 
   it('never hold a hero without art, by pack or by shards', () => {
-    expect(CARDS).toHaveLength(13);
-    expect(why(() => craft({ ...rich(), shards: 1e6 }, 'raka-mythic'))).toBe('unknown');
+    expect(CARDS).toHaveLength(16);
+    expect(why(() => craft({ ...rich(), shards: 1e6 }, 'raka-legend' as CardId))).toBe('unknown');
   });
 });
 
@@ -147,6 +148,24 @@ describe('recovery codes', () => {
     expect(code).toMatch(PROFILE_CODE);
     expect(readProfileCode(` ${showProfileCode(code).toLowerCase()} `)).toBe(code);
     for (const bad of ['', 'ABCD', undefined, 7, `${code}A`]) expect(readProfileCode(bad)).toBeNull();
+  });
+});
+
+describe("the game master's die", () => {
+  it("can't be bought or worn without the game master", () => {
+    const p = rich();
+    expect(why(() => runProfile(p, 'die', { die: 'gm' }, () => 0, NOON))).toBe('unknown');
+    expect(why(() => runProfile(p, 'equip', { loadout: { die: 'gm' } }, () => 0, NOON))).toBe('locked');
+    expect(p).toEqual(rich());
+  });
+
+  it('is in hand at once, and only once', () => {
+    const p = rich(50);
+    giveGmDie(p);
+    giveGmDie(p);
+    expect(p.dice).toEqual(['ivory', 'gm']);
+    expect(gearFor(p, 'corgi')).toEqual({ die: 'gm' });
+    expect(p.coins).toBe(50);
   });
 });
 

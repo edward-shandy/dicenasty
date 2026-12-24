@@ -1,6 +1,9 @@
 /** Bytes of every model in `public/models`, by path; written in by vite.config.ts. */
 declare const __MODEL_SIZES__: Record<string, number>;
 
+/** Whether this model is in the game yet. */
+export const hasModel = (path: string): boolean => path in __MODEL_SIZES__;
+
 const got = new Map<string, number>();
 
 export const reportDownload = (path: string, bytes: number): void => void got.set(path, bytes);

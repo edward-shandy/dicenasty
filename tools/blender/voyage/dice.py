@@ -1,6 +1,6 @@
 """Pictures of the dice for the shop (apps/client/src/assets/dice). In a match three/dice.ts draws them.
 
-    blender -b --factory-startup --python tools/blender/voyage/dice.py -- OUT_DIR WIDTH HEIGHT SAMPLES hero ivory jade ice lava
+    blender -b --factory-startup --python tools/blender/voyage/dice.py -- OUT_DIR WIDTH HEIGHT SAMPLES hero gm ivory jade ice lava
 """
 import math, os, sys
 import bpy
@@ -46,11 +46,33 @@ def nebula(seed):
     return m
 
 
-def die(at, rot, seed=0, size=1.0):
+def diamond(seed):
+    """Black diamond with every colour of fire in it: the game master's die."""
+    m, t = nodes("diamond")
+    tc = N(t, "TexCoord")
+    mp = N(t, "Mapping")
+    mp.inputs["Location"].default_value = (seed * 2.3, seed * 1.1, seed * 0.7)
+    link(t, tc.outputs["Object"], mp.inputs[0])
+    n = N(t, "TexNoise", inp={"Scale": 1.3, "Detail": 2.0, "Roughness": 0.45, "Distortion": 1.4})
+    link(t, mp.outputs[0], n.inputs["Vector"])
+    ramp = N(t, "ValToRGB")
+    e = ramp.color_ramp.elements
+    e[0].position, e[0].color = 0.30, lin("#06040f")
+    e[1].position, e[1].color = 0.72, lin("#06040f")
+    for at, c in ((0.405, "#080512"), (0.425, "#ff2f62"), (0.445, "#080512"), (0.475, "#0a0614"), (0.495, "#ffb02e"), (0.515, "#0a0614"), (0.545, "#0a0614"), (0.565, "#1f9dff"), (0.585, "#0a0614"), (0.62, "#a03bff"), (0.65, "#080512")):
+        e.new(at).color = lin(c)
+    link(t, n.outputs["Fac"], ramp.inputs[0])
+    p = N(t, "BsdfPrincipled", inp={"Base Color": lin("#05030c"), "Roughness": 0.05, "Coat Weight": 1.0, "Coat Roughness": 0.02, "Emission Strength": 1.8})
+    link(t, ramp.outputs[0], p.inputs["Emission Color"])
+    link(t, p.outputs[0], N(t, "OutputMaterial").inputs[0])
+    return m
+
+
+def die(at, rot, seed=0, size=1.0, gm=False):
     root = bpy.data.objects.new("die", None)
     bpy.context.collection.objects.link(root)
     gold = bit("rich gold", "#ffae22", 0.17, metal=1.0)
-    b = add(root, box(1, 1, 1, 0.002), nebula(seed), False)
+    b = add(root, box(1, 1, 1, 0.002), diamond(seed) if gm else nebula(seed), False)
     b.location = (0, 0, -0.5)
     bv = b.modifiers.new("b", "BEVEL")
     bv.width, bv.segments = 0.09, 6
@@ -62,7 +84,7 @@ def die(at, rot, seed=0, size=1.0):
             for p1, p2 in ((((-q, a * q, c * q), (q, a * q, c * q))), ((a * q, -q, c * q), (a * q, q, c * q)), ((a * q, c * q, -q), (a * q + 1e-4, c * q, q))):
                 add(root, tube([p1, tuple((np.array(p1) + np.array(p2)) / 2), p2], [w] * 3, 14), gold)
             for d in (-1, 1):
-                add(root, ball((a * q, c * q, d * q), 0.088), gold)
+                add(root, ball((a * q, c * q, d * q), 0.12, n=4) if gm else ball((a * q, c * q, d * q), 0.088), gold)
     # Pips sit in golden cups and glow; the 1 is the crown of the game.
     lit = bit("pip light", "#ffd98a", 0.2, glow=1.9)
     faces = {1: ((1, 0, 0), (0, 0, 1), (0, -1, 0)), 2: ((0, 1, 0), (0, 0, 1), (1, 0, 0)), 3: ((1, 0, 0), (0, 1, 0), (0, 0, 1)), 4: ((1, 0, 0), (0, -1, 0), (0, 0, -1)), 5: ((0, -1, 0), (0, 0, 1), (-1, 0, 0)), 6: ((-1, 0, 0), (0, 0, 1), (0, 1, 0))}
@@ -178,6 +200,10 @@ for what in args[4:]:
     elif what == "hero":
         die((-0.72, 0.1, 0.0), (18, -8, 32), 0)
         die((0.72, -0.15, 0.18), (-24, 20, -28), 3)
+        camera((0, -6.5, 1.5), (0, 0, 0.05), 74)
+    elif what == "gm":
+        die((-0.72, 0.1, 0.0), (18, -8, 32), 1, gm=True)
+        die((0.72, -0.15, 0.18), (-24, 20, -28), 4, gm=True)
         camera((0, -6.5, 1.5), (0, 0, 0.05), 74)
     elif what == "throw":
         a, b = arc((-3.4, -1.6, 0.4), (0.1, -0.1, 1.05), 0.55), arc((-3.0, -2.6, 0.2), (1.15, -0.9, 0.75), 0.6)

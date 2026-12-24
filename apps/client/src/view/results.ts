@@ -97,14 +97,16 @@ const button = (label: string | Node, kind: string, onClick: () => void): HTMLBu
 export interface ResultActions {
   /** Plays again; online it says ready, or takes that back. */
   again: (on: boolean) => void;
-  leave: { label: string; run: () => void };
+  /** Another crew; missing online, where going home already leaves the room. */
+  setup?: { label: string; run: () => void };
+  home: () => void;
   /** Online: back to the lobby with everyone, for the host. */
   lobby?: () => void;
 }
 
-/** A button whose second word gives way on low screens, where there is room for one only. */
+/** A button that keeps only its last word, or all but that one, on low screens. */
 const short = (label: string, drop: 'first' | 'last', onClick: () => void): HTMLButtonElement => {
-  const at = drop === 'first' ? label.indexOf(' ') + 1 : label.lastIndexOf(' ');
+  const at = label.lastIndexOf(' ') + Number(drop === 'first');
   const [a, b] = [label.slice(0, at), label.slice(at)];
   const node = button(drop === 'first' ? el('span', {}, el('span', { class: 'wide' }, a), b) : el('span', {}, a, el('span', { class: 'wide' }, b)), 'btn--ghost', onClick);
   node.setAttribute('aria-label', label);
@@ -184,7 +186,7 @@ export class Results {
                 }),
               )
             : null,
-          el('div', { class: ['results__actions', actions.lobby && 'results__actions--room'] }, this.again, this.lobby, actions.lobby ? short(actions.leave.label, 'last', actions.leave.run) : button(actions.leave.label, 'btn--ghost', actions.leave.run), view),
+          el('div', { class: 'results__actions results__actions--four' }, this.again, short('BACK TO HOME', 'first', actions.home), this.lobby, actions.setup ? short(actions.setup.label, 'last', actions.setup.run) : null, view),
         ),
       ),
     );

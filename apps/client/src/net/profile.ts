@@ -107,9 +107,18 @@ class Wallet {
 
   /** Coins from the game master. The key goes to the server and is not kept here. */
   async gift(key: string, coins: number): Promise<void> {
+    await this.fromGm('coins', { key, coins });
+  }
+
+  /** The game master's own die, ready to throw. */
+  async gmDie(key: string): Promise<void> {
+    await this.fromGm('die', { key });
+  }
+
+  private async fromGm(what: 'coins' | 'die', body: object): Promise<void> {
     if (!this.code) await this.open();
     const code = this.code!;
-    this.keep(code, (await post('/api/gm/coins', { key, code, coins })).profile);
+    this.keep(code, (await post(`/api/gm/${what}`, { ...body, code })).profile);
   }
 
   /** Brings back the profile behind a recovery code, in place of the one here. */

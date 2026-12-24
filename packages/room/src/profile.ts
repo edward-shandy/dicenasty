@@ -7,8 +7,8 @@ export type CardId = `${CharacterId}-${Grade}`;
 export const TOKEN_IDS = Object.keys(SKILL_OF) as TokenId[];
 const TOKEN_GRADES = ['rare', 'epic', 'legend'] as const;
 
-/** Heroes that already have their art and piece; the others are announced but can't be won yet. */
-export const READY_HEROES: readonly HeroId[] = ['hana'];
+/** Heroes that already have their art; any others are announced but can't be won yet. */
+export const READY_HEROES: readonly HeroId[] = ['hana', 'kai', 'sari', 'raka'];
 
 /** Every card that can be won right now. */
 export const CARDS: readonly CardId[] = [...TOKEN_IDS.flatMap((t) => TOKEN_GRADES.map((g): CardId => `${t}-${g}`)), ...READY_HEROES.map((h): CardId => `${h}-mythic`)];
@@ -18,8 +18,8 @@ export const splitCard = (id: CardId): { character: CharacterId; grade: Grade } 
   return { character, grade };
 };
 
-/** Dice are bought, never drawn. */
-export const DIE_PRICE: Readonly<Record<DieId, number>> = { ivory: 0, jade: 800, ice: 1_500, lava: 3_000, star: 20_000 };
+/** Dice are bought, never drawn. The game master's isn't for sale. */
+export const DIE_PRICE: Readonly<Record<Exclude<DieId, 'gm'>, number>> = { ivory: 0, jade: 800, ice: 1_500, lava: 3_000, star: 20_000 };
 
 export const PACK = {
   price: 300,
@@ -129,7 +129,7 @@ function pay(p: Profile, coins: number): void {
 }
 
 export function buyDie(p: Profile, die: DieId): void {
-  if (!DIE_IDS.includes(die)) throw new ProfileRuleError('unknown');
+  if (!DIE_IDS.includes(die) || die === 'gm') throw new ProfileRuleError('unknown');
   if (p.dice.includes(die)) throw new ProfileRuleError('owned');
   pay(p, DIE_PRICE[die]);
   p.dice.push(die);
@@ -218,6 +218,12 @@ export const GIFT_MAX = 1_000_000;
 export function giveCoins(p: Profile, coins: unknown): void {
   if (typeof coins !== 'number' || !Number.isInteger(coins) || coins < 1 || coins > GIFT_MAX) throw new ProfileRuleError('unknown');
   p.coins += coins;
+}
+
+/** The game master's own die, put in their hand at once. The server checks the key before it calls this. */
+export function giveGmDie(p: Profile): void {
+  if (!p.dice.includes('gm')) p.dice.push('gm');
+  p.loadout.die = 'gm';
 }
 
 // ---------------------------------------------------------------- the recovery code

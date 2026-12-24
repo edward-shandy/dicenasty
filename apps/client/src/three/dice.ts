@@ -155,6 +155,29 @@ function lava(value: number): THREE.Material {
   return new THREE.MeshStandardMaterial({ map: texture(rock.c), emissiveMap: texture(fire.c), emissive: '#ffffff', emissiveIntensity: 1.5, roughness: 0.6 });
 }
 
+/** A pip that glows in a golden setting. */
+function cup(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  disc(ctx, x, y, r * 1.35, '#7a4408');
+  disc(ctx, x, y, r * 1.22, '#ffbe3c');
+  disc(ctx, x, y, r * 0.86, '#fff3c9');
+}
+
+/** The game's crown, in the middle of a face. */
+function crownLine(ctx: CanvasRenderingContext2D): void {
+  const at = (x: number, y: number): [number, number] => [SIZE * (0.5 + x * 1.15), SIZE * (0.5 - y * 1.15)];
+  const line: [number, number][] = [[-0.2, -0.16], [-0.25, 0.13], [-0.105, 0], [0, 0.2], [0.105, 0], [0.25, 0.13], [0.2, -0.16]];
+  ctx.lineJoin = 'round';
+  for (const [width, colour] of [[22, '#7a4408'], [15, '#ffc23f'], [5, '#fff0b8']] as const) {
+    ctx.beginPath();
+    line.forEach(([x, y], i) => (i ? ctx.lineTo(...at(x, y)) : ctx.moveTo(...at(x, y))));
+    ctx.closePath();
+    ctx.lineWidth = width;
+    ctx.strokeStyle = colour;
+    ctx.stroke();
+  }
+  for (const i of [1, 3, 5]) cup(ctx, ...at(line[i][0], line[i][1] + 0.02), 11);
+}
+
 /** The night sky the Dynasty Star is made of; the 1 is the game's crown. */
 function star(value: number): THREE.Material {
   const { c, ctx } = canvas();
@@ -166,31 +189,80 @@ function star(value: number): THREE.Material {
     );
   });
   for (let k = 0; k < 60; k++) disc(ctx, hash(k, value, 11) * SIZE, hash(k, value, 12) * SIZE, 0.6 + hash(k, value, 13) ** 4 * 2.6, '#ffffff');
-  const cup = (x: number, y: number, r: number) => {
-    disc(ctx, x, y, r * 1.35, '#7a4408');
-    disc(ctx, x, y, r * 1.22, '#ffbe3c');
-    disc(ctx, x, y, r * 0.86, '#fff3c9');
-  };
-  if (value === 1) {
-    const at = (x: number, y: number): [number, number] => [SIZE * (0.5 + x * 1.15), SIZE * (0.5 - y * 1.15)];
-    const line: [number, number][] = [[-0.2, -0.16], [-0.25, 0.13], [-0.105, 0], [0, 0.2], [0.105, 0], [0.25, 0.13], [0.2, -0.16]];
-    ctx.lineJoin = 'round';
-    for (const [width, colour] of [[22, '#7a4408'], [15, '#ffc23f'], [5, '#fff0b8']] as const) {
-      ctx.beginPath();
-      line.forEach(([x, y], i) => (i ? ctx.lineTo(...at(x, y)) : ctx.moveTo(...at(x, y))));
-      ctx.closePath();
-      ctx.lineWidth = width;
-      ctx.strokeStyle = colour;
-      ctx.stroke();
-    }
-    for (const i of [1, 3, 5]) cup(...at(line[i][0], line[i][1] + 0.02), 11);
-  } else pips(ctx, value, (x, y, r) => cup(x, y, r * 0.95));
+  if (value === 1) crownLine(ctx);
+  else pips(ctx, value, (x, y, r) => cup(ctx, x, y, r * 0.95));
   const map = texture(c);
   return new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: '#ffffff', emissiveIntensity: 0.62, roughness: 0.16, metalness: 0.1 });
 }
 
-/** Golden bars along the edges and a ball on each corner. */
-function frame(): THREE.Mesh {
+/** Seconds, for the light that runs through the game master's die. */
+const clock = { value: 0 };
+
+/** Black diamond with fire of every colour moving inside it; the 1 is the crown. */
+function gm(value: number): THREE.Material {
+  const { c, ctx } = canvas();
+  paintSoft(ctx, 96, (x, y) => ramp([[0.2, 8, 6, 20], [0.8, 44, 30, 70]], clouds(x * 4, y * 4, value + 90)));
+  const lit = canvas();
+  lit.ctx.fillStyle = '#000';
+  lit.ctx.fillRect(0, 0, SIZE, SIZE);
+  // Gold inlay: a cut-gem outline with a line to every corner.
+  for (const [k, colour] of [[ctx, '#ffcf62'], [lit.ctx, '#a86a10']] as const) {
+    k.strokeStyle = colour;
+    k.lineWidth = 3.5;
+    const [a, b, m] = [SIZE * 0.13, SIZE * 0.87, SIZE * 0.24];
+    const gem: [number, number][] = [[m, a], [SIZE - m, a], [b, m], [b, SIZE - m], [SIZE - m, b], [m, b], [a, SIZE - m], [a, m]];
+    k.beginPath();
+    gem.forEach(([x, y], i) => (i ? k.lineTo(x, y) : k.moveTo(x, y)));
+    k.closePath();
+    for (const [x, y, X, Y] of [[0, 0, 1, 1], [SIZE, 0, -1, 1], [0, SIZE, 1, -1], [SIZE, SIZE, -1, -1]]) {
+      k.moveTo(x, y);
+      k.lineTo(x + X * SIZE * 0.185, y + Y * SIZE * 0.185);
+    }
+    k.stroke();
+  }
+  if (value === 1) {
+    crownLine(ctx);
+    crownLine(lit.ctx);
+  } else
+    pips(ctx, value, (x, y, r) => {
+      for (const k of [ctx, lit.ctx]) {
+        disc(k, x, y, r * 1.28, '#8a5206');
+        disc(k, x, y, r * 1.12, '#ffc23f');
+        disc(k, x, y, r * 0.78, '#fffbe8');
+      }
+    });
+  const m = new THREE.MeshPhysicalMaterial({ map: texture(c), emissiveMap: texture(lit.c), emissive: '#ffffff', emissiveIntensity: 0.95, roughness: 0.07, clearcoat: 1, clearcoatRoughness: 0.02 });
+  m.onBeforeCompile = (s) => {
+    s.uniforms.gmTime = clock;
+    s.vertexShader = `varying vec3 gmAt;\n${s.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\ngmAt = position;');
+    s.fragmentShader = `varying vec3 gmAt;\nuniform float gmTime;\n${s.fragmentShader}`.replace(
+      '#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>
+      {
+        vec3 q = gmAt * 7.0;
+        // Facets: the same bent space seen at three depths, each shifted by where it is looked at from.
+        vec3 eye = normalize(vViewPosition);
+        float flow = 0.0;
+        for (int i = 1; i <= 3; i++) {
+          float d = float(i);
+          vec3 p = q * (0.7 + d * 0.25) + eye * d * 1.7;
+          flow += sin(p.x * 1.3 + sin(p.y * 1.7 + gmTime * 0.9) * 1.4 + p.z + gmTime * 0.5 * d) / d;
+        }
+        vec3 rainbow = 0.5 + 0.5 * cos(6.2832 * (flow * 0.22 + gmTime * 0.12 + vec3(0.0, 0.33, 0.67)));
+        float vein = smoothstep(0.72, 1.0, abs(sin(flow * 3.2 + gmTime)));
+        float edge = pow(1.0 - clamp(dot(normalize(vNormal), eye), 0.0, 1.0), 2.0);
+        // Dark around the pips, so they stay easy to read.
+        float ink = 1.0 - smoothstep(0.05, 0.3, max(totalEmissiveRadiance.r, totalEmissiveRadiance.g));
+        totalEmissiveRadiance += pow(rainbow, vec3(1.6)) * (0.02 + vein * 0.42 + edge * 0.45) * ink;
+      }`,
+    );
+  };
+  m.customProgramCacheKey = () => 'gm-die';
+  return m;
+}
+
+/** Golden bars along the edges and a ball on each corner; the game master's has cut gems there instead. */
+function frame(gems = false): THREE.Mesh {
   const q = DIE_SIZE * 0.47;
   const parts: THREE.BufferGeometry[] = [];
   for (const a of [-q, q])
@@ -202,10 +274,11 @@ function frame(): THREE.Mesh {
         else bar.rotateX(Math.PI / 2).translate(a, b, 0);
         parts.push(bar);
       }
-      for (const c of [-q, q]) parts.push(new THREE.SphereGeometry(DIE_SIZE * 0.088, 10, 8).translate(a, b, c));
+      for (const c of [-q, q]) parts.push((gems ? new THREE.IcosahedronGeometry(DIE_SIZE * 0.125, 0) : new THREE.SphereGeometry(DIE_SIZE * 0.088, 10, 8)).translate(a, b, c));
     }
   const gold = new THREE.MeshStandardMaterial({ color: '#ffb52e', metalness: 0.85, roughness: 0.24, emissive: '#9a5200', emissiveIntensity: 0.45 });
-  return new THREE.Mesh(mergeGeometries(parts), gold);
+  // The gem shape has no index, and only like can be merged with like.
+  return new THREE.Mesh(mergeGeometries(gems ? parts.map((p) => (p.index ? p.toNonIndexed() : p)) : parts), gold);
 }
 
 const FACE: Record<DieId, (value: number) => THREE.Material> = {
@@ -218,28 +291,41 @@ const FACE: Record<DieId, (value: number) => THREE.Material> = {
   ice,
   lava,
   star,
+  gm,
 };
 
 /** One die of a kind, centred on its own middle. The first of a kind paints its six faces; `like` shares them. */
 export function makeDie(id: DieId, like?: THREE.Object3D): THREE.Object3D {
   if (like) return like.clone();
-  const die = new THREE.Mesh(new RoundedBoxGeometry(DIE_SIZE, DIE_SIZE, DIE_SIZE, 4, DIE_SIZE * (id === 'star' ? 0.06 : 0.16)), FACE_VALUES.map(FACE[id]));
-  if (id === 'star') die.add(frame());
+  const die = new THREE.Mesh(new RoundedBoxGeometry(DIE_SIZE, DIE_SIZE, DIE_SIZE, 4, DIE_SIZE * (id === 'star' || id === 'gm' ? 0.06 : 0.16)), FACE_VALUES.map(FACE[id]));
+  if (id === 'star' || id === 'gm') die.add(frame(id === 'gm'));
+  if (id === 'gm') die.onBeforeRender = () => (clock.value = performance.now() / 1000);
   die.traverse((o) => (o.castShadow = true));
   return die;
 }
 
 // ---------------------------------------------------------------- the Dynasty Star's show
 
-const SPARKS = 420;
+/** What sets one show apart from another. */
+export interface ShowStyle {
+  /** Specks that can be in the air at once. */
+  sparks: number;
+  colours: THREE.Color[];
+  ribbons: { colour: THREE.Color; width: number; off: number }[];
+  rings: string[];
+}
 const TRAIL = 40;
-const SPARK_COLOURS = ['#ffd873', '#ff7ad0', '#66d4ff', '#b58cff', '#ffffff'].map((c) => new THREE.Color(c));
-const RIBBONS = [
-  { colour: new THREE.Color('#b06bff'), width: 0.075, off: 0 },
-  { colour: new THREE.Color('#4fc3ff'), width: 0.04, off: 0.16 },
-  { colour: new THREE.Color('#ffcf5a'), width: 0.04, off: -0.16 },
-];
-const GLOW = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false } as const;
+const STAR_STYLE: ShowStyle = {
+  sparks: 420,
+  colours: ['#ffd873', '#ff7ad0', '#66d4ff', '#b58cff', '#ffffff'].map((c) => new THREE.Color(c)),
+  ribbons: [
+    { colour: new THREE.Color('#b06bff'), width: 0.075, off: 0 },
+    { colour: new THREE.Color('#4fc3ff'), width: 0.04, off: 0.16 },
+    { colour: new THREE.Color('#ffcf5a'), width: 0.04, off: -0.16 },
+  ],
+  rings: ['#ffffff', '#f3b8ff', '#9ae6ff'],
+};
+export const GLOW = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false } as const;
 
 interface Ribbon {
   mesh: THREE.Mesh;
@@ -257,19 +343,24 @@ export class StarShow {
   private readonly rings: THREE.Mesh[] = [];
   private readonly rays: THREE.Mesh;
   private readonly sparks: THREE.Points;
-  private readonly speed = Array.from({ length: SPARKS }, () => new THREE.Vector3());
-  private readonly born = new Float32Array(SPARKS).fill(-1e9);
-  private readonly life = new Float32Array(SPARKS).fill(1);
-  private readonly size = new Float32Array(SPARKS);
+  private readonly speed: THREE.Vector3[];
+  private readonly born: Float32Array;
+  private readonly life: Float32Array;
+  private readonly size: Float32Array;
   private next = 0;
-  private flying = false;
-  private landedAt = -1e9;
-  private burstAt = -1e9;
+  protected flying = false;
+  protected landedAt = -1e9;
+  protected burstAt = -1e9;
   private last = 0;
 
-  constructor(private readonly centre: THREE.Vector3) {
+  constructor(protected readonly centre: THREE.Vector3, private readonly style = STAR_STYLE) {
+    const count = style.sparks;
+    this.speed = Array.from({ length: count }, () => new THREE.Vector3());
+    this.born = new Float32Array(count).fill(-1e9);
+    this.life = new Float32Array(count).fill(1);
+    this.size = new Float32Array(count);
     for (const die of [0, 1])
-      for (const { colour, width, off } of RIBBONS) {
+      for (const { colour, width, off } of style.ribbons) {
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRAIL * 6), 3));
         geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(TRAIL * 6), 3));
@@ -279,7 +370,7 @@ export class StarShow {
         this.ribbons.push({ mesh, die, off, width, colour });
         this.group.add(mesh);
       }
-    for (const colour of ['#ffffff', '#f3b8ff', '#9ae6ff']) {
+    for (const colour of style.rings) {
       const ring = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 72), new THREE.MeshBasicMaterial({ ...GLOW, color: colour, side: THREE.DoubleSide }));
       ring.rotation.x = -Math.PI / 2;
       ring.position.copy(centre).setY(0.03);
@@ -291,7 +382,7 @@ export class StarShow {
     this.group.add(this.rays);
 
     const geo = new THREE.BufferGeometry();
-    for (const [name, width] of [['position', 3], ['color', 3], ['size', 1]] as const) geo.setAttribute(name, new THREE.BufferAttribute(new Float32Array(SPARKS * width), width));
+    for (const [name, width] of [['position', 3], ['color', 3], ['size', 1]] as const) geo.setAttribute(name, new THREE.BufferAttribute(new Float32Array(count * width), width));
     this.sparks = new THREE.Points(
       geo,
       new THREE.ShaderMaterial({
@@ -332,12 +423,12 @@ export class StarShow {
     }
   }
 
-  private spark(at: THREE.Vector3, speed: THREE.Vector3, life: number, size: number): void {
+  protected spark(at: THREE.Vector3, speed: THREE.Vector3, life: number, size: number): void {
     const i = this.next;
-    this.next = (i + 1) % SPARKS;
+    this.next = (i + 1) % this.style.sparks;
     const { position, color } = this.sparks.geometry.attributes as Record<string, THREE.BufferAttribute>;
     position.setXYZ(i, at.x, at.y, at.z);
-    const c = SPARK_COLOURS[i % SPARK_COLOURS.length];
+    const c = this.style.colours[i % this.style.colours.length];
     color.setXYZ(i, c.r, c.g, c.b);
     this.speed[i].copy(speed);
     this.born[i] = performance.now();
@@ -411,7 +502,7 @@ export class StarShow {
     }
 
     const { position, size } = this.sparks.geometry.attributes as Record<string, THREE.BufferAttribute>;
-    for (let i = 0; i < SPARKS; i++) {
+    for (let i = 0; i < this.style.sparks; i++) {
       const k = (now - this.born[i]) / this.life[i];
       if (k >= 1) {
         size.setX(i, 0);
@@ -424,7 +515,12 @@ export class StarShow {
       size.setX(i, this.size[i] * Math.sin(Math.PI * Math.min(1, 0.25 + k * 0.75)));
     }
     position.needsUpdate = size.needsUpdate = (this.sparks.geometry.attributes.color as THREE.BufferAttribute).needsUpdate = true;
-    if (!busy) this.group.visible = false;
+    if (!busy && !this.lingers(now)) this.group.visible = false;
+  }
+
+  /** Whether a grander show still has something on stage. */
+  protected lingers(_now: number): boolean {
+    return false;
   }
 }
 

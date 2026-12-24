@@ -160,6 +160,33 @@ export function wonder(id: (typeof WONDERS)[number], stage: number, ownerColor: 
 }
 
 /** Player piece: gold coin base, a ring in the player's colour and an emoji character billboard. In 2v2 it stands in a hoop of the team's colour. */
+/** Puts a hero's picture on a piece in place of the explorer's face: a cardboard cut-out with a white edge. */
+export function standee(piece: THREE.Object3D, url: string): void {
+  const face = piece.getObjectByName('face');
+  if (!(face instanceof THREE.Sprite)) return;
+  const image = new Image();
+  image.onload = () => {
+    const [w, h, edge] = [320, 480, 7];
+    const c = document.createElement('canvas');
+    [c.width, c.height] = [w, h];
+    const ctx = c.getContext('2d')!;
+    const draw = (x: number, y: number) => ctx.drawImage(image, edge + x, edge + y, w - edge * 2, h - edge);
+    for (let i = 0; i < 20; i++) draw(Math.cos((i / 20) * Math.PI * 2) * edge, Math.sin((i / 20) * Math.PI * 2) * edge);
+    ctx.globalCompositeOperation = 'source-in';
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, w, h);
+    ctx.globalCompositeOperation = 'source-over';
+    draw(0, 0);
+    const map = new THREE.CanvasTexture(c);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.anisotropy = 4;
+    face.material = new THREE.SpriteMaterial({ map, depthWrite: false });
+    face.scale.set(0.72, 1.08, 1);
+    face.position.y = 0.6;
+  };
+  image.src = url;
+}
+
 export function token(id: TokenId, team?: string): THREE.Group {
   const g = new THREE.Group();
   g.add(mesh(new THREE.CylinderGeometry(0.2, 0.23, 0.07, 24), mat(GOLD, { metal: 0.55, rough: 0.35 }), 0, 0.035, 0));

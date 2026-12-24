@@ -294,23 +294,25 @@ class Shop {
   // ---------------------------------------------------------------- dice
 
   private diceTab(p: Profile | null): HTMLElement[] {
-    return SHELF.map((die) => {
+    // The game master's die is not for sale, so only its owner sees it.
+    return SHELF.filter((die) => die !== 'gm' || p?.dice.includes(die)).map((die) => {
       const has = p ? p.dice.includes(die) : die === 'ivory';
       const used = (p?.loadout.die ?? 'ivory') === die;
       const action = used
         ? el('span', { class: 'shop__used' }, 'In use ✓')
         : has
           ? button('Use it', 'btn--small', () => void this.run('equip', { loadout: { die } }))
-          : priceButton(DIE_PRICE[die], coin, p?.coins ?? 0, () => void this.run('die', { die }).then((ok) => ok && this.newDie(die)));
+          : priceButton(DIE_PRICE[die as keyof typeof DIE_PRICE], coin, p?.coins ?? 0, () => void this.run('die', { die }).then((ok) => ok && this.newDie(die)));
       return el('section', { class: 'shop__die', 'data-die': die }, diePicture(die), el('div', { class: 'shop__about' }, el('h3', {}, DICE[die].name), dieAbilities(die), action));
     });
   }
 
   private newDie(die: DieId): void {
-    sound.play(die === 'star' ? 'win' : 'set');
-    const use = button('USE IT', '', () => void this.run('equip', { loadout: { die } }).then(() => this.closeSheet()));
-    const sheet = this.openSheet('reveal is-open', DICE[die].name, el('h2', { class: 'reveal__word' }, `${DICE[die].name}!`), diePicture(die, { class: 'reveal__die' }), el('div', { class: 'reveal__buttons' }, use, button('LATER', 'btn--ghost', () => this.closeSheet())));
-    sheet.dataset.grade = ({ star: 'mythic', lava: 'legend', ice: 'rare', jade: 'epic', ivory: 'rare' } as Record<DieId, Grade>)[die];
+    sound.play(die === 'star' || die === 'gm' ? 'win' : 'set');
+    const inHand = wallet.profile?.loadout.die === die;
+    const use = button(inHand ? 'NICE!' : 'USE IT', '', () => void this.run('equip', { loadout: { die } }).then(() => this.closeSheet()));
+    const sheet = this.openSheet('reveal is-open', DICE[die].name, el('h2', { class: 'reveal__word' }, `${DICE[die].name}!`), diePicture(die, { class: 'reveal__die' }), el('div', { class: 'reveal__buttons' }, use, inHand ? null : button('LATER', 'btn--ghost', () => this.closeSheet())));
+    sheet.dataset.grade = ({ gm: 'mythic', star: 'mythic', lava: 'legend', ice: 'rare', jade: 'epic', ivory: 'rare' } as Record<DieId, Grade>)[die];
     use.focus({ preventScroll: true });
   }
 
@@ -351,31 +353,30 @@ class Shop {
   private gmSheet(): void {
     const key = el('input', { class: 'code__input', type: 'password', maxlength: 200, placeholder: 'Game master key', 'aria-label': 'Game master key', autocomplete: 'off' });
     const says = el('p', { class: 'code__says', role: 'status' });
-    const give = (coins: number) =>
-      button([coin(), document.createTextNode(`+${amount(coins)}`)], 'btn--small btn--gold', () => {
+    const ask = (label: string | Node[], request: () => Promise<void>, done: () => void) =>
+      button(label, 'btn--small btn--gold', () => {
         if (this.busy) return;
         this.busy = true;
         says.textContent = '';
         says.classList.remove('is-good');
-        wallet
-          .gift(key.value.trim(), coins)
-          .then(
-            () => {
-              sound.play('salary');
-              says.classList.add('is-good');
-              says.textContent = `Done. You have ${amount(wallet.profile!.coins)} coins now.`;
-            },
-            (err: unknown) => (says.textContent = failureText(err)),
-          )
+        request()
+          .then(done, (err: unknown) => (says.textContent = failureText(err)))
           .finally(() => (this.busy = false));
+      });
+    const give = (coins: number) =>
+      ask([coin(), document.createTextNode(`+${amount(coins)}`)], () => wallet.gift(key.value.trim(), coins), () => {
+        sound.play('salary');
+        says.classList.add('is-good');
+        says.textContent = `Done. You have ${amount(wallet.profile!.coins)} coins now.`;
       });
     this.openSheet(
       'code',
       'Game master',
       el('h2', {}, 'Game master'),
-      el('p', {}, 'Gives coins to the player on this device. The key is checked by the server and not kept here.'),
+      el('p', {}, 'Gives coins, or the game master\'s own dice, to the player on this device. The key is checked by the server and not kept here.'),
       key,
       el('div', { class: 'reveal__buttons' }, ...[1_000, 25_000, GIFT_MAX].map(give)),
+      el('div', { class: 'reveal__buttons' }, ask([diePicture('gm', { class: 'gm__die' }), document.createTextNode('GET MY DICE')], () => wallet.gmDie(key.value.trim()), () => this.newDie('gm'))),
       says,
       el('div', { class: 'reveal__buttons' }, button('CLOSE', 'btn--ghost', () => this.closeSheet())),
     );

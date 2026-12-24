@@ -443,11 +443,14 @@ def render(path, w=1120, h=440, samples=96, exposure=0.0, look="AgX - Punchy", s
     s = bpy.context.scene
     s.render.engine = "CYCLES"
     pr = bpy.context.preferences.addons["cycles"].preferences
-    pr.compute_device_type = "METAL"
-    pr.get_devices()
-    for d in pr.devices:
-        d.use = d.type == "METAL"
-    s.cycles.device = "GPU"
+    try:
+        pr.compute_device_type = "METAL"
+        pr.get_devices()
+        for d in pr.devices:
+            d.use = d.type == "METAL"
+        s.cycles.device = "GPU"
+    except TypeError:  # no Mac: the processor does it, only slower
+        s.cycles.device = "CPU"
     s.cycles.samples = samples
     s.cycles.use_denoising = True
     s.cycles.adaptive_threshold = 0.02

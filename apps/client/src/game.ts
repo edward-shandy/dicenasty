@@ -142,6 +142,7 @@ export class Game {
     make3D: (() => BoardRenderer) | null,
     private readonly onNewGame: (seats: Seat[], seed?: number) => void,
     private readonly onSetup: (seats: Seat[]) => void,
+    private readonly onHome: () => void,
     private readonly online: OnlineLink | null = null,
   ) {
     this.state = online ? online.initial : createGame({ seed, players: seats.map(({ id, name, token, gear }) => ({ id, name, token, ...(gear && { gear }) })), config: { ...savedRules(), teams: seats.some((s) => s.team !== undefined) } });
@@ -543,7 +544,8 @@ export class Game {
     if (this.gone || this.state !== s) return;
     this.results = new Results(this.host, s, this.tally, this.here.map((x) => x.id), {
       again: (on) => (this.online ? this.online.onAgain(on) : this.onNewGame(this.seats)),
-      leave: this.wayOut,
+      setup: this.online ? undefined : this.wayOut,
+      home: this.onHome,
       lobby: this.online?.onLobby,
     });
     if (this.room) this.results.setRoom(this.room, this.online?.you ?? null);

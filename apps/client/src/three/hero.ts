@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { HeroId } from '@dicenasty/engine';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { hasModel } from './downloads';
 import { loadGLB } from './loader';
 
 export type Ending = 'win' | 'lose' | null;
@@ -68,6 +69,9 @@ function dress(root: THREE.Object3D): void {
     o.renderOrder = /High/.test(name) ? 4 : /Iris/.test(name) ? 3 : /lash|line/.test(name) ? 5 : /Brow/.test(name) ? 6 : 0;
   });
 }
+
+/** Heroes without a 3D figure yet stand on the board as a cut-out picture; see `standee` in models.ts. */
+export const hasFigure = (id: HeroId): boolean => hasModel(`hero/${id}.glb`);
 
 const figures = new Map<HeroId, Promise<GLTF>>();
 
