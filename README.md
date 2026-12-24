@@ -146,7 +146,7 @@ Numbers and texts live in `packages/engine/src/data/gear.ts` (abilities) and `pa
 - Online matches bring EXP even after the ten that pay coins; against bots both stop after five a day.
 - Only the EXP is stored, not the level. When the curve or the amounts change, make sure nobody's level goes down.
 
-**Cards.** The four explorers come as Rare, Epic and Legend, and your best card counts whenever you sit in that seat. Heroes are Mythic: you bring one instead of the seat's explorer, with a piece of their own, and keep the seat's colour. The skill is the same in every grade; the luck is ⅓, ⅔ or all of the number below. Without a card there is a skill but no luck.
+**Cards.** The four explorers come as Rare, Epic and Legend, and *Use it* on a card's page picks the one you play: you sit as that explorer, with that card. Until you pick one it is your best. When two people in a room want the same explorer the earlier seat gets it, and the other plays another one with their best card of it. Heroes are Mythic: you bring one instead of the seat's explorer, with a piece of their own, and keep the seat's colour. The skill is the same in every grade; the luck is ⅓, ⅔ or all of the number below. Without a card there is a skill but no luck.
 
 **Card levels** (`cardLevel`, `levelPrice` and `levelUp` in `profile.ts`, `luckChance` in `gear.ts`): every card you own starts at level 1 and goes up to 10, for coins. Only the luck grows, in even steps up to a third more at level 10; the skill stays the same, and a better grade always beats a lower one at the top level.
 
@@ -322,7 +322,7 @@ Plain TypeScript and DOM, built with Vite, with no framework. The board is a Thr
 | `src/view/results.ts` / `tally.ts` | The result screen and the knocked-out card; `Tally` follows the events of a match for the awards |
 | `src/view/teams.ts` | 2 vs 2: names, badges and the bar that weighs both teams |
 | `src/view/home.ts` | Title screen: the crew's boat in front of an island, the game's name, START, and Google sign-in while nothing is saved yet. Guests go straight in |
-| `src/view/hub.ts` | The hub between matches: before a town by the sea, the player's character (the hero in use, or the explorer with their best card) and die, their level, coins and shards, Shop / Cards / Dice, PLAY and ONLINE. Its styles measure in `--u`, one pixel of the 1672 × 941 design, so everything grows and shrinks together. Leaving a match or a room comes back here |
+| `src/view/hub.ts` | The hub between matches: before a town by the sea, the player's character (the hero or companion card in use) and die, their level, coins and shards, Shop / Cards / Dice, PLAY and ONLINE. Its styles measure in `--u`, one pixel of the 1672 × 941 design, so everything grows and shrinks together. Leaving a match or a room comes back here |
 | `src/view/menu.ts` / `help.ts` | Edge controls (menu and auto play in a game; menu, mute and full screen elsewhere) mounted on `body` so they survive screen changes, the menu card (all sound, music, sound effects, tips, ping & FPS, zoom slider, full screen, how to play, leave) and the rules card |
 | `src/view/pulse.ts` | The small readout by the edge controls: ping in an online room, frames per second over a 3D board. On by default, switched off in the menu |
 | `src/view/fullscreen.ts` | Full screen toggle, the iPhone Add to Home Screen card, and the double-tap / pinch page-zoom guard |

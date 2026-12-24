@@ -37,6 +37,7 @@ export function dressCard(card: HTMLElement, token: TokenId, gear: Gear = {}, on
   const look = { token, gear };
   const who = characterOf(look);
   const skill = skillOf(look);
+  card.style.setProperty('--pc', TOKEN_COLOR[token]);
   const pic = card.querySelector<HTMLImageElement>('.crew-card__pic')!;
   pic.src = outfitUrl(who, gear.grade)!;
   pic.classList.toggle('is-hero', !!gear.hero);

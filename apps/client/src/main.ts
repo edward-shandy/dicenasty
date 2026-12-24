@@ -197,7 +197,7 @@ function joinRoom(code: string, name: string): void {
   // The room only needs to hear about cards and dice; coins it counts itself.
   let brought = '';
   const tellGear = () => {
-    const now = JSON.stringify([wallet.code, wallet.profile?.loadout, wallet.profile?.cards]);
+    const now = JSON.stringify([wallet.code, wallet.profile?.loadout, wallet.profile?.cards, wallet.profile?.levels]);
     if (now === brought) return;
     brought = now;
     net.sendProfile();

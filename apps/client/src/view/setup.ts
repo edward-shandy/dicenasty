@@ -1,4 +1,5 @@
 import { BOT_LEVELS, HERO_IDS } from '@dicenasty/engine';
+import { TOKEN_NAME, dealTokens } from '@dicenasty/room';
 import type { BotLevel, GameConfig, HeroId } from '@dicenasty/engine';
 import type { Mood, Theme } from '../three/theme';
 import { wallet } from '../net/profile';
@@ -84,7 +85,7 @@ export function renderSetup(
     const prev = previous?.find((p) => p.id === d.id);
     // A name that came from the nickname or a hero doesn't stay behind when it is changed or the hero is put away.
     const borrowed = prev?.name === nickname() || HERO_IDS.some((h) => cardName(h, 'mythic') === prev?.name);
-    return prev ? { ...prev, ...(borrowed && { name: d.name }), on: true } : { ...d, on: previous ? false : d.on };
+    return prev ? { ...prev, ...(borrowed && { name: TOKEN_NAME[prev.token] }), on: true } : { ...d, on: previous ? false : d.on };
   });
   // Playing order: in 2v2 it decides who partners whom, so a rematch keeps the order it had.
   let order = previous && teams ? previous.map((p) => seats.findIndex((s) => s.id === p.id)) : seats.map((_, i) => i);
@@ -106,12 +107,16 @@ export function renderSetup(
   let hero: { seat?: number; id?: HeroId } = {};
   /** A seat's name. The player's own seat goes by their nickname, or by their hero's name without one. */
   const called = (i: number): string => {
-    if (i !== hero.seat || seats[i].name !== DEFAULT_SEATS[i].name) return seats[i].name;
+    if (i !== hero.seat || seats[i].name !== TOKEN_NAME[seats[i].token]) return seats[i].name;
     return nickname() || (hero.id ? cardName(hero.id, 'mythic') : seats[i].name);
   };
-  /** The first person in playing order uses this browser's card and die, and can change them here. */
+  /** The first person in playing order uses this browser's card and die, sits as the explorer on that card, and can change them here. */
   const dress = () => {
     const owner = order.find((i) => seats[i].on && !seats[i].bot);
+    dealTokens(seats.map((_, i) => (i === owner ? wallet.token : undefined))).forEach((token, i) => {
+      if (seats[i].name === TOKEN_NAME[seats[i].token]) seats[i].name = TOKEN_NAME[token];
+      seats[i].token = token;
+    });
     hero = { seat: owner, id: owner === undefined ? undefined : wallet.gear(seats[owner].token)?.hero };
     names.forEach((n, i) => {
       if (document.activeElement !== n) n.value = called(i);
@@ -124,7 +129,7 @@ export function renderSetup(
     name.addEventListener('input', () => {
       const own = i === hero.seat;
       if (own) setNickname(name.value);
-      seat.name = (!own && name.value.trim()) || DEFAULT_SEATS[i].name;
+      seat.name = (!own && name.value.trim()) || TOKEN_NAME[seat.token];
     });
     name.addEventListener('blur', () => (name.value = called(i)));
     names.push(name);

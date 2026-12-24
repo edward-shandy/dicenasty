@@ -1,10 +1,10 @@
 import { DICE, DIE_IDS, GRADES } from '@dicenasty/engine';
 import type { CharacterId, DieId } from '@dicenasty/engine';
-import { DIE_PRICE, EARN, EXP, GIFT_MAX, GM_DIE, PACK, showProfileCode, splitCard } from '@dicenasty/room';
+import { DIE_PRICE, EARN, EXP, GIFT_MAX, GM_DIE, PACK, cardInUse, loadoutFor, showProfileCode, splitCard } from '@dicenasty/room';
 import type { CardId, DieForSale, Profile, ProfileReply, Pull } from '@dicenasty/room';
 import { sound } from '../audio/sound';
 import { failureText, wallet } from '../net/profile';
-import { DIE_SCENE, GRADE_NAME, WORLD_SCENE, amount, cardName, cardView, characterName, coin, DIE_GRADE, dieAbilities, dieCard, dieGradeName, diePicture, dieScene, loadDieArt, isHero, outfitUrl, sceneUrl, shard, stars, worldOf } from './card';
+import { DIE_SCENE, GRADE_NAME, WORLD_SCENE, amount, cardName, cardView, coin, DIE_GRADE, dieAbilities, dieCard, dieGradeName, diePicture, dieScene, loadDieArt, isHero, outfitUrl, sceneUrl, shard, stars, worldOf } from './card';
 import { cardPage, cardShelves } from './cards';
 import { picks, shelf as shelfOf, slot } from './shelf';
 import type { Pick } from './shelf';
@@ -256,7 +256,7 @@ class Shop {
     const { character, grade } = splitCard(card);
     const p = wallet.profile!;
     const isNew = !shards;
-    const wear = isNew && isHero(character) ? button(say`PLAY AS ${cardName(character, grade).toUpperCase()}`, '', () => void this.run('equip', { loadout: { hero: character } }).then(() => this.closeSheet())) : null;
+    const wear = isNew && cardInUse(p) !== card ? button(say`PLAY AS ${cardName(character, grade).toUpperCase()}`, '', () => void this.run('equip', { loadout: loadoutFor(card) }).then(() => this.closeSheet())) : null;
     const again = p.freePacks || p.coins >= PACK.price ? button(p.freePacks ? say('OPEN FOR FREE') : [coin(), document.createTextNode(say`${PACK.price} · AGAIN`)], wear ? 'btn--ghost' : '', () => void this.openPack()) : null;
     const done = button(say('DONE'), 'btn--ghost', () => this.closeSheet());
     const sheet = this.openSheet(
@@ -264,7 +264,7 @@ class Shop {
       `${GRADE_NAME[grade]}: ${cardName(character, grade)}`,
       el('h2', { class: 'reveal__word' }, grade === 'rare' ? say('Rare') : `${GRADE_NAME[grade].toUpperCase()}!`),
       cardView(character, grade, isNew ? { badge: say('NEW') } : {}),
-      el('p', { class: 'reveal__text' }, isNew ? (isHero(character) ? say('A hero with a piece of their own.') : say`Yours whenever you sit as ${characterName(character)}.`) : el('span', {}, say('You have this one, so it became '), shard(), el('b', {}, say`${shards} shards`))),
+      el('p', { class: 'reveal__text' }, isNew ? (isHero(character) ? say('A hero with a piece of their own.') : say('A companion to play as.')) : el('span', {}, say('You have this one, so it became '), shard(), el('b', {}, say`${shards} shards`))),
       el('div', { class: 'reveal__buttons' }, wear, again, done),
     );
     sheet.dataset.grade = grade;
@@ -282,7 +282,7 @@ class Shop {
         open: (id) => this.lookAt(id),
         craft: () => void this.run('craft', { card }).then((ok) => ok && this.raise(card, 'set')),
         level: () => void this.run('level', { card }).then((ok) => ok && this.raise(card, 'salary')),
-        play: (hero) => void this.run('equip', { loadout: { hero } }),
+        play: (on) => void this.run('equip', { loadout: on ? loadoutFor(card) : { hero: null } }),
       }),
     ];
   }

@@ -86,6 +86,8 @@ export function levelOf(exp = 0): { level: number; into: number; need: number } 
 export interface Loadout {
   hero: HeroId | null;
   die: DieId;
+  /** The companion they picked, played whenever no hero is; missing until they pick one. */
+  card?: CardId;
 }
 
 /** Everything kept about a player. No real name, no address: only the recovery code, or a Google account, leads here. */
@@ -171,8 +173,11 @@ export function levelPrice(p: Profile, card: CardId): number | null {
 /** The best grade a player has of an explorer. */
 export const bestGrade = (p: Profile, token: TokenId): Grade | undefined => [...TOKEN_GRADES].reverse().find((g) => owns(p, `${token}-${g}`));
 
-/** The explorer a player has the best card of; Corgi for someone without any. */
+const isCompanion = (card: CardId): boolean => (TOKEN_IDS as string[]).includes(splitCard(card).character);
+
+/** The explorer a player plays without a hero: the one they picked, or else the one they have the best card of; Corgi for someone without any. */
 export function leadingToken(p: Profile | null): TokenId {
+  if (p?.loadout.card) return splitCard(p.loadout.card).character as TokenId;
   const rank = (t: TokenId): number => {
     const grade = p && bestGrade(p, t);
     return grade ? GRADES.indexOf(grade) : -1;
@@ -180,17 +185,39 @@ export function leadingToken(p: Profile | null): TokenId {
   return TOKEN_IDS.reduce((best, t) => (rank(t) > rank(best) ? t : best), 'corgi');
 }
 
-/** What a player brings to a match in the seat of `token`: their hero, or the best card of that explorer. */
+/** The explorer a player wants to sit as; none for someone with a hero, who comes along in any seat, or without a card. */
+export function wantedToken(p: Profile): TokenId | undefined {
+  const token = leadingToken(p);
+  return !p.loadout.hero && bestGrade(p, token) ? token : undefined;
+}
+
+/** The card a player plays with, as long as they sit as the explorer they want. */
+export function cardInUse(p: Profile): CardId | undefined {
+  const token = leadingToken(p);
+  const { hero, grade } = gearFor(p, token);
+  return grade && `${hero ?? token}-${grade}`;
+}
+
+/** What a player brings to a match in the seat of `token`: their hero, the card they picked, or their best one of that explorer. */
 export function gearFor(p: Profile, token: TokenId): Gear {
-  const { hero, die } = p.loadout;
-  const grade = hero ? 'mythic' : bestGrade(p, token);
+  const { hero, die, card } = p.loadout;
+  const picked = card && splitCard(card);
+  const grade = hero ? 'mythic' : picked?.character === token ? picked.grade : bestGrade(p, token);
   const level = grade ? cardLevel(p, `${hero ?? token}-${grade}`) : 1;
   return { ...(hero && { hero }), ...(grade && { grade }), ...(level > 1 && { level }), ...(die !== 'ivory' && { die }) };
 }
 
-/** What a room needs of a profile: the gear for whichever seat the player takes. */
+/** The gear for whichever seat the player takes. */
 export type SeatGear = Readonly<Record<TokenId, Gear>>;
 export const seatGear = (p: Profile): SeatGear => Object.fromEntries(TOKEN_IDS.map((t) => [t, gearFor(p, t)])) as Record<TokenId, Gear>;
+
+/** What a room needs of a profile. */
+export interface Luggage {
+  gear: SeatGear;
+  /** The explorer they would like to be. */
+  token?: TokenId;
+}
+export const luggageOf = (p: Profile): Luggage => ({ gear: seatGear(p), token: wantedToken(p) });
 
 // The functions below change the profile they get and throw a ProfileRuleError when the rules don't allow it.
 
@@ -248,10 +275,16 @@ export function levelUp(p: Profile, card: CardId): void {
   p.levels = { ...p.levels, [card]: cardLevel(p, card) + 1 };
 }
 
-export function equip(p: Profile, { hero, die }: Partial<Loadout>): void {
+/** What to put on to play with a card. */
+export const loadoutFor = (card: CardId): Partial<Loadout> => (isCompanion(card) ? { card } : { hero: splitCard(card).character as HeroId });
+
+/** Changes what a player plays with. Picking a companion puts the hero away. */
+export function equip(p: Profile, { hero, die, card }: Partial<Loadout>): void {
   if (hero !== undefined && hero !== null && (!HERO_IDS.includes(hero) || !owns(p, `${hero}-mythic`))) throw new ProfileRuleError('locked');
   if (die !== undefined && !p.dice.includes(die)) throw new ProfileRuleError('locked');
+  if (card !== undefined && (!CARDS.includes(card) || !isCompanion(card) || !owns(p, card))) throw new ProfileRuleError('locked');
   if (hero !== undefined) p.loadout.hero = hero;
+  if (card !== undefined) Object.assign(p.loadout, { card, hero: null });
   if (die !== undefined) p.loadout.die = die;
 }
 

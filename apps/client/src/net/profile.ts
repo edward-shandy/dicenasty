@@ -1,5 +1,5 @@
 import type { Gear, TokenId } from '@dicenasty/engine';
-import { gearFor, readProfileCode } from '@dicenasty/room';
+import { gearFor, readProfileCode, wantedToken } from '@dicenasty/room';
 import type { Profile, ProfileError as RuleCode, ProfileOp, ProfileReply, ProfileRequest, Reward, SignInReply } from '@dicenasty/room';
 import type { Ticket } from './google';
 import { say } from '../i18n';
@@ -182,6 +182,11 @@ class Wallet {
   paid({ coins, exp }: Reward): void {
     const p = this.profile;
     if (this.code && p) this.keep(this.code, { ...p, coins, ...(exp && { exp: exp.now, freePacks: (p.freePacks ?? 0) + exp.packs }) });
+  }
+
+  /** The explorer this player wants to sit as. */
+  get token(): TokenId | undefined {
+    return this.profile ? wantedToken(this.profile) : undefined;
   }
 
   /** What this player brings when they sit as `token`. */
