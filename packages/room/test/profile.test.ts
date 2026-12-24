@@ -10,6 +10,7 @@ import {
   PROFILE_CODE,
   ProfileRuleError,
   SHARDS,
+  cardInUse,
   cardLevel,
   craft,
   GIFT_MAX,
@@ -18,6 +19,7 @@ import {
   levelOf,
   levelPrice,
   levelUp,
+  loadoutFor,
   giveCoins,
   giveGmDie,
   newProfile,
@@ -31,6 +33,7 @@ import {
   showProfileCode,
   splitCard,
   upgradeProfile,
+  wantedToken,
 } from '../src';
 import type { CardId, Profile } from '../src';
 
@@ -146,6 +149,26 @@ describe('dice and what a player has on', () => {
     expect(why(() => run('equip', { loadout: { hero: 'hana' } }))).toBe('locked');
     run('equip', { loadout: { die: 'genesis' } });
     expect(gearFor(p, 'corgi')).toEqual({ die: 'genesis' });
+  });
+
+  it('plays with the companion card a player picks, which puts their hero away', () => {
+    const p = { ...rich(0), cards: { 'corgi-legend': 1, 'penguin-rare': 1, 'penguin-epic': 1, 'hana-mythic': 1 }, levels: { 'penguin-rare': 3 } } as Profile;
+    const run = (loadout: ReturnType<typeof loadoutFor>) => runProfile(p, 'equip', { loadout }, () => 0, 0);
+    expect([wantedToken(p), cardInUse(p)]).toEqual(['corgi', 'corgi-legend']);
+    run(loadoutFor('hana-mythic'));
+    expect([wantedToken(p), cardInUse(p)]).toEqual([undefined, 'hana-mythic']);
+    run(loadoutFor('penguin-rare'));
+    expect(p.loadout.hero).toBeNull();
+    expect([wantedToken(p), leadingToken(p), cardInUse(p)]).toEqual(['penguin', 'penguin', 'penguin-rare']);
+    expect(gearFor(p, 'penguin')).toEqual({ grade: 'rare', level: 3 });
+    expect(gearFor(p, 'corgi')).toEqual({ grade: 'legend' });
+    // The pick is still there once the hero is put away again.
+    run({ hero: 'hana' });
+    run({ hero: null });
+    expect(cardInUse(p)).toBe('penguin-rare');
+    expect(why(() => run({ card: 'cat-epic' }))).toBe('locked');
+    expect(why(() => run({ card: 'hana-mythic' }))).toBe('locked');
+    expect([wantedToken(newProfile()), cardInUse(newProfile())]).toEqual([undefined, undefined]);
   });
 
   it("use the best card of the seat's explorer, or the hero anywhere", () => {

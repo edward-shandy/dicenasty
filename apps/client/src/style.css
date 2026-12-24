@@ -6598,12 +6598,18 @@ body:has(.results:not([hidden]), .knockout) .rail {
 .perk.is-luck em { background: linear-gradient(90deg, #b94c05, #cf6a08); }
 .cardpage__deal { display: flex; flex-wrap: wrap; grid-column: 3; align-items: center; justify-content: space-between; gap: 8px 22px; min-width: 0; padding: 0 2px 8px 0; }
 .cardpage__how { flex: 1 1 200px; margin: 0; font-weight: 800; text-shadow: 0 1px 4px rgb(0 0 0 / 0.8); }
+/* On a low window the page scrolls, and the button stays in view. */
+@media (max-height: 800px) {
+  .cardpage__deal { position: sticky; z-index: 3; bottom: 0; padding-block: 16px 14px; background: linear-gradient(transparent, color-mix(in srgb, var(--night) 88%, transparent) 40%); }
+}
 .cardpage__how.is-phone { display: none; }
-@media (max-width: 760px) and (orientation: portrait), (max-height: 500px) and (orientation: landscape) {
+@media (max-width: 760px) and (orientation: portrait), (max-height: 800px) {
   .cardpage__how { display: none; }
   .cardpage__how.is-phone { display: block; padding: 2px 4px 8px; font-size: 14px; text-align: center; }
+  .cardpage__deal { justify-content: center; }
+}
+@media (max-width: 760px) and (orientation: portrait), (max-height: 500px) and (orientation: landscape) {
   .shop__body[data-tab='card'] { padding-bottom: 0; }
-  .cardpage__deal.is-empty { display: none; }
   .cardpage__text { padding-bottom: 12px; }
 }
 .cardpage__deal small { display: inline-flex; flex: none; align-items: center; gap: 6px; padding: 2px 12px 3px; border-radius: 99px; background: rgb(0 0 0 / 0.5); font-size: 14px; font-weight: 800; }

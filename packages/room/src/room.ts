@@ -1,8 +1,8 @@
 import { RuleError, botAction, createGame, defaultAction, isCountry, newReaches, ownsGroup, step, tileAt } from '@dicenasty/engine';
 import type { Action, GameEvent, GameState, PendingDecision, PlayerId, TokenId } from '@dicenasty/engine';
-import { EMOTES, MAX_SIGNAL, REMATCH_MS, SEAT_IDS, SEAT_TOKENS, TOKEN_NAME } from './protocol.js';
+import { EMOTES, MAX_SIGNAL, REMATCH_MS, SEAT_IDS, SEAT_TOKENS, TOKEN_NAME, dealTokens } from './protocol.js';
 import type { ClientMessage, RoomView, ServerMessage } from './protocol.js';
-import type { SeatGear } from './profile.js';
+import type { Luggage } from './profile.js';
 import { cleanName } from './profile.js';
 
 /** Pause before a bot (or an absent player) moves, after the clients finish animating. */
@@ -132,8 +132,7 @@ export interface SeatData {
 }
 
 /** What someone in the room owns: what they bring to each seat, and where their coins go. */
-export interface Belongings {
-  gear: SeatGear;
+export interface Belongings extends Luggage {
   /** The server's name for their profile. It stays on the server. */
   wallet: string;
 }
@@ -251,6 +250,16 @@ export class RoomCore {
     if (!this.seatOf(cid)) return [];
     (this.data.belongings ??= {})[cid] = belongings;
     return [this.roomOut()];
+  }
+
+  /** Gives everyone the explorer they picked, as far as nobody before them did. Between matches only: a match keeps who plays what. */
+  private dealTokens(): void {
+    const { seats, belongings } = this.data;
+    const tokens = dealTokens(seats.map((s) => (s.cid ? belongings?.[s.cid]?.token : undefined)));
+    seats.forEach((s, i) => {
+      if (s.name === TOKEN_NAME[s.token]) s.name = TOKEN_NAME[tokens[i]];
+      s.token = tokens[i];
+    });
   }
 
   /** Who to pay for the match that has just ended; empty at any other time, and only filled once. */
@@ -502,6 +511,7 @@ export class RoomCore {
 
   private start(now: number, onAuto: PlayerId[] = []): Out[] {
     const d = this.data;
+    this.dealTokens();
     const seats = d.seats.slice(0, d.seatCount);
     d.bots = seats.filter((s) => !s.cid).map((s) => s.id);
     for (const s of seats) {
@@ -565,6 +575,7 @@ export class RoomCore {
   }
 
   private roomOut(): Out {
+    if (this.data.phase === 'lobby') this.dealTokens();
     return { to: '*', msg: { t: 'room', room: this.view() } };
   }
 

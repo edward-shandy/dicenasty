@@ -19,11 +19,11 @@ import {
   rewardOnline,
   rewardSolo,
   runProfile,
-  seatGear,
+  luggageOf,
   signIn,
   upgradeProfile,
 } from '@dicenasty/room';
-import type { ClientMessage, Out, Profile, ProfileOp, ProfileReply, ProfileRequest, Reward, RoomData, SeatGear, SignInRequest } from '@dicenasty/room';
+import type { ClientMessage, Luggage, Out, Profile, ProfileOp, ProfileReply, ProfileRequest, Reward, RoomData, SignInRequest } from '@dicenasty/room';
 import { googleAccount } from './google';
 
 interface Env {
@@ -118,8 +118,8 @@ export class PlayerProfile extends DurableObject<Env> {
     }
   }
 
-  async gear(): Promise<SeatGear | null> {
-    return this.profile && seatGear(this.profile);
+  async luggage(): Promise<Luggage | null> {
+    return this.profile && luggageOf(this.profile);
   }
 
   /** Called by a room when a match ends. */
@@ -236,9 +236,9 @@ export class Room extends DurableObject<Env> {
     const code = readProfileCode(raw);
     if (!code || !this.core) return;
     const wallet = await walletName(code);
-    const gear = await profileStub(this.env, wallet).gear();
-    if (!gear) return;
-    this.deliver(this.core.setBelongings(cid, { gear, wallet }));
+    const luggage = await profileStub(this.env, wallet).luggage();
+    if (!luggage) return;
+    this.deliver(this.core.setBelongings(cid, { ...luggage, wallet }));
     await this.save();
   }
 

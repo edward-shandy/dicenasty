@@ -1,6 +1,6 @@
 import { CARD_LEVELS, GRADES, LUCK_OF, LUCK_TEXT, SKILL_TEXT, luckChance } from '@dicenasty/engine';
-import type { CharacterId, Grade, HeroId } from '@dicenasty/engine';
-import { CARDS, SHARDS, cardLevel, levelPrice, owns, splitCard } from '@dicenasty/room';
+import type { CharacterId, Grade } from '@dicenasty/engine';
+import { CARDS, SHARDS, cardInUse, cardLevel, levelPrice, owns, splitCard } from '@dicenasty/room';
 import type { CardId, Profile } from '@dicenasty/room';
 import { SKILL_ICON } from '../format';
 import { graphics } from '../three/graphics';
@@ -55,7 +55,7 @@ const TALE: Readonly<Record<CharacterId, { line: string; story: string }>> = {
 const look = (p: Profile | null, id: CardId) => {
   const { character, grade } = splitCard(id);
   const has = !!p && owns(p, id);
-  return { character, grade, has, level: has ? cardLevel(p, id) : 1, used: has && isHero(character) && p.loadout.hero === character };
+  return { character, grade, has, level: has ? cardLevel(p, id) : 1, used: has && cardInUse(p) === id };
 };
 
 /** Fetches the pictures of a card's page ahead of time. */
@@ -88,7 +88,8 @@ export interface CardActions {
   open(id: CardId): void;
   craft(): void;
   level(): void;
-  play(hero: HeroId | null): void;
+  /** Plays with this card from now on; `false` puts the hero away. */
+  play(on: boolean): void;
 }
 
 /** Everything about one card: its painting, its level, what it does and how to get it. `raised` plays the burst of light. */
@@ -130,20 +131,24 @@ export function cardPage(p: Profile | null, id: CardId, raised: boolean, on: Car
   leanable(stage);
 
   const action =
-    has && isHero(character)
-      ? button(used ? say('Play as an explorer') : say`Play as ${name}`, used ? 'shop__plate is-quiet' : 'shop__plate', () => on.play(used ? null : character))
-      : has
-        ? null
-        : priceButton(SHARDS.craft[grade], shard, p?.shards ?? 0, on.craft);
-  if (!has) action!.classList.add('shop__plate');
+    !has
+      ? priceButton(SHARDS.craft[grade], shard, p?.shards ?? 0, on.craft)
+      : !used
+        ? button(say('Use it'), '', () => on.play(true))
+        : isHero(character)
+          ? button(say('Play as an explorer'), 'is-quiet', () => on.play(false))
+          : el('span', {}, say('In use ✓'));
+  action.classList.add('shop__plate');
   const short = has ? 0 : SHARDS.craft[grade] - (p?.shards ?? 0);
   const how = !has
     ? say('In Explorer Packs, or for shards.')
-    : used
-      ? say('You bring them to every match, whichever seat you take.')
-      : isHero(character)
-        ? say('They come along whichever seat you take.')
-        : say`Yours whenever you sit as ${characterName(character)}. Your best card counts.`;
+    : isHero(character)
+      ? used
+        ? say('You bring them to every match, whichever seat you take.')
+        : say('They come along whichever seat you take.')
+      : used
+        ? say`You play as ${characterName(character)} from now on.`
+        : say`You will play as ${characterName(character)}, with this card.`;
 
   return el(
     'section',
@@ -169,7 +174,7 @@ export function cardPage(p: Profile | null, id: CardId, raised: boolean, on: Car
       // Phones keep the button in view, and nothing but the button.
       el('p', { class: 'cardpage__how is-phone' }, how),
     ),
-    el('div', { class: ['cardpage__deal', !action && 'is-empty'] }, el('p', { class: 'cardpage__how' }, how), action, short > 0 ? el('small', {}, shard(), say`${amount(short)} more to go`) : null),
+    el('div', { class: 'cardpage__deal' }, el('p', { class: 'cardpage__how' }, how), action, short > 0 ? el('small', {}, shard(), say`${amount(short)} more to go`) : null),
   );
 }
 

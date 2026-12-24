@@ -13,6 +13,16 @@ export const CLOSE_REPLACED = 4001;
 
 export const SEAT_IDS: PlayerId[] = ['p1', 'p2', 'p3', 'p4'];
 export const SEAT_TOKENS: TokenId[] = ['corgi', 'cat', 'penguin', 'turtle'];
+
+/** Who plays which explorer when some ask for one: the first to ask gets it, everyone else keeps their seat's own where that is still free. */
+export function dealTokens(wishes: readonly (TokenId | undefined)[]): TokenId[] {
+  const free = new Set(SEAT_TOKENS);
+  const take = (t: TokenId | undefined) => (t && free.delete(t) ? t : undefined);
+  const wished = wishes.map(take);
+  const settled = wished.map((t, i) => t ?? take(SEAT_TOKENS[i]));
+  return settled.map((t) => t ?? take([...free][0])!);
+}
+
 export const TOKEN_NAME: Record<TokenId, string> = { corgi: 'Corgi', cat: 'Cat', penguin: 'Penguin', turtle: 'Turtle' };
 
 /** The faces a player can pull at the others; the client has a picture and a few words for each. */

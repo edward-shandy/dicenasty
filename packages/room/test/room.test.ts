@@ -433,6 +433,22 @@ describe('cards, dice and coins', () => {
     return room;
   };
 
+  it('seats people as the explorer they picked; the earlier seat gets one that two want', () => {
+    const room = table();
+    const tokens = () => room.view().seats.map((s) => s.token);
+    expect(tokens()).toEqual(['corgi', 'cat', 'penguin', 'turtle']);
+    room.setBelongings(B, { gear, wallet: 'wallet-b', token: 'penguin' });
+    expect(tokens()).toEqual(['corgi', 'penguin', 'cat', 'turtle']);
+    expect(room.view().seats[2].name).toBe('Cat');
+    room.setBelongings(A, { gear, wallet: 'wallet-a', token: 'penguin' });
+    expect(tokens()).toEqual(['penguin', 'cat', 'corgi', 'turtle']);
+    room.message(A, { t: 'start' }, 0);
+    expect(room.data.game!.players.map((p) => p.token)).toEqual(['penguin', 'cat']);
+    // Another pick waits for the next match.
+    room.setBelongings(A, { gear, wallet: 'wallet-a', token: 'turtle' });
+    expect(tokens()[0]).toBe('penguin');
+  });
+
   it('brings each player the gear for the seat they sit in, and keeps their wallet private', () => {
     const room = table();
     expect(room.view().seats.slice(0, 2).map((s) => s.gear)).toEqual([gear.corgi, gear.cat]);

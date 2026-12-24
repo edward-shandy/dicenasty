@@ -29,7 +29,7 @@ export function preloadHub(): void {
   new Image().src = matchMedia(TALL).matches ? tall : wide;
 }
 
-/** Who stands in the hub: the hero in use, or else the explorer with the best card. */
+/** Who stands in the hub: the hero in use, or else the explorer they picked or have the best card of. */
 const leader = (p: Profile | null): { token: TokenId; gear: Gear } => {
   const token = leadingToken(p);
   return { token, gear: wallet.gear(token) ?? {} };
