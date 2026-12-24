@@ -7,10 +7,12 @@ import type { Mood, Theme } from '../three/theme';
 import { wallet } from '../net/profile';
 import { GRADE_NAME, amount, bust, cardName, characterName, coin, diePicture, outfitUrl, shard } from './card';
 import { el } from './dom';
-import { savedName } from './setup';
+import { openNickname } from './account';
+import { ICON } from './icons';
 import type { ShopTab } from './shop';
 import { air, backdrop } from './voyage';
 import { say } from '../i18n';
+import { nickname } from '../nickname';
 
 export interface HubActions {
   play(): void;
@@ -39,9 +41,15 @@ const button = (className: string, label: string | null, run: () => void, ...chi
  * bottom and the way into a match in the corner.
  */
 export function renderHub(host: HTMLElement, theme: Theme, mood: Mood, actions: HubActions): void {
-  const face = el('span', { class: 'hub__face' });
-  const status = el('small');
-  const me = button('hub__me', null, actions.save, face, el('span', { class: 'hub__id' }, el('b', {}, savedName() || say('Explorer')), status));
+  const rename = () => openNickname(sync);
+  const face = el('span', { class: 'hub__face', 'aria-hidden': 'true' });
+  face.addEventListener('click', rename);
+  const called = el('b');
+  const pen = el('i', { class: 'hub__pen', 'aria-hidden': 'true' });
+  pen.innerHTML = ICON.pen;
+  const nick = button('hub__nick', null, rename, called, pen);
+  const status = button('hub__status', null, actions.save);
+  const me = el('div', { class: 'hub__me' }, face, el('div', { class: 'hub__id' }, nick, status));
 
   const coins = el('b', { class: 'num' });
   const shards = el('b', { class: 'num' });
@@ -88,6 +96,8 @@ export function renderHub(host: HTMLElement, theme: Theme, mood: Mood, actions: 
     const { grade, die: used = 'ivory' } = look.gear;
     const character = characterOf(look);
     face.replaceChildren(bust(look));
+    called.textContent = nickname() || say('Explorer');
+    nick.setAttribute('aria-label', say`${called.textContent}. Change your nickname`);
     status.textContent = wallet.linked ? say('✓ Saved') : say('Guest · save game');
     me.classList.toggle('is-saved', wallet.linked);
     coins.textContent = short(p?.coins ?? 0);
@@ -108,8 +118,8 @@ export function renderHub(host: HTMLElement, theme: Theme, mood: Mood, actions: 
     skill.replaceChildren(el('b', {}, `${SKILL_ICON[ability]} ${SKILL_TEXT[ability].title}`), SKILL_TEXT[ability].text);
     die.replaceChildren(diePicture(used), el('span', {}, DICE[used].name));
     die.setAttribute('aria-label', say`${DICE[used].name}. Choose your die`);
-    // With only the plain die, the best one invites.
-    const shown = used === 'ivory' ? 'star' : used;
+    // With only the plain die, the best one on sale invites.
+    const shown = used === 'ivory' ? 'genesis' : used;
     dice.dataset.die = shown;
     dice.replaceChildren(diePicture(shown));
     shop.classList.toggle('has-news', (p?.coins ?? 0) >= PACK.price);

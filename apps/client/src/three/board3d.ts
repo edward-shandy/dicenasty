@@ -778,8 +778,8 @@ export class Board3D implements BoardRenderer {
     setTimeout(() => this.prepareThrow(), 200);
     this.show.settle(this.diceRest.map((r) => r.position), double ? 1.5 : 1);
     sound.settle(kind);
-    const nova = double && kind === 'star';
-    if (dark) this.dimAround(nova ? 2_100 : 900, dark, nova);
+    const nova = double && (kind === 'star' || kind === 'genesis');
+    if (dark) this.dimAround(nova ? hold + 1_480 : Math.max(900, hold + 280), dark, nova, kind);
     await sleep(hold);
     if (!nova || this.gone) return;
     this.show.supernova();
@@ -814,11 +814,12 @@ export class Board3D implements BoardRenderer {
     if (t >= tumble.duration) this.throwing = null;
   }
 
-  /** The stage of the dearer dice: the board goes dark around them, and the Dynasty Star's double gets its word. */
-  private dimAround(ms: number, dark: number, double: boolean): void {
+  /** The stage of the dearer dice: the board goes dark around them, and a double of the dearest ones gets its word. */
+  private dimAround(ms: number, dark: number, double: boolean, kind: DieId): void {
     const { x, y } = this.screenPoint(0.15, 0.4, 0.15);
     const stage = document.createElement('div');
     stage.className = 'star-stage';
+    stage.dataset.die = kind;
     stage.style.cssText = `--x:${x.toFixed(0)}px;--y:${y.toFixed(0)}px;--ms:${scaled(ms).toFixed(0)}ms;--dark:${dark}`;
     if (double) stage.append(Object.assign(document.createElement('b'), { textContent: 'DOUBLE!' }));
     this.el.append(stage);

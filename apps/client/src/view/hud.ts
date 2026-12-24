@@ -81,8 +81,9 @@ export class PlayersView {
         el(
           'div',
           { class: 'player__body' },
-          el('div', { class: 'player__name' }, el('span', { class: 'player__label' }, p.name), seat.bot ? el('span', { class: 'player__tag' }, seat.level && seat.level !== 'normal' ? say`BOT · ${seat.level === 'easy' ? say('EASY') : say('HARD')}` : say('BOT')) : null, seat.you ? el('span', { class: 'player__tag player__tag--you' }, say('YOU')) : null, callMark(), status),
+          el('div', { class: 'player__name' }, el('span', { class: 'player__label' }, p.name), seat.bot ? el('span', { class: 'player__tag' }, seat.level && seat.level !== 'normal' ? say`BOT · ${seat.level === 'easy' ? say('EASY') : say('HARD')}` : say('BOT')) : null, seat.you ? el('span', { class: 'player__tag player__tag--you' }, say('YOU')) : null, callMark()),
           cash,
+          status,
           el('div', { class: 'player__meta' }, el('span', {}, '🏠 ', owned), el('span', {}, say('Worth '), worth)),
           pips,
         ),

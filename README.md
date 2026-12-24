@@ -151,7 +151,9 @@ Numbers and texts live in `packages/engine/src/data/gear.ts` (abilities) and `pa
 | Jade | 800 | A missed ODD / EVEN aim re-rolls 10% more often | 1% |
 | Ice | 1,500 | Half bail | 2% |
 | Lava | 3,000 | Every double pays $200 | 3% |
-| **Dynasty Star** | 20,000 | Every double pays $400, and three doubles in a row no longer strand you | 5% |
+| **Sakura Bloom** | 8,000 | Every double pays $300, and half bail | 4% |
+| **Genesis** | 20,000 | Every double pays $400, and three doubles in a row no longer strand you | 5% |
+| **Dynasty Star** | not for sale | Every double pays $1,000, three in a row never strand you, bail is free, and a missed ODD / EVEN aim re-rolls 25% more often. Only the game master has it | 12% |
 
 Every throw is real physics, worked out before it is shown and then turned so that the rolled numbers land on top (`three/tumble.ts`). The dearer the die, the grander its throw: trail, waves, emblem and landing are written down per die in `three/throwlooks.ts`.
 
@@ -267,7 +269,7 @@ Plain TypeScript and DOM, built with Vite, with no framework. The board is a Thr
 | `src/three/downloads.ts` | Bytes received so far, for the loading screen |
 | `src/three/kit.ts` | Loads the building and Wonder models once, joins their parts into one mesh per material, fits them to a size, and repaints suburban roofs in the owner's colour |
 | `src/three/models.ts` | Buildings per level, wonders, tokens (hand-built fallbacks if a model fails to load) |
-| `src/three/dice.ts` | The five dice in 3D, and the Dynasty Star's trail, ring of light and supernova on a double |
+| `src/three/dice.ts` | The seven dice in 3D; what their throws stir up is in `throwlooks.ts` and `show.ts` |
 | `src/three/hero.ts` | Hana's piece: her model, its painted shading, and the clips for standing, hopping, winning and being sad |
 | `src/three/water.ts` | The sea: swell that bends, steepens and breaks over a baked sea bed, short waves from a wind spectrum rendered into two textures, light absorbed with depth, caustics, foam, sun glints and boat wakes; also the lagoon inside the board. `waveHeight()` is the same swell in JS |
 | `src/three/theme.ts` | The five worlds and three hours of the day, and `themeFor(seed)` / `moodFor(seed)`, which pick the ones a match gets |
@@ -363,10 +365,11 @@ Phone handling follows the rules already proven in Chef Intern:
 
 - **Bad connections:** the client asks for a sign of life every 2.5 s. After 8 s of silence (3 s when the page has just come back) `OnlineRoom` drops the socket and opens another instead of waiting for the browser to notice. Moves that piled up meanwhile are not played one by one: `net/catchup.ts` decides which are old news, and the game goes straight to the latest one.
 
+- **Nickname:** picked in the lobby (the pen beside it) and used in every match, on this device and online. It stays in the browser (`src/nickname.ts`); the server only hears it inside a room.
 - **Emotes:** your own card, marked 💬, opens six faces of your explorer (`src/view/emotes.ts`). Everyone in the room sees the face in a bubble beside your card; the server passes on one per player every 1.2 s (`EMOTE_GAP_MS`).
 - **Profiles** (`packages/room/src/profile.ts`, the `PlayerProfile` Durable Object): coins, cards and dice are kept on the server, one small object per player. There is no name in it. A 16-letter recovery code, made on the first visit and kept in the browser, opens it; without a Google sign-in, losing both the browser and the code loses the profile. The server draws the packs, checks every purchase and pays for online matches itself; the room never shows a player's code to the others. Matches against bots are reported by the browser, which is why they pay little: at most 5 a day, 90 s apart. Without the server the game plays as before, with plain explorers and ivory dice.
 - **Google sign-in** (`packages/room/src/account.ts`, `apps/server/src/google.ts`, `src/net/google.ts`, the `Account` Durable Object): optional, and off while `GOOGLE_CLIENT_ID` is empty. The page goes to Google and comes back with an ID token; the server checks its signature, audience, age and nonce, and keeps a hash of the account number with the recovery code of that player's profile. The game asks for `openid` only, so it never gets a name or an address, and there is no client secret. The first sign-in takes along what the device has. If both sides already have something, the player picks one; they are never added together, and the recovery code of the other set is shown. A profile that belongs to one account is not handed to another on a shared phone. Google refuses to sign people in inside other apps' browsers, so those get a hint to open Safari or Chrome. **Set up** (free): in the Google Cloud console create a *Web application* OAuth client with `https://<the game's address>/` and `http://localhost:5520/` as authorised redirect URIs, publish the app under *Audience*, and put the client ID in `GOOGLE_CLIENT_ID`. It is public, not a secret.
-- **Game master:** open the game with `?gm` in the address, go to the shop's *Pack* tab and press *Game master* to give the player on that device coins. The server only does it for the right key: a secret called `GM_KEY`, at least 16 characters, set in the Cloudflare dashboard (*Workers → dicenasty → Settings → Variables and Secrets*) or with `npx wrangler secret put GM_KEY`; locally it goes in `.dev.vars`. Without that secret nobody can give coins.
+- **Game master:** open the game with `?gm` in the address, go to the shop's *Pack* tab and press *Game master* to give the player on that device coins, or *Dynasty Star*: the game master's own die, the strongest in the game (`GM_DIE`), which the shop shows only to whoever has it and which can't be bought (whoever bought it while it was on sale has Genesis instead, see `upgradeProfile`). The server only does it for the right key: a secret called `GM_KEY`, at least 16 characters, set in the Cloudflare dashboard (*Workers → dicenasty → Settings → Variables and Secrets*) or with `npx wrangler secret put GM_KEY`; locally it goes in `.dev.vars`. Without that secret nobody can give anything.
 - **Rematch:** the same room starts a new match with a new seed; see *Popups* for how it begins.
 - **Voice chat** (`src/net/voice.ts`, ported from Chef Intern): *Join voice* in the lobby, or the switch in the menu, joins the call; it lasts through the match, the rematch and back in the lobby. During a call a microphone button sits beside the board to mute (or press `M`), everyone in the call has a small microphone by their name, and a green ring shows who is talking. The choice is remembered, and the next room is joined muted.
   - Voices go straight from player to player (WebRTC, at most three links each); the room only passes on the signals browsers need to find each other (`voice` and `rtc` messages, at most `MAX_SIGNAL` characters). Whoever refuses the microphone still hears the others. The microphone is open only while someone can hear it, and the music plays more softly during a call.
@@ -403,10 +406,11 @@ Local games pick the level on the start screen (saved per browser); online rooms
 |---|---|---|
 | none | 24.2% | 50.0% |
 | Rare / Epic / Legend card | 25.6% / 26.1% / 26.7% | Legend 50.8% |
-| Dynasty Star | 26.7% | |
+| Genesis | 26.7% | |
+| Dynasty Star (game master) | 30.7% | |
 | Hana | 24.5% | |
-| Hana + Dynasty Star | 25.2% | 51.6% |
-| Legend + Dynasty Star | 29.1% | 54.1% |
+| Hana + Genesis | 25.2% | 51.6% |
+| Legend + Genesis | 29.1% | 54.1% |
 
 Hana is no stronger than a plain explorer here, so she is the first candidate for a buff.
 

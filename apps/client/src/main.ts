@@ -21,7 +21,8 @@ import { closeShop, openSaving, openShop } from './view/shop';
 import { wallet } from './net/profile';
 import { Lobby } from './view/lobby';
 import { Menu } from './view/menu';
-import { renderSetup, savedName } from './view/setup';
+import { renderSetup } from './view/setup';
+import { nickname, setNickname } from './nickname';
 import { Voyage, preloadPicture } from './view/voyage';
 import { say, takeLanguageReturn } from './i18n';
 
@@ -217,7 +218,7 @@ function joinRoom(code: string, name: string): void {
     warmUp();
     lobby ??= new Lobby(host, code, {
       rename: (n) => {
-        localStorage.setItem('dicenasty:name', n);
+        setNickname(n);
         net.rename(n);
       },
       setSeats: (count) => net.send({ t: 'seats', count }),
@@ -327,7 +328,7 @@ document.addEventListener('click', (e) => {
 });
 
 preventPageZoom();
-if (CODE_PATTERN.test(roomParam)) joinRoom(roomParam, savedName());
+if (CODE_PATTERN.test(roomParam)) joinRoom(roomParam, nickname());
 else if (signedIn || languageChanged) showHub();
 else showHome();
 if (signedIn) void finishSignIn(signedIn.ticket);

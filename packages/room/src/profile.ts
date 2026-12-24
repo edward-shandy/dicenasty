@@ -18,8 +18,12 @@ export const splitCard = (id: CardId): { character: CharacterId; grade: Grade } 
   return { character, grade };
 };
 
+/** The game master's own die. It has no price: only the game master's key hands it out, and the shop shows it to nobody else. */
+export const GM_DIE = 'star';
+export type DieForSale = Exclude<DieId, typeof GM_DIE>;
+
 /** Dice are bought, never drawn. */
-export const DIE_PRICE: Readonly<Record<DieId, number>> = { ivory: 0, jade: 800, ice: 1_500, lava: 3_000, star: 20_000 };
+export const DIE_PRICE: Readonly<Record<DieForSale, number>> = { ivory: 0, jade: 800, ice: 1_500, lava: 3_000, sakura: 8_000, genesis: 20_000 };
 
 export const PACK = {
   price: 300,
@@ -54,7 +58,7 @@ export interface Loadout {
 
 /** Everything kept about a player. No name, no address: only the recovery code, or a Google account, leads here. */
 export interface Profile {
-  v: 1;
+  v: 2;
   coins: number;
   shards: number;
   cards: Partial<Record<CardId, number>>;
@@ -92,7 +96,7 @@ export class ProfileRuleError extends Error {
 }
 
 export const newProfile = (): Profile => ({
-  v: 1,
+  v: 2,
   coins: 0,
   shards: 0,
   cards: {},
@@ -104,6 +108,13 @@ export const newProfile = (): Profile => ({
   today: { online: 0, solo: 0, won: false },
   lastSolo: 0,
 });
+
+/** Brings a stored profile up to date. Dynasty Star was on sale before it became the game master's: who bought it has Genesis now, at the same price and strength. */
+export function upgradeProfile(p: Omit<Profile, 'v'> & { v: number }): Profile {
+  if (p.v >= 2) return p as Profile;
+  const swap = (die: DieId): DieId => (die === 'star' ? 'genesis' : die);
+  return { ...p, v: 2, dice: p.dice.map(swap), loadout: { ...p.loadout, die: swap(p.loadout.die) } };
+}
 
 export const owns = (p: Profile, card: CardId): boolean => (p.cards[card] ?? 0) > 0;
 
@@ -138,7 +149,7 @@ function pay(p: Profile, coins: number): void {
 }
 
 export function buyDie(p: Profile, die: DieId): void {
-  if (!DIE_IDS.includes(die)) throw new ProfileRuleError('unknown');
+  if (!DIE_IDS.includes(die) || die === GM_DIE) throw new ProfileRuleError('unknown');
   if (p.dice.includes(die)) throw new ProfileRuleError('owned');
   pay(p, DIE_PRICE[die]);
   p.dice.push(die);
@@ -227,6 +238,12 @@ export const GIFT_MAX = 1_000_000;
 export function giveCoins(p: Profile, coins: unknown): void {
   if (typeof coins !== 'number' || !Number.isInteger(coins) || coins < 1 || coins > GIFT_MAX) throw new ProfileRuleError('unknown');
   p.coins += coins;
+}
+
+/** The game master's die, ready to throw. The server checks the key before it calls this. */
+export function giveGmDie(p: Profile): void {
+  if (!p.dice.includes(GM_DIE)) p.dice.push(GM_DIE);
+  p.loadout.die = GM_DIE;
 }
 
 // ---------------------------------------------------------------- the recovery code

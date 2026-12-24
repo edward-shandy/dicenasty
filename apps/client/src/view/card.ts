@@ -9,7 +9,7 @@ import type { Feeling } from './feelings';
 import { WORLD_NAME } from './voyage';
 import { say } from '../i18n';
 
-const pictures = import.meta.glob<string>(['../assets/cards/*.webp', '../assets/dice/*.webp', '../assets/crew/*.webp'], { eager: true, query: '?url', import: 'default' });
+const pictures = import.meta.glob<string>(['../assets/cards/*.webp', '../assets/dice/*.webp', '../assets/crew/*.webp', '../assets/scenes/*.webp'], { eager: true, query: '?url', import: 'default' });
 const picture = (path: string): string => pictures[`../assets/${path}.webp`];
 
 interface Character {
@@ -39,6 +39,14 @@ export const outfitUrl = (c: CharacterId, grade?: Grade): string | undefined =>
   isHero(c) ? picture(`cards/${c}-cut`) : picture(grade === 'legend' ? `cards/${c}-legend` : `crew/${c}${grade === 'epic' ? '-win' : ''}`);
 
 export const diePicture = (die: DieId, attrs: Record<string, string> = {}): HTMLImageElement => el('img', { src: picture(`dice/${die}`), alt: '', draggable: 'false', decoding: 'async', ...attrs });
+
+/** The splendid dice have a painting of their own in the shop, and a line about them. */
+export const DIE_SCENE: Partial<Record<DieId, { icon: string; line: string }>> = {
+  sakura: { icon: '🌸', line: say('A delicate die adorned with blooming sakura, carrying the beauty of spring.') },
+  genesis: { icon: '☀️', line: say('The first light of the world, set in gold and rubies.') },
+  star: { icon: '👑', line: say('A galaxy held in gold, thrown only by the one who rules the board.') },
+};
+export const dieScene = (die: DieId): HTMLImageElement => el('img', { class: 'shop__scene', src: picture(`scenes/${die}`), alt: '', draggable: 'false', decoding: 'async', loading: 'lazy' });
 
 export const GRADE_NAME: Record<Grade, string> = { rare: say('Rare'), epic: say('Epic'), legend: say('Legend'), mythic: say('Mythic') };
 export const stars = (grade: Grade): string => '★'.repeat(GRADES.indexOf(grade) + 1);

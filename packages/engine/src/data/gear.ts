@@ -6,7 +6,7 @@ export type HeroId = 'hana' | 'kai' | 'sari' | 'raka';
 export type CharacterId = TokenId | HeroId;
 /** Card grades. A character's skill is the same in every grade; only the luck grows. */
 export type Grade = 'rare' | 'epic' | 'legend' | 'mythic';
-export type DieId = 'ivory' | 'jade' | 'ice' | 'lava' | 'star';
+export type DieId = 'ivory' | 'jade' | 'ice' | 'lava' | 'sakura' | 'genesis' | 'star';
 
 /** What a player brings into a match. Missing parts mean the plain explorer and the plain die. */
 export interface Gear {
@@ -22,7 +22,7 @@ export type CardLuckId = 'ROYAL_PAYDAY' | 'LUCKY_PAW' | 'SLIP_AWAY' | 'MAGMA_ARM
 export type LuckId = CardLuckId | 'DIE';
 
 export const HERO_IDS: readonly HeroId[] = ['hana', 'kai', 'sari', 'raka'];
-export const DIE_IDS: readonly DieId[] = ['ivory', 'jade', 'ice', 'lava', 'star'];
+export const DIE_IDS: readonly DieId[] = ['ivory', 'jade', 'ice', 'lava', 'sakura', 'genesis', 'star'];
 export const GRADES: readonly Grade[] = ['rare', 'epic', 'legend', 'mythic'];
 
 export const HERO_SKILL: Readonly<Record<HeroId, SkillId>> = { hana: 'SWIFT_BLADE', kai: 'SEA_TRADE', sari: 'GRAND_STAGE', raka: 'DRAGON_TOLL' };
@@ -85,12 +85,31 @@ export const DICE: Readonly<Record<DieId, DieRules>> = {
   jade: { name: 'Jade', luck: 0.01, aim: 0.1, ability: { title: 'Steady Hand', text: 'A missed ODD / EVEN aim re-rolls 10% more often.' }, luckTitle: 'Jade Charm' },
   ice: { name: 'Ice', luck: 0.02, bail: 0.5, ability: { title: 'Cool Head', text: 'Bail from Stranded Island is half price.' }, luckTitle: 'Clear Ice' },
   lava: { name: 'Lava', luck: 0.03, doubleCash: 200, ability: { title: 'Hot Streak', text: 'Every double pays $200.' }, luckTitle: 'Spark' },
-  star: {
-    name: 'Dynasty Star',
+  sakura: {
+    name: 'Sakura Bloom',
+    luck: 0.04,
+    bail: 0.5,
+    doubleCash: 300,
+    ability: { title: 'Full Bloom', text: 'Every double pays $300, and bail from Stranded Island is half price.' },
+    luckTitle: 'Petal Breeze',
+  },
+  genesis: {
+    name: 'Genesis',
     luck: 0.05,
     doubleCash: 400,
     keepsRolling: true,
-    ability: { title: 'Supernova', text: 'Every double pays $400, and three doubles in a row no longer strand you.' },
+    ability: { title: 'Divine Right', text: 'Every double pays $400, and three doubles in a row no longer strand you.' },
+    luckTitle: 'Let There Be Light',
+  },
+  // The game master's own: stronger than anything on sale, on purpose.
+  star: {
+    name: 'Dynasty Star',
+    luck: 0.12,
+    aim: 0.25,
+    bail: 0,
+    doubleCash: 1_000,
+    keepsRolling: true,
+    ability: { title: 'Supernova', text: 'Every double pays $1,000, and three in a row never strand you. Bail is free, and a missed ODD / EVEN aim re-rolls 25% more often.' },
     luckTitle: 'Star Fall',
   },
 };

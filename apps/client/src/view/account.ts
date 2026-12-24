@@ -1,4 +1,4 @@
-import { showProfileCode } from '@dicenasty/room';
+import { NAME_MAX, showProfileCode } from '@dicenasty/room';
 import type { Profile } from '@dicenasty/room';
 import { sound } from '../audio/sound';
 import { goToGoogle, googleOffered, insideAnApp } from '../net/google';
@@ -7,6 +7,7 @@ import { ProfileFailure, failureText, wallet } from '../net/profile';
 import { amount, coin } from './card';
 import { el } from './dom';
 import { say } from '../i18n';
+import { nickname, setNickname } from '../nickname';
 
 /** Google's own mark, in the colours it asks for. */
 const G_MARK =
@@ -29,7 +30,7 @@ const button = (label: string, kind: string, run: () => void): HTMLButtonElement
 };
 
 /** One note over everything else; `stay` when only its buttons close it. */
-function note(title: string, stay: boolean, ...children: (HTMLElement | null)[]): () => void {
+export function note(title: string, stay: boolean, ...children: (HTMLElement | null)[]): () => void {
   document.querySelector('.shop__sheet--top')?.remove();
   const sheet = el('div', { class: 'shop__sheet shop__sheet--top code', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: -1 }, el('div', { class: 'shop__sheetbody' }, el('h2', {}, title), ...children));
   const close = () => sheet.remove();
@@ -123,4 +124,24 @@ export function googlePart(done: () => void): HTMLElement[] {
     out.textContent = say('SURE? SIGN OUT');
   });
   return [el('p', { class: 'keep__safe' }, say('✓ Saved to your Google account')), el('p', {}, say('Signing out leaves everything with your account and starts this device afresh.')), el('div', { class: 'reveal__buttons' }, out)];
+}
+
+/** Asks what the player wants to be called; `done` runs once it is saved. */
+export function openNickname(done: () => void): void {
+  const name = el('input', { type: 'text', maxlength: NAME_MAX, value: nickname(), placeholder: say('Your name'), 'aria-label': say('Nickname'), autocomplete: 'nickname', spellcheck: 'false', enterkeyhint: 'done' });
+  const form = el(
+    'form',
+    { class: 'nick' },
+    name,
+    el('div', { class: 'reveal__buttons' }, el('button', { class: 'btn', type: 'submit' }, say('SAVE')), button(say('CANCEL'), 'btn--ghost', () => close())),
+  );
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    setNickname(name.value);
+    close();
+    done();
+  });
+  const close = note(say('Nickname'), false, el('p', {}, say('Used in every match, on this device and online.')), form);
+  name.focus({ preventScroll: true });
+  name.select();
 }

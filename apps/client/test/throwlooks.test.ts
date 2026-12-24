@@ -8,7 +8,7 @@ describe('the look of a throw', () => {
   const grows = (of: (l: (typeof looks)[number]) => number) => looks.every((l, i) => !i || of(l) > of(looks[i - 1]));
 
   it('gets grander with every dearer die', () => {
-    expect(looks.map((l) => l.tier)).toEqual([0, 1, 2, 3, 4]);
+    expect(looks.map((l) => l.tier)).toEqual([0, 1, 2, 3, 4, 5, 6]);
     expect(grows((l) => l.trail.width)).toBe(true);
     expect(grows((l) => l.trail.linger)).toBe(true);
     expect(grows((l) => l.wave.far)).toBe(true);
