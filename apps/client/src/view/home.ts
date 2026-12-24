@@ -6,6 +6,7 @@ import { FLAG_URL } from './flags';
 import { fullscreenOffered, fullscreenWorks, install, installLabel, installOffered, isFullscreen, onFullscreenChange, onInstallChange, toggleFullscreen } from './fullscreen';
 import { ICON } from './icons';
 import { wallet } from '../net/profile';
+import { googleButton } from './account';
 import { amount, coin, diePicture } from './card';
 import type { ShopTab } from './shop';
 import { LANDMARKS, landmarkUrl } from './landmarks';
@@ -92,10 +93,13 @@ export function renderHome(host: HTMLElement, actions: HomeActions): void {
   };
   const purse = el('button', { class: 'home__purse shop__pill', type: 'button', 'aria-label': 'Your coins' });
   purse.addEventListener('click', () => actions.shop('pack'));
+  const google = googleButton();
   const count = () => {
     // Home has been replaced by another screen.
     if (!purse.isConnected && shown) return off();
     purse.hidden = !wallet.profile;
+    // Once it is saved there is nothing left to press; the shop has the way out.
+    if (google) google.hidden = wallet.linked;
     purse.replaceChildren(coin(), el('b', { class: 'num' }, amount(wallet.profile?.coins ?? 0)));
   };
   let shown = false;
@@ -118,7 +122,7 @@ export function renderHome(host: HTMLElement, actions: HomeActions): void {
         el('p', { class: 'home__tag' }, 'Roll the dice. Rule the board.'),
         el('div', { class: 'home__actions' }, play, online),
         shelf,
-        el('div', { class: 'home__more' }, help, ...screenButtons()),
+        el('div', { class: 'home__more' }, google, help, ...screenButtons()),
       ),
       el('div', { class: 'home__sea', 'aria-hidden': 'true' }, el('div', { class: 'home__wave home__wave--back' }), ...boats, el('div', { class: 'home__wave home__wave--front' })),
       el('p', { class: 'home__foot' }, '20 countries · 4 Wonders · 2–4 players'),

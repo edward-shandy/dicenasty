@@ -4,6 +4,7 @@ import { CODE_PATTERN } from '@dicenasty/room';
 import type { RoomView } from '@dicenasty/room';
 import { sound } from './audio/sound';
 import { Game } from './game';
+import { takeReturn } from './net/google';
 import { OnlineRoom, createRoom } from './net/online';
 import type { StateMessage } from './net/online';
 import { voiceOffered } from './net/voice';
@@ -11,6 +12,7 @@ import { MOODS, THEMES, moodFor, themeFor } from './three/theme';
 import type { Mood, Theme } from './three/theme';
 import { webglAvailable } from './three/webgl';
 import type { BoardRenderer } from './view/renderer';
+import { finishSignIn } from './view/account';
 import { SPEED, el } from './view/dom';
 import type { Seat } from './view/hud';
 import { preventPageZoom } from './view/fullscreen';
@@ -26,6 +28,8 @@ import { Voyage, preloadPicture } from './view/voyage';
 const host = document.getElementById('app')!;
 document.documentElement.style.setProperty('--hop', `${Math.round(150 / SPEED)}ms`);
 
+/** Back from Google's sign-in page. Read first, as it puts the room back in the address. */
+const signedIn = takeReturn();
 const params = new URLSearchParams(location.search);
 const seedParam = params.get('seed');
 
@@ -314,3 +318,4 @@ document.addEventListener('click', (e) => {
 preventPageZoom();
 if (CODE_PATTERN.test(roomParam)) joinRoom(roomParam, savedName());
 else showHome();
+if (signedIn) void finishSignIn(signedIn.ticket);

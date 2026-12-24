@@ -52,7 +52,7 @@ export interface Loadout {
   die: DieId;
 }
 
-/** Everything kept about a player. No name, no address: only the recovery code leads here. */
+/** Everything kept about a player. No name, no address: only the recovery code, or a Google account, leads here. */
 export interface Profile {
   v: 1;
   coins: number;
@@ -250,6 +250,8 @@ export interface ProfileRequest {
 export interface ProfileReply {
   profile: Profile;
   code?: string;
+  /** Whether a Google account leads here too. */
+  linked?: boolean;
   pull?: Pull;
   reward?: Reward;
 }
@@ -257,7 +259,7 @@ export interface ProfileReply {
 export const PROFILE_OPS: readonly ProfileOp[] = ['create', 'load', 'die', 'pack', 'craft', 'equip', 'solo'];
 
 /** Runs one request on a profile and says what came of it. */
-export function runProfile(p: Profile, op: ProfileOp, req: ProfileRequest, random: () => number, now: number): Omit<ProfileReply, 'profile' | 'code'> {
+export function runProfile(p: Profile, op: ProfileOp, req: ProfileRequest, random: () => number, now: number): Omit<ProfileReply, 'profile' | 'code' | 'linked'> {
   switch (op) {
     case 'die':
       buyDie(p, req.die as DieId);

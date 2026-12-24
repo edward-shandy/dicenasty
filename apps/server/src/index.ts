@@ -5,6 +5,7 @@ import {
   CLOSE_REPLACED,
   CODE_ALPHABET,
   CODE_PATTERN,
+  GOOGLE_CLIENT_ID,
   MAX_SIGNAL,
   PING,
   PONG,
@@ -19,12 +20,15 @@ import {
   rewardSolo,
   runProfile,
   seatGear,
+  signIn,
 } from '@dicenasty/room';
-import type { ClientMessage, Out, Profile, ProfileOp, ProfileReply, ProfileRequest, Reward, RoomData, SeatGear } from '@dicenasty/room';
+import type { ClientMessage, Out, Profile, ProfileOp, ProfileReply, ProfileRequest, Reward, RoomData, SeatGear, SignInRequest } from '@dicenasty/room';
+import { googleAccount } from './google';
 
 interface Env {
   ROOM: DurableObjectNamespace<Room>;
   PROFILE: DurableObjectNamespace<PlayerProfile>;
+  ACCOUNT: DurableObjectNamespace<Account>;
   ASSETS: Fetcher;
   /** Optional Cloudflare TURN key: relays the voice chat where a phone network or firewall blocks a direct link. */
   TURN_KEY_ID?: string;
@@ -46,22 +50,27 @@ const roomStub = (env: Env, code: string) => env.ROOM.get(env.ROOM.idFromName(co
 /** Fair numbers for packs, which players spend coins on. */
 const random = (): number => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 
-/** The name a profile is stored under: a hash, so a room or a log that knows it can't open the profile. */
-async function walletName(code: string): Promise<string> {
-  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code));
+async function hashed(text: string): Promise<string> {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
 }
+
+/** The name a profile is stored under: a hash, so a room or a log that knows it can't open the profile. */
+const walletName = hashed;
 
 const profileStub = (env: Env, wallet: string) => env.PROFILE.get(env.PROFILE.idFromName(wallet));
 
 /** One Durable Object per player: coins, cards, dice and what they have on. Nothing in it says who they are. */
 export class PlayerProfile extends DurableObject<Env> {
   private profile: Profile | null = null;
+  /** The Google account that leads here, as a hash. */
+  private owner: string | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
       this.profile = (await ctx.storage.get<Profile>('profile')) ?? null;
+      this.owner = (await ctx.storage.get<string>('owner')) ?? null;
     });
   }
 
@@ -74,21 +83,32 @@ export class PlayerProfile extends DurableObject<Env> {
     try {
       const result = runProfile(next, op, req, random, Date.now());
       if (op !== 'load') await this.keep(next);
-      return { profile: next, ...result };
+      return { profile: next, linked: !!this.owner, ...result };
     } catch (err) {
       if (err instanceof ProfileRuleError) return { error: err.code };
       throw err;
     }
   }
 
+  async look(): Promise<{ profile: Profile; owner: string | null } | null> {
+    return this.profile && { profile: this.profile, owner: this.owner };
+  }
+
+  async setOwner(owner: string | null): Promise<void> {
+    if (!this.profile) return;
+    this.owner = owner;
+    if (owner) await this.ctx.storage.put('owner', owner);
+    else await this.ctx.storage.delete('owner');
+  }
+
   /** Coins from the game master; only `gmApi` calls this, after checking the key. */
-  async gift(coins: unknown): Promise<{ profile: Profile } | { error: string } | null> {
+  async gift(coins: unknown): Promise<{ profile: Profile; linked: boolean } | { error: string } | null> {
     if (!this.profile) return null;
     const next = structuredClone(this.profile);
     try {
       giveCoins(next, coins);
       await this.keep(next);
-      return { profile: next };
+      return { profile: next, linked: !!this.owner };
     } catch (err) {
       if (err instanceof ProfileRuleError) return { error: err.code };
       throw err;
@@ -116,6 +136,21 @@ export class PlayerProfile extends DurableObject<Env> {
   private async keep(profile: Profile): Promise<void> {
     this.profile = profile;
     await this.ctx.storage.put('profile', profile);
+  }
+}
+
+/** One Durable Object per Google account, named by a hash of its number: only the recovery code of its profile is in it. */
+export class Account extends DurableObject<Env> {
+  async linked(): Promise<string | null> {
+    return (await this.ctx.storage.get<string>('code')) ?? null;
+  }
+
+  async link(code: string, instead: string | null): Promise<string> {
+    // Nothing else reaches the storage in between, so two devices can't both win.
+    const now = await this.linked();
+    if (now !== instead) return now ?? '';
+    await this.ctx.storage.put('code', code);
+    return code;
   }
 }
 
@@ -307,6 +342,42 @@ async function profileApi(env: Env, op: ProfileOp, request: Request): Promise<Re
   return json(op === 'create' ? { ...result, code } : result);
 }
 
+/** `POST /api/account/google`: who the player is comes from Google's token, never from what the page says. */
+async function accountApi(env: Env, request: Request): Promise<Response> {
+  let req: SignInRequest;
+  try {
+    const text = await request.text();
+    req = text.length > 6_000 ? {} : ((JSON.parse(text) as SignInRequest) ?? {});
+  } catch {
+    return json({ error: 'bad-request' }, 400);
+  }
+  let number: string | null;
+  try {
+    number = await googleAccount(req.token, req.nonce, GOOGLE_CLIENT_ID);
+  } catch (err) {
+    console.warn('Could not check a Google sign-in', err);
+    return json({ error: 'offline' }, 503);
+  }
+  if (!number) return json({ error: 'not-google' }, 403);
+  const stub = (account: string) => env.ACCOUNT.get(env.ACCOUNT.idFromName(account));
+  const profile = async (code: string) => profileStub(env, await walletName(code));
+  const reply = await signIn(
+    { linked: (account) => stub(account).linked(), link: (account, code, instead) => stub(account).link(code, instead) },
+    {
+      look: async (code) => (await profile(code)).look(),
+      create: async () => {
+        const code = newProfileCode((below) => Math.floor(random() * below));
+        await (await profile(code)).run('create', {});
+        return code;
+      },
+      setOwner: async (code, owner) => (await profile(code)).setOwner(owner),
+    },
+    await hashed(`google:${number}`),
+    req,
+  );
+  return json(reply);
+}
+
 /** A shorter key could be guessed, so it doesn't count as one. */
 const GM_KEY_MIN = 16;
 
@@ -354,6 +425,7 @@ export default {
     }
     const op = url.pathname.match(/^\/api\/profile\/(\w+)$/)?.[1] as ProfileOp | undefined;
     if (op) return request.method === 'POST' && PROFILE_OPS.includes(op) ? profileApi(env, op, request) : json({ error: 'bad-request' }, 405);
+    if (url.pathname === '/api/account/google') return request.method === 'POST' ? accountApi(env, request) : json({ error: 'bad-request' }, 405);
     if (url.pathname === '/api/gm/coins') return request.method === 'POST' ? gmApi(env, request) : json({ error: 'bad-request' }, 405);
     if (url.pathname === '/api/turn') return iceServers(env);
     const match = url.pathname.match(/^\/api\/rooms\/([A-Za-z]{4})\/ws$/);

@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --config ../../wrangler.jsonc --port 8787",
+    "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "deploy": "wrangler deploy --config ../../wrangler.jsonc"
   },
