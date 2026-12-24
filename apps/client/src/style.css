@@ -6721,7 +6721,7 @@ button.shop__slot { cursor: pointer; }
 .shop__sheetbody { position: relative; margin: auto; }
 .detail .shop__sheetbody { display: grid; grid-template-columns: min(320px, 50vh) minmax(0, 400px); gap: 30px; align-items: center; }
 .detail__text,
-.code .shop__sheetbody { display: grid; gap: 13px; }
+.code .shop__sheetbody { display: grid; grid-template-columns: minmax(0, 1fr); gap: 13px; }
 .detail__text h2,
 .code h2 { margin: 0; font: 400 32px / 1.1 var(--font-display); }
 .detail__text h3,
@@ -6735,6 +6735,24 @@ button.shop__slot { cursor: pointer; }
 .code__input { flex: 1; min-width: 0; padding: 9px 12px; border: 2px solid var(--cream-2); border-radius: 12px; background: #fff; color: var(--ink); font: 800 16px var(--font-body); text-transform: uppercase; }
 .code p.code__says { min-height: 1.3em; color: #a3261e; }
 .code p.code__says.is-good { color: var(--teal-dark); }
+
+/* Signing in with Google: its button looks the way Google asks, white with its mark in colour. */
+.google { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px; padding: 0 18px 0 14px; border: 1px solid #747775; border-radius: 999px; background: #fff; color: #1f1f1f; font: 700 15px/1 var(--font-body); cursor: pointer; transition: background 0.15s, transform 0.12s; }
+.google[hidden] { display: none; }
+.google:active { transform: scale(0.97); }
+.google:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+.google__mark svg { display: block; width: 20px; height: 20px; }
+@media (hover: hover) { .google:hover { background: #f1f4f8; } }
+.shop__sheet--top { z-index: 80; }
+.code .reveal__buttons .google { min-height: 48px; }
+.keep { display: grid; gap: 6px; padding: 13px 16px; border: 3px solid var(--cream-2); border-radius: 16px; background: #fff; color: var(--ink); font: 800 17px var(--font-body); text-align: left; cursor: pointer; }
+.keep:focus-visible, .keep:active { border-color: var(--gold); outline: none; }
+@media (hover: hover) { .keep:hover { border-color: var(--gold); } }
+.keep__what { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 15px; font-weight: 700; }
+.keep__what b { display: inline-flex; align-items: center; gap: 6px; font-size: 18px; }
+.keep__one { padding: 12px 16px; border-radius: 14px; background: #fff; }
+.keep__code { white-space: nowrap; user-select: all; }
+.code p.keep__safe { color: var(--teal-dark); font-size: 18px; font-weight: 900; }
 
 /* Opening a pack: it shakes, then the card comes out of the light in its grade's colours. */
 .reveal { --in: #7cc6ff; --mid: #1a5ea6; --out: #0a1f4d; background: radial-gradient(circle at 50% 44%, var(--in), var(--mid) 34%, var(--out) 78%); }

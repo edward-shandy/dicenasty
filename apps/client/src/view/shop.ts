@@ -5,6 +5,7 @@ import type { CardId, Profile, ProfileReply, Pull } from '@dicenasty/room';
 import { sound } from '../audio/sound';
 import { failureText, wallet } from '../net/profile';
 import { GRADE_NAME, abilities, amount, cardName, cardView, characterName, coin, dieAbilities, diePicture, isHero, luckByGrade, outfitUrl, shard, stars } from './card';
+import { googlePart } from './account';
 import { el, reducedMotion, sleep } from './dom';
 import { backdrop } from './voyage';
 
@@ -314,9 +315,10 @@ class Shop {
     use.focus({ preventScroll: true });
   }
 
-  // ---------------------------------------------------------------- the recovery code
+  // ---------------------------------------------------------------- saving
 
   private codeSheet(): void {
+    const google = googlePart(() => this.closeSheet());
     const code = wallet.code ? showProfileCode(wallet.code) : null;
     const copy = button('COPY CODE', '', () => {
       void navigator.clipboard?.writeText(code!).then(() => (copy.textContent = 'COPIED!'), () => {});
@@ -334,9 +336,11 @@ class Shop {
     });
     this.openSheet(
       'code',
-      'Your recovery code',
-      el('h2', {}, 'Your recovery code'),
-      el('p', {}, 'There is no login. This code is the only way back to your coins, cards and dice on another phone or after clearing the browser, so keep a copy and keep it to yourself.'),
+      'Save your things',
+      el('h2', {}, 'Save your things'),
+      ...google,
+      google.length ? el('h3', {}, 'Your recovery code') : null,
+      el('p', {}, `${google.length ? 'Another way back' : 'This code is the only way back'} to your coins, cards and dice on another phone or after clearing the browser. Keep a copy, and keep it to yourself.`),
       code ? el('b', { class: 'code__key num' }, code) : el('p', { class: 'code__says' }, 'It appears here once the game server answers.'),
       el('div', { class: 'reveal__buttons' }, code ? copy : null, button('CLOSE', 'btn--ghost', () => this.closeSheet())),
       el('h3', {}, 'Have a code from another device?'),
