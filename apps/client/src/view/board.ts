@@ -190,6 +190,7 @@ export class BoardView implements BoardRenderer {
   }
 
   rollDice(values: [number, number], die?: DieId): Promise<void> {
+    sound.play('dice');
     return this.dice.roll(values, die);
   }
 

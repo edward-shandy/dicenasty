@@ -4,6 +4,7 @@
  * bass and shaker, scheduled a little ahead of time so it stays in step even when the page is busy.
  */
 
+import type { DieId } from '@dicenasty/engine';
 import { Ambience, type Place } from './ambience';
 
 const MUTE_KEY = 'dicenasty:muted';
@@ -19,6 +20,15 @@ const MUSIC_LEVEL = 0.2;
 const MUSIC_IN_CALL = 0.4;
 const SFX_LEVEL = 0.55;
 const SEA_LEVEL = 0.45;
+
+/** What each kind of die is made of, by ear: how high it knocks, and the note that rings on after it. */
+const KNOCK: Record<DieId, { pitch: number; ring: number }> = {
+  ivory: { pitch: 1, ring: 0 },
+  jade: { pitch: 1.2, ring: 1_480 },
+  ice: { pitch: 1.55, ring: 2_640 },
+  lava: { pitch: 0.7, ring: 0 },
+  star: { pitch: 1.25, ring: 1_976 },
+};
 
 export type Effect = 'click' | 'dice' | 'hop' | 'coin' | 'buy' | 'rent' | 'takeover' | 'fortune' | 'festival' | 'bankrupt' | 'turn' | 'win' | 'lose' | 'stranded' | 'fly' | 'target' | 'salary' | 'set' | 'reach' | 'emote';
 
@@ -394,6 +404,59 @@ export class Sound {
         notes([76, 74, 72, 67, 69, 65], 0.2, (f, at) => this.steel(out, f, at, 0.4));
         notes([41, 48, 57, 64], 0.0, (f, at) => this.tone(out, f, at + 1.25, 1.6, 'triangle', 0.11, 0.05));
         return;
+    }
+  }
+
+  /** Two dice rattling in a closed hand, just before the throw. */
+  rattle(): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || !this._sfx || this._muted) return;
+    for (let i = 0; i < 4; i++) this.hat(this.sfxBus, ctx.currentTime + i * 0.05 + Math.random() * 0.015, 0.16 + i * 0.03, 0.025, 3_000 + Math.random() * 1_500);
+  }
+
+  /** One die knocking on the table (a click with a low thud under it) or on the other die (a bright clack). */
+  knock(power: number, table: boolean, kind: DieId): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || !this._sfx || this._muted) return;
+    const t = ctx.currentTime;
+    const { pitch, ring } = KNOCK[kind];
+    const level = 0.1 + 0.55 * power;
+    const wobble = 0.92 + Math.random() * 0.16;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.value = (table ? 1_900 : 3_600) * pitch * wobble;
+    band.Q.value = 1.6;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(level * 1.5, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.035 + 0.03 * power);
+    src.connect(band).connect(g).connect(this.sfxBus);
+    src.start(t, Math.random() * 0.5, 0.1);
+    if (table) this.tone(this.sfxBus, 165 * pitch * wobble, t, 0.05 + 0.06 * power, 'sine', level * 0.7, 0.001);
+    if (ring || !table) this.tone(this.sfxBus, (ring || 2_300 * pitch) * wobble, t, ring ? 0.22 : 0.03, 'sine', level * (ring ? 0.12 : 0.2), 0.001);
+  }
+
+  /** The landing, in the die's own voice; the dearer the die, the fuller it sounds. */
+  settle(kind: DieId): void {
+    const ctx = this.ctx;
+    if (kind === 'ivory' || !ctx || ctx.state !== 'running' || !this._sfx || this._muted) return;
+    const out = this.sfxBus;
+    const t = ctx.currentTime + 0.01;
+    if (kind === 'jade') [79, 86].forEach((n, i) => this.marimba(out, midi(n), t + i * 0.08, 0.26));
+    if (kind === 'ice') {
+      [91, 96, 100, 103].forEach((n, i) => this.tone(out, midi(n), t + i * 0.05, 0.4, 'sine', 0.09, 0.002));
+      this.hat(out, t, 0.22, 0.4, 7_500);
+    }
+    if (kind === 'lava') {
+      this.tone(out, 62, t, 0.7, 'sine', 0.5, 0.005);
+      this.tone(out, 41, t, 0.9, 'triangle', 0.3, 0.01);
+      this.hat(out, t, 0.4, 0.7, 700);
+    }
+    if (kind === 'star') {
+      this.tone(out, 55, t, 0.8, 'sine', 0.42, 0.005);
+      [72, 79, 84, 88, 91, 96].forEach((n, i) => this.steel(out, midi(n), t + i * 0.045, 0.24));
+      this.hat(out, t, 0.3, 0.8, 5_500);
     }
   }
 

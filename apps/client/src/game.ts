@@ -744,7 +744,6 @@ export class Game {
     switch (e.type) {
       case 'ROLLED':
         this.setPrompt(`${name(e.playerId)} rolls${e.roll.aim ? ` (aiming ${e.roll.aim})` : ''}…`);
-        sound.play('dice');
         return this.board.rollDice(e.roll.dice, playerById(next, e.playerId).gear?.die);
       case 'MOVED': {
         const tile = BOARD[e.to];
