@@ -1,5 +1,9 @@
 import { DIE_IDS, GRADES, HERO_IDS, SKILL_OF } from '@dicenasty/engine';
 import type { CharacterId, DieId, Gear, Grade, HeroId, TokenId } from '@dicenasty/engine';
+import { NAME_MAX } from './protocol.js';
+
+/** A name as people type it, without stray spaces and no longer than fits; empty when it isn't one. */
+export const cleanName = (raw: unknown): string => (typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim().slice(0, NAME_MAX).trim() : '');
 
 /** One card: a character in a grade, such as `corgi-epic`. Heroes only come as Mythic. */
 export type CardId = `${CharacterId}-${Grade}`;
@@ -53,9 +57,11 @@ export interface Loadout {
   die: DieId;
 }
 
-/** Everything kept about a player. No name, no address: only the recovery code, or a Google account, leads here. */
+/** Everything kept about a player. No real name, no address: only the recovery code, or a Google account, leads here. */
 export interface Profile {
   v: 2;
+  /** The nickname they picked; missing until one has reached the server. */
+  name?: string;
   coins: number;
   shards: number;
   cards: Partial<Record<CardId, number>>;
@@ -262,13 +268,14 @@ export function readProfileCode(raw: unknown): string | null {
 export const showProfileCode = (code: string): string => code.match(/.{4}/g)!.join('-');
 
 /** What the page asks of the server about its profile. `code` is missing only for `create`. */
-export type ProfileOp = 'create' | 'load' | 'die' | 'pack' | 'craft' | 'equip' | 'solo';
+export type ProfileOp = 'create' | 'load' | 'die' | 'pack' | 'craft' | 'equip' | 'solo' | 'name';
 export interface ProfileRequest {
   code?: string;
   die?: DieId;
   card?: CardId;
   loadout?: Partial<Loadout>;
   won?: boolean;
+  name?: string;
 }
 export interface ProfileReply {
   profile: Profile;
@@ -279,7 +286,7 @@ export interface ProfileReply {
   reward?: Reward;
 }
 
-export const PROFILE_OPS: readonly ProfileOp[] = ['create', 'load', 'die', 'pack', 'craft', 'equip', 'solo'];
+export const PROFILE_OPS: readonly ProfileOp[] = ['create', 'load', 'die', 'pack', 'craft', 'equip', 'solo', 'name'];
 
 /** Runs one request on a profile and says what came of it. */
 export function runProfile(p: Profile, op: ProfileOp, req: ProfileRequest, random: () => number, now: number): Omit<ProfileReply, 'profile' | 'code' | 'linked'> {
@@ -297,6 +304,9 @@ export function runProfile(p: Profile, op: ProfileOp, req: ProfileRequest, rando
       return {};
     case 'solo':
       return { reward: rewardSolo(p, req.won === true, now) };
+    case 'name':
+      p.name = cleanName(req.name);
+      return {};
     default:
       return {};
   }

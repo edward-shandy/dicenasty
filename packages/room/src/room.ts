@@ -1,8 +1,9 @@
 import { RuleError, botAction, createGame, defaultAction, isCountry, newReaches, ownsGroup, step, tileAt } from '@dicenasty/engine';
 import type { Action, GameEvent, GameState, PendingDecision, PlayerId, TokenId } from '@dicenasty/engine';
-import { EMOTES, MAX_SIGNAL, NAME_MAX, REMATCH_MS, SEAT_IDS, SEAT_TOKENS, TOKEN_NAME } from './protocol.js';
+import { EMOTES, MAX_SIGNAL, REMATCH_MS, SEAT_IDS, SEAT_TOKENS, TOKEN_NAME } from './protocol.js';
 import type { ClientMessage, RoomView, ServerMessage } from './protocol.js';
 import type { SeatGear } from './profile.js';
+import { cleanName } from './profile.js';
 
 /** Pause before a bot (or an absent player) moves, after the clients finish animating. */
 export const BOT_THINK_MS = 700;
@@ -181,9 +182,6 @@ export interface Out {
   msg: ServerMessage;
 }
 
-const cleanName = (raw: unknown, fallback: string): string =>
-  (typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim().slice(0, NAME_MAX) : '') || fallback;
-
 /** Hides the RNG state so a client can't predict upcoming dice. */
 /** Hides what clients must not know: the dice stream and the order of undrawn Fortune cards and world events. */
 const redact = (game: GameState): GameState => ({
@@ -289,7 +287,7 @@ export class RoomCore {
       seat = d.seats.find((s) => !s.cid);
       if (seat) {
         seat.cid = cid;
-        seat.name = cleanName(name, TOKEN_NAME[seat.token]);
+        seat.name = cleanName(name) || TOKEN_NAME[seat.token];
         d.seatCount = Math.max(d.seatCount, d.seats.indexOf(seat) + 1);
       }
     }
@@ -343,7 +341,7 @@ export class RoomCore {
     switch (msg?.t) {
       case 'rename':
         if (!seat || d.phase !== 'lobby') return [];
-        seat.name = cleanName(msg.name, TOKEN_NAME[seat.token]);
+        seat.name = cleanName(msg.name) || TOKEN_NAME[seat.token];
         return [this.roomOut()];
       case 'seats': {
         if (!isHost || d.phase !== 'lobby') return fail('Only the host can change seats');

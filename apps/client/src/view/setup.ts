@@ -251,9 +251,9 @@ export function renderSetup(
 
   const name = el('input', { type: 'text', maxlength: 12, value: nickname(), placeholder: say('Your name'), autocomplete: 'nickname' });
   const playerName = () => {
-    const value = name.value.trim();
-    setNickname(value);
-    return value;
+    // Untouched, it may be older than the one that came with the profile since.
+    if (name.value !== name.defaultValue) setNickname(name.value);
+    return nickname();
   };
   const create = el('button', { class: 'btn', type: 'button' }, say('CREATE A ROOM'));
   create.addEventListener('click', () => {
