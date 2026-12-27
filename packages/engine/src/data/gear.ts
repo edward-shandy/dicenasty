@@ -37,7 +37,7 @@ export const LUCK_OF: Readonly<Record<CharacterId, { luck: CardLuckId; chance: n
   turtle: { luck: 'MAGMA_ARMOR', chance: 0.35 },
   hana: { luck: 'PETAL_GUARD', chance: 0.15 },
   kai: { luck: 'TREASURE_TIDE', chance: 0.2 },
-  sari: { luck: 'ENCORE', chance: 0.25 },
+  sari: { luck: 'ENCORE', chance: 0.35 },
   raka: { luck: 'ERUPTION', chance: 0.12 },
 };
 
@@ -59,7 +59,7 @@ export const LUCK = {
   /** Lucky Paw: added to a Fortune Card. */
   pawBonus: 1_500,
   /** Treasure Tide: found after a roll. */
-  tideBonus: 500,
+  tideBonus: 700,
   petalRent: 0.5,
   eruptionRent: 1.5,
 } as const;
