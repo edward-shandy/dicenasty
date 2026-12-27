@@ -5799,6 +5799,7 @@ body:has(.results:not([hidden]), .knockout) .rail { visibility: hidden; }
 .player .call-mark { display: none; }
 .player.is-in-call .call-mark { display: inline-grid; }
 :is(.player, .crew-card).is-talking .call-mark { background: #1c9a5b; color: #fff; }
+.call-mark[data-heard='muted'] { background: #ffd6d6; color: #c0141f; }
 /* Before the face and the badges, so it shows behind them. */
 .player.is-talking .player__avatar::before {
   content: '';
@@ -5813,6 +5814,18 @@ body:has(.results:not([hidden]), .knockout) .rail { visibility: hidden; }
   .player__name { gap: 4px; }
   .call-mark { width: 15px; height: 15px; }
   .call-mark svg { width: 11px; height: 11px; }
+}
+/* Two ways out of the waiting room: for good, or to the hub with the seat kept. */
+.lobby__ways { display: flex; gap: 8px; }
+.lobby__home { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.lobby__homeicon { display: grid; }
+.lobby__homeicon svg { width: 18px; height: 18px; margin-block: -2px; }
+@media (max-width: 560px), (max-height: 500px) {
+  .lobby__home { padding-inline: 11px; }
+  .lobby__home span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@media (max-width: 560px) and (orientation: portrait) {
+  .play__top:has(.lobby__ways) .wordmark { display: none; }
 }
 /* A phone on its side: the code, the invitation and the microphone share one line with Leave and the round buttons. */
 @media (max-height: 500px) and (min-width: 641px) {
@@ -6172,7 +6185,7 @@ body:has(.results:not([hidden]), .knockout) .rail { visibility: hidden; }
 .cardpage__name { font: italic 700 clamp(32px, 3.9vw, 54px) / 1.05 Georgia, 'Times New Roman', 'Noto Serif', serif !important; }
 .cardpage__name span { padding: 0 0.12em 0.08em 0; background: linear-gradient(#fff, var(--ink-a) 55%, var(--ink-b)); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 2px 5px rgb(0 0 0 / 0.55)); }
 .cardpage__chips { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; }
-.chip { padding: 5px 16px 6px; border-radius: 99px; background: var(--panel); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ink-b) 75%, transparent); font: 600 15px/1.2 Georgia, 'Times New Roman', serif; }
+.cardpage .chip { padding: 5px 16px 6px; border-radius: 99px; background: var(--panel); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ink-b) 75%, transparent); font: 600 15px/1.2 Georgia, 'Times New Roman', serif; }
 .cardpage .shop__line { max-width: none; margin: 0; }
 .cardpage .shop__rule { margin: 3px 0 5px; }
 .panel { display: grid; gap: 9px; padding: 11px 16px 14px; border-radius: 16px; background: var(--panel); box-shadow: 0 0 0 1.5px color-mix(in srgb, #e9bc66 70%, transparent), 0 8px 18px rgb(0 0 0 / 0.25); }
@@ -6378,7 +6391,7 @@ body:has(.results:not([hidden]), .knockout) .rail { visibility: hidden; }
   .cardpage__name { font-size: 34px !important; text-align: center; }
   .cardpage__chips { justify-content: center; }
   .cardpage .shop__line { font-size: 16px; text-align: center; }
-  .chip { padding: 4px 13px 5px; font-size: 14px; }
+  .cardpage .chip { padding: 4px 13px 5px; font-size: 14px; }
   .panel { padding-inline: 13px; }
   .panel--level { gap: 7px 12px; }
   .panel--level > .btn { min-width: 118px; padding-inline: 14px; }
@@ -6417,7 +6430,7 @@ body:has(.results:not([hidden]), .knockout) .rail { visibility: hidden; }
   .cardpage__stage .is-next { right: 0; }
   .cardpage__text { gap: 8px; align-content: start; }
   .cardpage__name { font-size: 28px !important; }
-  .cardpage .shop__grade, .chip { padding: 2px 12px 3px; font-size: 13px; }
+  .cardpage :is(.shop__grade, .chip) { padding: 2px 12px 3px; font-size: 13px; }
   .panel { padding: 8px 12px 10px; }
   .panel p { font-size: 13.5px; }
   .perk__icon { width: 38px; height: 38px; font-size: 20px; }
@@ -6810,6 +6823,36 @@ body:has(.hub) .rail__btn { width: clamp(46px, 3.4vw, 68px); height: clamp(46px,
   .hub__online .hub__art svg { width: calc(44 * var(--u)); }
   .hub button.hub__play { flex: 1.35; min-width: 0; min-height: calc(104 * var(--u)); padding: 0 calc(12 * var(--u)); font-size: calc(50 * var(--u)); }
   .hub__play .hub__art svg { width: calc(62 * var(--u)); }
+}
+/* The room a player still sits in: its code, who is there, the microphone, and the way back. */
+.hub__party { display: flex; align-items: center; gap: calc(16 * var(--u)); min-height: calc(92 * var(--u)); padding: 0 calc(16 * var(--u)) 0 calc(28 * var(--u)); border-radius: 99px; background: var(--plum); box-shadow: 0 0 0 calc(2.4 * var(--u)) var(--rim), 0 0 0 calc(3.8 * var(--u)) #6d4316, 0 calc(8 * var(--u)) calc(20 * var(--u)) rgb(16 8 60 / 0.5); }
+.hub__party > div { display: grid; justify-items: center; line-height: 1.1; }
+.hub__party > div b { font: 400 calc(28 * var(--u)) / 1.1 var(--font-display); letter-spacing: 0.08em; }
+.hub__party > div small { color: #ffdf90; font: 800 calc(18 * var(--u)) / 1.2 var(--font-body); }
+.hub__faces { display: flex; gap: calc(7 * var(--u)); }
+.hub__faces i { position: relative; width: calc(54 * var(--u)); height: calc(54 * var(--u)); border-radius: 50%; background: linear-gradient(#ffd9ee, #a78bea); box-shadow: 0 0 0 calc(2 * var(--u)) #ffe3a0; }
+.hub__faces i.is-open { background: rgb(255 255 255 / 0.08); box-shadow: inset 0 0 0 calc(2 * var(--u)) rgb(214 178 255 / 0.4); }
+.hub__faces i.is-talking { box-shadow: 0 0 0 calc(4 * var(--u)) #35d07f; }
+.hub__faces img { display: block; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; object-position: 50% 10%; }
+.hub__faces .call-mark { position: absolute; right: calc(-6 * var(--u)); bottom: calc(-4 * var(--u)); width: calc(24 * var(--u)); height: calc(24 * var(--u)); }
+.hub__faces .call-mark svg { width: 72%; height: 72%; }
+.hub button.hub__mic { display: grid; flex: none; place-items: center; width: calc(62 * var(--u)); height: calc(62 * var(--u)); border-radius: 50%; background: #3c2f80; box-shadow: 0 0 0 calc(2 * var(--u)) var(--rim); }
+.hub__mic svg { width: 58%; height: 58%; }
+.hub button.hub__mic[data-voice='live'] { background: linear-gradient(#3fcf7f, #1c9a5b); }
+.hub button.hub__mic[data-voice='muted'] { background: #ffe1e1; color: #a1121a; }
+.hub__mic:is([data-voice='connecting'], .is-linking) svg { animation: voice-wait 900ms ease-in-out infinite alternate; }
+.hub__mic:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
+.hub button.hub__play--room { font-size: calc(44 * var(--u)); }
+@media (max-aspect-ratio: 1/1) {
+  .hub__party { flex: none; flex-wrap: wrap; justify-content: center; align-content: center; gap: calc(5 * var(--u)) calc(10 * var(--u)); width: calc(236 * var(--u)); min-height: calc(104 * var(--u)); padding: calc(6 * var(--u)) calc(10 * var(--u)); border-radius: calc(34 * var(--u)); }
+  .hub__party > div { display: flex; order: 1; align-items: baseline; gap: calc(8 * var(--u)); }
+  .hub__party > div b { font-size: calc(24 * var(--u)); }
+  .hub__faces { order: 3; justify-content: center; width: 100%; gap: calc(9 * var(--u)); }
+  .hub__faces i { width: calc(40 * var(--u)); height: calc(40 * var(--u)); }
+  .hub button.hub__mic { order: 2; width: calc(46 * var(--u)); height: calc(46 * var(--u)); }
+  .hub button.hub__play--room { gap: calc(8 * var(--u)); font-size: calc(32 * var(--u)); }
+  .hub__play--room .hub__art svg { width: calc(46 * var(--u)); }
+  .hub .hub__play--room small { font-size: calc(17 * var(--u)); }
 }
 /* Square letters take more room. */
 @media (max-aspect-ratio: 1/1) {

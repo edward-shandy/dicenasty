@@ -49,6 +49,8 @@ export interface SeatView {
   again: boolean;
   /** Their number in the voice chat, or null while they are not in it. Every time they join is a new number. */
   voice: number | null;
+  /** In the voice chat, but nobody hears them: muted, or without a microphone. */
+  muted: boolean;
 }
 
 export interface RoomView {
@@ -92,7 +94,9 @@ export type ClientMessage =
   | { t: 'lobby' }
   | { t: 'emote'; emote: Emote }
   /** Joins or leaves the voice chat. The people in it connect to each other directly. */
-  | { t: 'voice'; on: boolean }
+  | { t: 'voice'; on: boolean; muted?: boolean }
+  /** In the voice chat: the microphone went off, or on again. */
+  | { t: 'mute'; on: boolean }
   /** A voice-chat signal (an offer, an answer or a network address) for one other person in it, by voice number. */
   | { t: 'rtc'; to: number; data: unknown };
 

@@ -392,6 +392,25 @@ describe('voice chat', () => {
     expect(room.message(C, { t: 'voice', on: true }, 0)).toEqual([]);
   });
 
+  it('shows whose microphone is off, also after a change of seats, and starts afresh with every call', () => {
+    const room = call();
+    const muted = () => room.view().seats.map((s) => s.muted);
+    expect(muted()).toEqual([false, false, false, false]);
+    expect(room.message(A, { t: 'mute', on: true }, 0)).toHaveLength(1);
+    // Nothing new, so nobody needs to hear about it.
+    expect(room.message(A, { t: 'mute', on: true }, 0)).toEqual([]);
+    expect(muted()).toEqual([true, false, false, false]);
+    room.message(A, { t: 'sit', seat: 'p2' }, 0);
+    expect(muted()).toEqual([false, true, false, false]);
+    room.message(A, { t: 'mute', on: false }, 0);
+    expect(muted()).toEqual([false, false, false, false]);
+    room.message(B, { t: 'voice', on: true, muted: true }, 0);
+    expect(muted()).toEqual([true, false, false, false]);
+    room.message(B, { t: 'voice', on: false }, 0);
+    expect(room.message(B, { t: 'mute', on: true }, 0)).toEqual([]);
+    expect(muted()).toEqual([false, false, false, false]);
+  });
+
   it('moves along to another seat, telling people where they sit first', () => {
     const room = call();
     room.message(A, { t: 'teams', on: true }, 0);

@@ -1,7 +1,8 @@
 import type { PlayerId } from '@dicenasty/engine';
 import type { RoomView } from '@dicenasty/room';
-import type { Voice } from '../net/voice';
-import { callMark, lobbyMic } from './mic';
+import type { Heard, Voice } from '../net/voice';
+import { ICON, art } from './icons';
+import { callMark, lobbyMic, showHeard } from './mic';
 import { crewCard, crewPage } from './crew';
 import { el } from './dom';
 import { teamRow } from './setup';
@@ -20,6 +21,8 @@ export interface LobbyActions {
   /** Moves to another seat; the host can trade places with whoever sits there. */
   sit(seat: PlayerId): void;
   start(): void;
+  /** To the hub for a while; the seat stays theirs. */
+  hub(): void;
   leave(): void;
 }
 
@@ -39,6 +42,8 @@ export class Lobby {
     readonly code: string,
     private readonly actions: LobbyActions,
     voice: Voice | null,
+    /** Back from the hub, so the name needn't be asked again. */
+    private readonly back = false,
   ) {
     this.nameInput = el('input', { class: 'crew-card__name', type: 'text', maxlength: 12, 'aria-label': say('Your name'), autocomplete: 'nickname', spellcheck: 'false' });
     this.nameInput.addEventListener('change', () => actions.rename(this.nameInput.value.trim()));
@@ -61,14 +66,16 @@ export class Lobby {
       copy.textContent = say('Link copied!');
       setTimeout(() => (copy.textContent = label), 1_600);
     });
-    const leave = el('button', { class: 'btn btn--small btn--ghost play__back', type: 'button' }, say('← Leave'));
+    const leave = el('button', { class: 'btn btn--small btn--ghost', type: 'button' }, say('← Leave'));
     leave.addEventListener('click', () => actions.leave());
+    const hub = el('button', { class: 'btn btn--small btn--ghost lobby__home', type: 'button', title: say('To the lobby; you keep your seat'), 'aria-label': say('To the lobby; you keep your seat') }, art('lobby__homeicon', ICON.home), el('span', {}, say('Lobby')));
+    hub.addEventListener('click', () => actions.hub());
 
     host.replaceChildren(
       crewPage(
         'nusantara',
         'day',
-        leave,
+        el('div', { class: 'play__back lobby__ways' }, leave, hub),
         el(
           'div',
           { class: 'lobby__code' },
@@ -87,9 +94,14 @@ export class Lobby {
     this.link.hidden = up;
   }
 
-  /** Who is talking in the voice chat; the card itself says who is in it. */
-  setCall(call: ReadonlyMap<PlayerId, boolean>): void {
-    for (const [id, card] of this.cards) card.classList.toggle('is-talking', !!call.get(id));
+  /** Who is talking in the voice chat and whose microphone is off; the card itself says who is in it. */
+  setCall(call: ReadonlyMap<PlayerId, Heard>): void {
+    for (const [id, card] of this.cards) {
+      const heard = call.get(id);
+      const mark = card.querySelector<HTMLElement>('.call-mark');
+      card.classList.toggle('is-talking', heard === 'talking');
+      if (mark && heard) showHeard(mark, heard);
+    }
   }
 
   update(room: RoomView, you: PlayerId | null): void {
@@ -168,6 +180,6 @@ export class Lobby {
       const hostName = room.seats.find((s) => s.id === room.host)?.name;
       this.status.textContent = you ? say`${room.classic ? say('Classic match: no abilities. ') : ''}Waiting for ${hostName ?? say('the host')} to start…` : say('The room is full, so you are watching.');
     }
-    if (first && mine) this.nameInput.focus();
+    if (first && mine && !this.back) this.nameInput.focus();
   }
 }

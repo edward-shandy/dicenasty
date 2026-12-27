@@ -29,9 +29,12 @@ const button = (label: string, kind: string, run: () => void): HTMLButtonElement
   return b;
 };
 
+/** Takes away whatever note is up. */
+export const closeNote = (): void => document.querySelector('.shop__sheet--top')?.remove();
+
 /** One note over everything else; `stay` when only its buttons close it. */
 export function note(title: string, stay: boolean, ...children: (HTMLElement | null)[]): () => void {
-  document.querySelector('.shop__sheet--top')?.remove();
+  closeNote();
   const sheet = el('div', { class: 'shop__sheet shop__sheet--top code', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: -1 }, el('div', { class: 'shop__sheetbody' }, el('h2', {}, title), ...children));
   const close = () => sheet.remove();
   if (!stay) {

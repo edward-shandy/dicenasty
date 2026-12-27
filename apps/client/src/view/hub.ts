@@ -1,15 +1,17 @@
 import { DICE, GRADES, SKILL_TEXT, characterOf, skillOf } from '@dicenasty/engine';
-import type { Gear, TokenId } from '@dicenasty/engine';
+import type { Gear, PlayerId, TokenId } from '@dicenasty/engine';
 import { PACK, leadingToken, levelOf } from '@dicenasty/room';
-import type { Profile } from '@dicenasty/room';
+import type { Profile, RoomView } from '@dicenasty/room';
 import { SKILL_ICON } from '../format';
 import { wallet } from '../net/profile';
+import type { Heard, Voice } from '../net/voice';
 import wide from '../assets/lobby/wide.webp?url';
 import tall from '../assets/lobby/tall.webp?url';
 import { GRADE_NAME, amount, bust, cardName, characterName, coin, gleamingDie, hasCostume, outfitUrl, shard } from './card';
 import { el } from './dom';
 import { openNickname } from './account';
 import { ART, ICON, art } from './icons';
+import { callMark, partyMic, showHeard } from './mic';
 import type { ShopTab } from './shop';
 import { air } from './voyage';
 import { say } from '../i18n';
@@ -20,6 +22,21 @@ export interface HubActions {
   online(): void;
   shop(tab: ShopTab): void;
   save(): void;
+  /** Runs after the player took another name here. */
+  renamed?(): void;
+}
+
+/** The room a player still sits in while they look around the hub. */
+export interface Party {
+  code: string;
+  voice: Voice | null;
+  back(): void;
+}
+
+export interface Hub {
+  /** Who sits in the party's room now. */
+  setRoom(room: RoomView): void;
+  setCall(call: ReadonlyMap<PlayerId, Heard>): void;
 }
 
 const TALL = '(max-aspect-ratio: 1/1)';
@@ -46,10 +63,14 @@ const button = (className: string, label: string | null, run: () => void, ...chi
 
 /**
  * Where a player is between matches: their character before a town by the sea, coins on top, their things along the
- * bottom and the way into a match in the corner.
+ * bottom and the way into a match in the corner. With a `party` that corner holds the room they came from instead.
  */
-export function renderHub(host: HTMLElement, actions: HubActions): void {
-  const rename = () => openNickname(sync);
+export function renderHub(host: HTMLElement, actions: HubActions, party?: Party): Hub {
+  const rename = () =>
+    openNickname(() => {
+      sync();
+      actions.renamed?.();
+    });
   const face = el('span', { class: 'hub__face', 'aria-hidden': 'true' });
   face.addEventListener('click', rename);
   const called = el('b');
@@ -88,6 +109,15 @@ export function renderHub(host: HTMLElement, actions: HubActions): void {
   const play = button('hub__play', null, actions.play, art('hub__art', ART.die), el('span', {}, el('b', {}, say('PLAY')), el('small', {}, say('on this device'))));
   const online = button('hub__online', null, actions.online, art('hub__art', ICON.friends), el('span', {}, el('b', {}, say('ONLINE')), el('small', {}, say('with friends'))));
 
+  const faces = el('span', { class: 'hub__faces' });
+  const here = el('small', { 'aria-live': 'polite' });
+  const go = party
+    ? [
+        el('section', { class: 'hub__party', 'aria-label': say`Room code ${party.code.split('').join(' ')}` }, el('div', {}, el('b', {}, party.code), here), faces, party.voice && partyMic(party.voice)),
+        button('hub__play hub__play--room', null, party.back, art('hub__art', ICON.friends), el('span', {}, el('b', {}, say('TO ROOM')), el('small', {}, say('your seat is kept')))),
+      ]
+    : [online, play];
+
   const page = el(
     'main',
     { class: 'hub voyage voyage--still', 'data-theme': 'sakura' },
@@ -97,7 +127,7 @@ export function renderHub(host: HTMLElement, actions: HubActions): void {
     who,
     el('section', { class: 'hub__about' }, tag, name, skill, die),
     el('header', { class: 'hub__top' }, me, purse),
-    el('footer', { class: 'hub__bar' }, tabs, el('div', { class: 'hub__go' }, online, play)),
+    el('footer', { class: 'hub__bar' }, tabs, el('div', { class: ['hub__go', party && 'hub__go--party'] }, ...go)),
   );
 
   const sync = () => {
@@ -151,7 +181,32 @@ export function renderHub(host: HTMLElement, actions: HubActions): void {
   host.replaceChildren(page);
   up = true;
   requestAnimationFrame(() => page.classList.add('voyage--open'));
-  play.focus({ preventScroll: true });
+  go.at(-1)!.focus({ preventScroll: true });
   // A match may have paid since; someone without a profile gets one at the shop or in a room, not for looking around.
   if (wallet.code) void wallet.open().catch(() => {});
+
+  const marks = new Map<PlayerId, HTMLElement>();
+  return {
+    setRoom(room) {
+      marks.clear();
+      const seats = room.seats.slice(0, room.seatCount);
+      const people = seats.filter((s) => s.kind === 'human');
+      here.textContent = `${people.length}/${seats.length}`;
+      faces.replaceChildren(
+        ...seats.map((s) => {
+          if (s.kind !== 'human') return el('i', { class: 'is-open', title: say('Open seat') });
+          const mark = s.voice === null ? null : callMark();
+          if (mark) marks.set(s.id, mark);
+          return el('i', { title: s.name, role: 'img', 'aria-label': s.name }, bust({ token: s.token, gear: s.gear ?? {} }), mark);
+        }),
+      );
+    },
+    setCall(call) {
+      for (const [id, mark] of marks) {
+        const heard = call.get(id);
+        if (heard) showHeard(mark, heard);
+        mark.parentElement!.classList.toggle('is-talking', heard === 'talking');
+      }
+    },
+  };
 }

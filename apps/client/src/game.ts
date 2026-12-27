@@ -22,6 +22,7 @@ import { Tally } from './view/tally';
 import { tips, type TipId } from './view/tips';
 import { oldNews } from './net/catchup';
 import type { StateMessage } from './net/online';
+import type { Heard } from './net/voice';
 import { TURN_MS } from '@dicenasty/room';
 import type { Emote, Reward, RoomView } from '@dicenasty/room';
 import { Emotes } from './view/emotes';
@@ -678,7 +679,7 @@ export class Game {
   }
 
   /** Online: who is in the voice chat, and who is talking. */
-  setCall(call: ReadonlyMap<PlayerId, boolean>): void {
+  setCall(call: ReadonlyMap<PlayerId, Heard>): void {
     this.players.setCall(call);
   }
 

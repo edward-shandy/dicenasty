@@ -4,7 +4,8 @@ import { SKILL_ICON, TOKEN_COLOR, WORLD_ICON, money, tileColor, worldLine } from
 import { el } from './dom';
 import { face, faceUrl } from './feelings';
 import type { Feeling } from './feelings';
-import { callMark } from './mic';
+import type { Heard } from '../net/voice';
+import { callMark, showHeard } from './mic';
 import { TEAM, TeamScore, teamBadge } from './teams';
 import { say } from '../i18n';
 
@@ -156,10 +157,12 @@ export class PlayersView {
     card.root.append(b);
   }
 
-  setCall(call: ReadonlyMap<PlayerId, boolean>): void {
+  setCall(call: ReadonlyMap<PlayerId, Heard>): void {
     for (const [id, card] of this.cards) {
-      card.root.classList.toggle('is-in-call', call.has(id));
-      card.root.classList.toggle('is-talking', !!call.get(id));
+      const heard = call.get(id);
+      card.root.classList.toggle('is-in-call', !!heard);
+      card.root.classList.toggle('is-talking', heard === 'talking');
+      if (heard) showHeard(card.root.querySelector<HTMLElement>('.call-mark')!, heard);
     }
   }
 

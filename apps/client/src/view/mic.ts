@@ -1,4 +1,4 @@
-import type { Voice, VoiceState } from '../net/voice';
+import type { Heard, Voice, VoiceState } from '../net/voice';
 import { ICON } from './icons';
 import { el } from './dom';
 import { say } from '../i18n';
@@ -23,19 +23,39 @@ export function drawMic(button: HTMLButtonElement, voice: Voice, withWord = fals
   if (withWord) button.append(el('span', {}, voice.linking ? LABEL.connecting[1] : word));
 }
 
-/** The lobby's button, beside the invitation. */
-export function lobbyMic(voice: Voice): HTMLButtonElement {
-  const button = el('button', { class: 'btn btn--small btn--ghost voice-btn', type: 'button' });
+/** A microphone button for one screen; it stops listening once that screen is gone. */
+function micButton(voice: Voice, className: string, withWord: boolean): HTMLButtonElement {
+  const button = el('button', { class: className, type: 'button' });
   button.addEventListener('click', () => voice.press());
-  const draw = () => drawMic(button, voice, true);
-  voice.onChange(draw);
-  draw();
+  let shown = false;
+  const off = voice.onChange(() => {
+    if (shown && !button.isConnected) return off();
+    shown ||= button.isConnected;
+    drawMic(button, voice, withWord);
+  });
+  drawMic(button, voice, withWord);
   return button;
 }
 
-/** The small microphone beside the name of someone in the call. */
+/** The waiting room's button, beside the invitation. */
+export const lobbyMic = (voice: Voice): HTMLButtonElement => micButton(voice, 'btn btn--small btn--ghost voice-btn', true);
+
+/** The round one beside the party in the hub. */
+export const partyMic = (voice: Voice): HTMLButtonElement => micButton(voice, 'hub__mic', false);
+
+/** The small microphone beside the name of someone in the call; `showHeard` keeps it true. */
 export const callMark = (): HTMLElement => {
-  const mark = el('span', { class: 'call-mark', role: 'img', 'aria-label': say('In voice chat'), title: say('In voice chat') });
-  mark.innerHTML = ICON.mic;
+  const mark = el('span', { class: 'call-mark', role: 'img' });
+  showHeard(mark, 'open');
   return mark;
 };
+
+/** Green while the others can hear them, red and crossed out while their microphone is off. */
+export function showHeard(mark: HTMLElement, heard: Heard): void {
+  if (mark.dataset.heard === heard) return;
+  mark.dataset.heard = heard;
+  const label = heard === 'muted' ? say('Microphone off') : say('In voice chat');
+  mark.title = label;
+  mark.setAttribute('aria-label', label);
+  mark.innerHTML = heard === 'muted' ? ICON.micOff : ICON.mic;
+}

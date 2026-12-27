@@ -40,6 +40,9 @@ interface Peer {
 /** `listening` means in the call without a microphone, because it is missing or was refused. */
 export type VoiceState = 'off' | 'connecting' | 'live' | 'muted' | 'listening';
 
+/** What the others hear of someone in the call: nothing (muted, or no microphone), or an open one that may be talking. */
+export type Heard = 'muted' | 'open' | 'talking';
+
 const FALLBACK_ICE: RTCIceServer[] = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
 /** Relay credentials last a day; they are fetched again well before that. */
 const ICE_REFRESH_MS = 6 * 60 * 60 * 1000;
@@ -70,7 +73,9 @@ export class Voice {
   /** Our number in the call, and the others', from the latest room. */
   private me: number | null = null;
   private others = new Set<number>();
-  private seats = new Map<number, PlayerId>();
+  private seats = new Map<number, { seat: PlayerId; muted: boolean }>();
+  /** What the room last heard about our microphone. */
+  private toldMuted = false;
 
   /** The open microphone, held only while it is needed, so the phone's recording mark goes out when it isn't. */
   private mic: MediaStream | null = null;
@@ -106,13 +111,20 @@ export class Voice {
     return this.on && this.others.size > 0 && ![...this.peers.values()].some((p) => p.pc.connectionState === 'connected');
   }
 
-  onChange(listener: () => void): void {
+  /** Returns the way to stop listening. */
+  onChange(listener: () => void): () => void {
     this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
   }
 
-  /** Seats in the call, and whether each is heard talking right now. */
-  get inCall(): Map<PlayerId, boolean> {
-    return new Map([...this.seats].map(([id, seat]) => [seat, this.loud.has(id)]));
+  /** Seats in the call, and what is heard of each right now. Our own follows the button without waiting for the room. */
+  get inCall(): Map<PlayerId, Heard> {
+    return new Map([...this.seats].map(([id, { seat, muted }]) => [seat, (id === this.me && this.on ? this.silent : muted) ? 'muted' : this.loud.has(id) ? 'talking' : 'open']));
+  }
+
+  /** In the call, but nobody hears us. */
+  private get silent(): boolean {
+    return this._muted || !this.micAllowed;
   }
 
   /** The button: joins first, after that it mutes and unmutes. Without a microphone it leaves. */
@@ -164,7 +176,7 @@ export class Voice {
     this.micAllowed = startMuted || !!stream;
     this.on = true;
     this.keep(stream);
-    this.send({ t: 'voice', on: true });
+    this.enter();
     this.changed();
   }
 
@@ -177,13 +189,13 @@ export class Voice {
   /** A fresh connection to the room: its old links are gone, and the room is told again that voice is on. */
   reconnected(): void {
     this.closeAll();
-    if (this.on) this.send({ t: 'voice', on: true });
+    if (this.on) this.enter();
   }
 
   /** Brings the links in line with who is in the call. */
   update(room: RoomView, you: PlayerId | null): void {
     const me = room.seats.find((s) => s.id === you)?.voice ?? null;
-    this.seats = new Map(room.seats.flatMap((s) => (s.voice === null ? [] : [[s.voice, s.id] as const])));
+    this.seats = new Map(room.seats.flatMap((s) => (s.voice === null ? [] : [[s.voice, { seat: s.id, muted: s.muted }] as const])));
     const next = new Set([...this.seats.keys()].filter((id) => id !== me));
     if (me !== this.me) this.closeAll();
     this.me = me;
@@ -239,7 +251,18 @@ export class Voice {
   }
 
   private changed(): void {
+    if (this.on && this.silent !== this.toldMuted) {
+      this.toldMuted = this.silent;
+      this.send({ t: 'mute', on: this.silent });
+      this.onSeats();
+    }
     for (const l of this.listeners) l();
+  }
+
+  /** Tells the room that we are in the call, and whether our microphone is on. */
+  private enter(): void {
+    this.toldMuted = this.silent;
+    this.send({ t: 'voice', on: true, muted: this.silent });
   }
 
   // ---------------------------------------------------------------- microphone
