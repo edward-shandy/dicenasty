@@ -391,8 +391,7 @@ function resolveLanding(s: GameState): void {
       }
       const amount = round10(propertyValue(s, player.id) * ECONOMY.taxRate);
       if (amount > 0) {
-        const paid = charge(s, player, amount, null);
-        emit(s, { type: 'TAX_PAID', playerId: player.id, amount: paid });
+        charge(s, player, amount, null, (paid) => emit(s, { type: 'TAX_PAID', playerId: player.id, amount: paid }));
       }
       return finishLanding(s);
     }
@@ -439,8 +438,7 @@ function landOnProperty(s: GameState, player: Player, tile: PropertyTile): void 
       rent -= saved;
       if (saved > 0) emit(s, { type: 'SKILL', playerId: player.id, skill: 'THICK_SHELL', amount: saved });
     }
-    const paid = charge(s, player, rent, owner);
-    emit(s, { type: 'RENT_PAID', playerId: player.id, ownerId: owner.id, tile: tile.index, amount: paid });
+    charge(s, player, rent, owner, (amount, covered) => emit(s, { type: 'RENT_PAID', playerId: player.id, ownerId: owner.id, tile: tile.index, amount, ...(covered && { covered }) }));
     if (player.bankrupt) return finishLanding(s);
   }
 
@@ -476,8 +474,7 @@ function drawFortune(s: GameState, player: Player): void {
       paySalary(s, player);
       return finishLanding(s);
     case 'DONATION': {
-      const paid = charge(s, player, FORTUNE_AMOUNTS.DONATION, null);
-      emit(s, { type: 'CASH', playerId: player.id, amount: -paid, reason: 'DONATION' });
+      charge(s, player, FORTUNE_AMOUNTS.DONATION, null, (paid) => emit(s, { type: 'CASH', playerId: player.id, amount: -paid, reason: 'DONATION' }));
       return finishLanding(s);
     }
     case 'SHIELD':
@@ -514,8 +511,7 @@ function drawFortune(s: GameState, player: Player): void {
     case 'BIRTHDAY':
       for (const other of s.players) {
         if (other.bankrupt || allied(s, other.id, player.id)) continue;
-        const paid = charge(s, other, FORTUNE_AMOUNTS.BIRTHDAY, player);
-        emit(s, { type: 'GIFT', playerId: player.id, fromId: other.id, amount: paid });
+        charge(s, other, FORTUNE_AMOUNTS.BIRTHDAY, player, (amount, covered) => emit(s, { type: 'GIFT', playerId: player.id, fromId: other.id, amount, ...(covered && { covered }) }));
         if (s.winner) return;
       }
       return finishLanding(s);
@@ -612,23 +608,21 @@ function strand(s: GameState, player: Player): void {
   emit(s, { type: 'STRANDED', playerId: player.id, turns: player.strandedTurns });
 }
 
-/** Takes money from a player: their partner may help once, then property is sold; returns what was actually paid. */
-function charge(s: GameState, payer: Player, amount: number, creditor: Player | null): number {
+/** Takes money from a player: their partner may help once, then property is sold. `settled` tells what changed hands, before anyone goes bankrupt over it. */
+function charge(s: GameState, payer: Player, amount: number, creditor: Player | null, settled: (paid: number, covered: number) => void): void {
   if (payer.cash < amount) throwLifeline(s, payer, amount);
   // Nothing they own could pay for this: whoever they owe gets their places as they stand, instead of half the price.
-  if (creditor && payer.cash < amount && payer.cash + saleValue(s, payer) < amount) inherit(s, payer, creditor);
-  else if (payer.cash < amount) liquidate(s, payer, amount);
-  if (payer.cash >= amount) {
-    payer.cash -= amount;
-    if (creditor) creditor.cash += amount;
-    return amount;
-  }
-  const paid = payer.cash;
-  payer.cash = 0;
-  if (creditor) creditor.cash += paid;
+  const hopeless = creditor !== null && payer.cash + saleValue(s, payer) < amount;
+  if (payer.cash < amount && !hopeless) liquidate(s, payer, amount);
+  const own = Math.min(payer.cash, amount);
+  payer.cash -= own;
+  // A player is always paid in full: the bank adds what the debtor hasn't got.
+  if (creditor) creditor.cash += amount;
+  settled(creditor ? amount : own, creditor ? amount - own : 0);
+  if (own === amount) return;
+  if (creditor) inherit(s, payer, creditor);
   declareBankrupt(s, payer, creditor);
   if (creditor && !s.winner) checkOwnershipWin(s, creditor);
-  return paid;
 }
 
 /** What selling everything would raise. */

@@ -802,15 +802,17 @@ export class Game {
         await sleep(450);
         return this.checkSets(e.tile, next);
       case 'RENT_PAID':
-        if (this.isLocalHuman(e.playerId) && !this.onAuto.has(e.playerId)) tips.show('rent');
+        if (!e.covered && this.isLocalHuman(e.playerId) && !this.onAuto.has(e.playerId)) tips.show('rent');
         sound.play('rent');
         this.board.flash(e.tile);
-        this.board.coins(e.playerId, e.ownerId);
-        this.players.floatCash(e.playerId, -e.amount);
+        if (e.covered !== e.amount) this.board.coins(e.playerId, e.ownerId);
+        this.players.floatCash(e.playerId, (e.covered ?? 0) - e.amount);
         this.players.floatCash(e.ownerId, e.amount);
-        this.toast(say`${name(e.playerId)} paid ${money(e.amount)} rent to ${name(e.ownerId)}`);
+        if (e.covered) this.board.coins('bank', e.ownerId);
+        this.toast(e.covered ? say`🏦 ${name(e.playerId)} can't pay. The bank adds ${money(e.covered)}, so ${name(e.ownerId)} gets all ${money(e.amount)}` : say`${name(e.playerId)} paid ${money(e.amount)} rent to ${name(e.ownerId)}`);
         this.showPin(e.tile, moneyPin(-e.amount, say('Rent'), rentTimes(this.before, e.tile)), 1_300);
-        return sleep(900);
+        // Rooms count on these times.
+        return sleep(e.covered ? 2_000 : 900);
       case 'FREE_STAY':
         this.board.flash(e.tile);
         this.toast(say`🤝 ${name(e.playerId)} stays at ${name(e.ownerId)}'s place for free`);
@@ -851,7 +853,7 @@ export class Game {
       case 'GIFT':
         sound.play('coin');
         this.board.coins(e.fromId, e.playerId);
-        this.players.floatCash(e.fromId, -e.amount);
+        this.players.floatCash(e.fromId, (e.covered ?? 0) - e.amount);
         this.players.floatCash(e.playerId, e.amount);
         return sleep(400);
       case 'INSURANCE_GAINED':

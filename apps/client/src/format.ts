@@ -107,7 +107,9 @@ export function describe(event: GameEvent, state: GameState): string | null {
         ? say`${name(event.playerId)} built a ${LEVEL_NAME[event.to]} in ${tileName(event.tile)} for ${money(event.cost)}`
         : say`${name(event.playerId)} built a ${LEVEL_NAME[event.to]} in ${tileName(event.tile)} for free`;
     case 'RENT_PAID':
-      return say`${name(event.playerId)} paid ${money(event.amount)} rent to ${name(event.ownerId)}`;
+      return event.covered
+        ? say`${name(event.playerId)} couldn't pay the rent; ${name(event.ownerId)} got all ${money(event.amount)}, ${money(event.covered)} of it from the bank`
+        : say`${name(event.playerId)} paid ${money(event.amount)} rent to ${name(event.ownerId)}`;
     case 'FREE_STAY':
       return say`${name(event.playerId)} stayed at ${name(event.ownerId)}'s place in ${tileName(event.tile)} for free`;
     case 'LIFELINE':

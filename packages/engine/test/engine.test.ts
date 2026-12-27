@@ -350,12 +350,17 @@ describe('bankruptcy', () => {
     return s;
   }
 
-  it('hands everything over, pays what it can and ends a 2-player game', () => {
-    const s = roll(broke(2), 1, 2);
+  it('hands everything over, pays the owner in full with the help of the bank and ends a 2-player game', () => {
+    const start = broke(2);
+    const rent = rentFor(start, INDONESIA);
+    const s = roll(start, 1, 2);
     expect(player(s, 'p1').bankrupt).toBe(true);
     expect(player(s, 'p1').cash).toBe(0);
     expect(s.properties[VIETNAM]).toEqual({ owner: 'p2', level: 0, festival: 0 });
-    expect(player(s, 'p2').cash).toBe(ECONOMY.startingCash + ECONOMY.seatCashBonus + 100);
+    expect(player(s, 'p2').cash).toBe(ECONOMY.startingCash + ECONOMY.seatCashBonus + rent);
+    expect(s.events).toContainEqual({ type: 'RENT_PAID', playerId: 'p1', ownerId: 'p2', tile: INDONESIA, amount: rent, covered: rent - 100 });
+    const order = eventTypes(s);
+    expect(order.indexOf('RENT_PAID')).toBeLessThan(order.indexOf('BANKRUPT'));
     expect(s.winner).toEqual({ playerId: 'p2', reason: 'LAST_STANDING' });
     expect(s.pending).toBeNull();
   });
@@ -398,6 +403,8 @@ describe('bankruptcy', () => {
     const proceeds = (cost(VIETNAM, 0) + cost(PHILIPPINES, 0)) * ECONOMY.sellRate;
     expect(player(next, 'p1').bankrupt).toBe(false);
     expect(player(next, 'p1').cash).toBe(proceeds - rentFor(s, INDIA));
+    expect(player(next, 'p2').cash).toBe(player(s, 'p2').cash + rentFor(s, INDIA));
+    expect(next.events.find((e) => e.type === 'RENT_PAID')).not.toHaveProperty('covered');
     expect(next.events.filter((e) => e.type === 'SOLD').map((e) => e.type === 'SOLD' && e.tile)).toEqual([VIETNAM, PHILIPPINES]);
   });
 });

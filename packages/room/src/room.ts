@@ -59,7 +59,7 @@ function eventMs(e: GameEvent): number {
     case 'BANKRUPT':
       return 900;
     case 'RENT_PAID':
-      return 900;
+      return e.covered ? 2_000 : 900;
     case 'TAKEOVER':
     case 'TAKEOVER_BLOCKED':
     case 'DEAL':
