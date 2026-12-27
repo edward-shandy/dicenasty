@@ -59,7 +59,7 @@ Land prices run from $1,000 (Vietnam) to $4,400 (Indonesia), and Wonders cost $3
 - **Takeover:** after paying rent on a rival's country (not a Landmark), you may force-buy it for 1.5× what they invested. If your laps allow it, you can build on it right away.
 - **Wonders:** buy only, no building, and they can't be taken over. Rent grows with how many Wonders the owner holds ($1,000 → $10,000).
 - **Fortune Cards:** a 20-card deck of 14 kinds (see *Twists*). It reshuffles when it runs out.
-- **Bankruptcy:** if you can't pay, your cheapest properties are sold automatically at 50% of what you invested. If even selling everything wouldn't cover it, you're out: the player you owe takes over your places as they stand, along with your cash. What you owe the bank (tax, cards) is paid by selling only.
+- **Bankruptcy:** if you can't pay, your cheapest properties are sold automatically at 50% of what you invested. If even selling everything wouldn't cover it, you're out: the player you owe still gets the whole amount, with the bank adding what you haven't got, and takes over your places as they stand. What you owe the bank (tax, cards) is paid by selling only.
 
 ### Win conditions
 
@@ -452,16 +452,16 @@ The heroes are no stronger than a plain explorer here, Captain Kai least of all,
 
 ### Balance snapshot (M8, normal bots)
 
-Since a bankrupt player's places go to the creditor and a Side Sweep needs countries only, matches are more often won by a collection:
+Since a bankrupt player's places go to the creditor and a Side Sweep needs countries only, matches are more often won by a collection. Measured again with the bank completing a bankrupt player's rent (4,000 matches with four players, 3,000 for the others):
 
 | Players | Rounds | Last Standing | Triple Crown | Wonder Collector | Side Sweep | Richest | Warnings per game |
 |---|---|---|---|---|---|---|---|
-| 4 | 20.5 | 38.8% | 12.8% | 10.5% | 5.6% | 32.3% | 1.0 |
-| 3 | 19.9 | 52.9% | 6.3% | 7.0% | 4.0% | 29.8% | 0.7 |
-| 2 | 18.4 | 65.4% | 1.3% | 4.2% | 1.3% | 28.0% | 0.3 |
-| 2 vs 2 | 14.1 | 28.1% | 33.9% | 17.8% | 11.5% | 8.7% | 1.6 |
+| 4 | 20.4 | 34.4% | 16.8% | 10.5% | 6.0% | 32.4% | 1.1 |
+| 3 | 19.7 | 51.6% | 8.1% | 7.3% | 4.2% | 28.8% | 0.8 |
+| 2 | 18.5 | 65.5% | 1.3% | 4.0% | 1.1% | 28.2% | 0.4 |
+| 2 vs 2 | 14.0 | 27.1% | 35.3% | 17.8% | 12.0% | 7.8% | 1.6 |
 
-Teams win 50.1% / 49.9%. With two players a collection is still rare: each can block the other. The older snapshots below are from before this change.
+Teams win 49.8% / 50.2%. With two players a collection is still rare: each can block the other. The older snapshots below are from before this change.
 
 ### Balance snapshot (2 vs 2, before M8, normal bots)
 

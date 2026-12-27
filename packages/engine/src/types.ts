@@ -121,7 +121,8 @@ export type GameEvent =
   | { type: 'SALARY'; playerId: PlayerId; amount: number }
   | { type: 'BOUGHT'; playerId: PlayerId; tile: number; level: Level; cost: number }
   | { type: 'BUILT'; playerId: PlayerId; tile: number; from: Level; to: Level; cost: number }
-  | { type: 'RENT_PAID'; playerId: PlayerId; ownerId: PlayerId; tile: number; amount: number }
+  /** The owner gets all of `amount`; `covered` is the part the bank added because the visitor went bankrupt. */
+  | { type: 'RENT_PAID'; playerId: PlayerId; ownerId: PlayerId; tile: number; amount: number; covered?: number }
   | { type: 'TAKEOVER'; playerId: PlayerId; fromId: PlayerId; tile: number; cost: number }
   | { type: 'TAKEOVER_BLOCKED'; playerId: PlayerId; ownerId: PlayerId; tile: number }
   | { type: 'FESTIVAL'; playerId: PlayerId; tile: number; multiplier: number }
@@ -129,7 +130,7 @@ export type GameEvent =
   | { type: 'CASH'; playerId: PlayerId; amount: number; reason: 'TAX_REFUND' | 'DONATION' }
   | { type: 'DEAL'; playerId: PlayerId; fromId: PlayerId; tile: number; cost: number }
   | { type: 'DEMOLISHED'; playerId: PlayerId; ownerId: PlayerId; tile: number; from: Level; to: Level }
-  | { type: 'GIFT'; playerId: PlayerId; fromId: PlayerId; amount: number }
+  | { type: 'GIFT'; playerId: PlayerId; fromId: PlayerId; amount: number; covered?: number }
   | { type: 'INSURANCE_GAINED'; playerId: PlayerId; insurance: number }
   | { type: 'RENT_WAIVED'; playerId: PlayerId; ownerId: PlayerId; tile: number; amount: number }
   | { type: 'SKILL'; playerId: PlayerId; skill: SkillId; amount: number }
