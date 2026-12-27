@@ -11,12 +11,13 @@ import { MOODS, THEMES, moodAt, moodFor, themeFor } from './three/theme';
 import type { Mood, Theme } from './three/theme';
 import { webglAvailable } from './three/webgl';
 import type { BoardRenderer } from './view/renderer';
-import { finishSignIn } from './view/account';
+import { closeNote, finishSignIn } from './view/account';
 import { SPEED, el } from './view/dom';
 import type { Seat } from './view/hud';
 import { preventPageZoom } from './view/fullscreen';
 import { renderHome } from './view/home';
 import { preloadHub, renderHub } from './view/hub';
+import type { Hub } from './view/hub';
 import { closeShop, openSaving, openShop } from './view/shop';
 import { wallet } from './net/profile';
 import { Lobby } from './view/lobby';
@@ -187,6 +188,8 @@ function joinRoom(code: string, name: string): void {
   let you: PlayerId | null = null;
   let lastRoom: RoomView | null = null;
   let lobby: Lobby | null = null;
+  /** Up instead of the waiting room while the player looks around the hub; they keep their seat. */
+  let hub: Hub | null = null;
   let game: Promise<Game> | null = null;
   /** The match on screen; a state from another one means a rematch has started. */
   let playing: number | null = null;
@@ -214,9 +217,10 @@ function joinRoom(code: string, name: string): void {
     menu.setContext({ leave: { label: say('Leave room'), run: leave }, line: net });
   };
 
-  const showLobby = (view: RoomView) => {
+  const showLobby = (view: RoomView, back = false) => {
     endGame();
     warmUp();
+    if (hub) return hub.setRoom(view);
     lobby ??= new Lobby(host, code, {
       rename: (n) => {
         setNickname(n);
@@ -228,9 +232,26 @@ function joinRoom(code: string, name: string): void {
       wear: () => openShop('cards'),
       sit: (seat) => net.send({ t: 'sit', seat }),
       start: () => net.send({ t: 'start' }),
+      hub: lookAround,
       leave,
-    }, you && voiceOffered() ? net.voice : null);
+    }, you && voiceOffered() ? net.voice : null, back);
     lobby.update(view, you);
+  };
+
+  /** The hub without giving up the seat: the call goes on, and the match fetches the player when it starts. */
+  const lookAround = () => {
+    if (!lastRoom || lastRoom.phase !== 'lobby') return;
+    lobby = null;
+    menu.setContext({ bare: true, leave: { label: say('Leave room'), run: leave } });
+    hub = renderHub(host, { play: toRoom, online: toRoom, shop: openShop, save: openSaving, renamed: () => net.rename(nickname()) }, { code, voice: you && voiceOffered() ? net.voice : null, back: toRoom });
+    hub.setRoom(lastRoom);
+    hub.setCall(net.voice.inCall);
+  };
+  const toRoom = () => {
+    hub = null;
+    menu.setContext({ leave: { label: say('Leave room'), run: leave }, line: net });
+    if (lastRoom) showLobby(lastRoom, true);
+    showCall();
   };
 
   /** Who dropped out and who is on auto play. */
@@ -245,9 +266,11 @@ function joinRoom(code: string, name: string): void {
 
   const openGame = async (first: StateMessage, rematch: boolean): Promise<Game> => {
     // Coming straight from the lobby or the last match means this one just began; anyone joining later goes straight to the board.
-    const fresh = !!lobby || rematch;
+    const fresh = !!lobby || !!hub || rematch;
     lobby = null;
+    hub = null;
     closeShop();
+    closeNote();
     const make3D = await loadBoard3D(first.state.seed, PATIENCE_ONLINE_MS, TRIP_ONLINE_MS, first.state.players.map((p) => p.gear), () => fresh && performance.now() - first.receivedAt < INTRO_GRACE_MS);
     if (room !== net) return new Promise<never>(() => {});
     const seats: Seat[] = first.state.players.map((p) => {
@@ -276,6 +299,7 @@ function joinRoom(code: string, name: string): void {
   /** Who is in the call and who is talking, on the cards of whichever screen is up. */
   const showCall = () => {
     lobby?.setCall(net.voice.inCall);
+    hub?.setCall(net.voice.inCall);
     current?.setCall(net.voice.inCall);
   };
   net.voice.onSeats = showCall;

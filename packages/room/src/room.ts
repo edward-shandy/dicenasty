@@ -129,6 +129,8 @@ export interface SeatData {
   again?: boolean;
   /** Their number in the voice chat while they are in it. */
   voice?: number | null;
+  /** Their microphone is off. */
+  muted?: boolean;
 }
 
 /** What someone in the room owns: what they bring to each seat, and where their coins go. */
@@ -237,6 +239,7 @@ export class RoomCore {
         again: !!s.again,
         gear: this.gearOf(s),
         voice: s.connected ? (s.voice ?? null) : null,
+        muted: s.connected && s.voice != null && !!s.muted,
       })),
     };
   }
@@ -374,11 +377,11 @@ export class RoomCore {
         const to = d.seats.find((s) => s.id === msg.seat);
         if (!seat || !to || to === seat || d.phase !== 'lobby') return [];
         if (to.cid && !isHost) return fail('That seat is taken');
-        const { cid: theirCid, name: theirName, connected, goneAt, voice } = to;
+        const { cid: theirCid, name: theirName, connected, goneAt, voice, muted } = to;
         // A name typed by a person moves with them; an open seat keeps the explorer's own.
         const keep = (name: string, from: SeatData, at: SeatData) => (name === TOKEN_NAME[from.token] ? TOKEN_NAME[at.token] : name);
-        Object.assign(to, { cid: seat.cid, name: keep(seat.name, seat, to), connected: seat.connected, goneAt: seat.goneAt, voice: seat.voice });
-        Object.assign(seat, { cid: theirCid, name: theirCid ? keep(theirName, to, seat) : TOKEN_NAME[seat.token], connected, goneAt, voice });
+        Object.assign(to, { cid: seat.cid, name: keep(seat.name, seat, to), connected: seat.connected, goneAt: seat.goneAt, voice: seat.voice, muted: seat.muted });
+        Object.assign(seat, { cid: theirCid, name: theirCid ? keep(theirName, to, seat) : TOKEN_NAME[seat.token], connected, goneAt, voice, muted });
         d.seatCount = Math.max(d.seatCount, d.seats.indexOf(to) + 1);
         const moved: Out[] = [{ to: cid, msg: { t: 'welcome', you: to.id } }];
         if (theirCid) moved.push({ to: theirCid, msg: { t: 'welcome', you: seat.id } });
@@ -401,7 +404,14 @@ export class RoomCore {
         if (!seat) return [];
         // A new number each time, so nobody mistakes a fresh page for the link they had with the old one.
         seat.voice = msg.on === true ? (d.calls = (d.calls ?? 0) + 1) : null;
+        seat.muted = msg.muted === true;
         return [this.roomOut()];
+      case 'mute': {
+        const muted = msg.on === true;
+        if (seat?.voice == null || !!seat.muted === muted) return [];
+        seat.muted = muted;
+        return [this.roomOut()];
+      }
       case 'rtc': {
         const to = d.seats.find((s) => s.cid && s.connected && s.voice != null && s.voice === msg.to);
         if (!seat?.voice || !to?.cid || to === seat || msg.data === undefined || JSON.stringify(msg.data).length > MAX_SIGNAL) return [];
