@@ -163,10 +163,10 @@ Numbers and texts live in `packages/engine/src/data/gear.ts` (abilities) and `pa
 | Cat, *Fortune Cat* | Sharp Eye | Lucky Paw, 50%: a Fortune Card also pays $1,500 |
 | Penguin, *Frost King* | Icebreaker | Slip Away, 8%: no rent |
 | Turtle, *Magma Guardian* | Thick Shell | Magma Armor, 35%: a takeover of your country fails |
-| **Hana** (Mythic) | Swift Blade: takeovers cost 15% less | Petal Guard, 15%: rent is halved |
-| **Captain Kai** (Mythic) | Sea Trade: Wonders cost 40% less | Treasure Tide, 20%: $500 found after a roll |
-| **Sari** (Mythic) | Grand Stage: buildings cost 12% less | Encore, 25%: an upgrade is free |
-| **Raka** (Mythic) | Dragon Toll: collects 6% more rent | Eruption, 12%: rent ×1.5 |
+| **Hana** (Mythic) | Swift Blade: takeovers cost 20% less | Petal Guard, 15%: rent is halved |
+| **Captain Kai** (Mythic) | Sea Trade: Wonders cost 50% less | Treasure Tide, 20%: $700 found after a roll |
+| **Sari** (Mythic) | Grand Stage: buildings cost 20% less | Encore, 35%: an upgrade is free |
+| **Raka** (Mythic) | Dragon Toll: collects 10% more rent | Eruption, 12%: rent ×1.5 |
 
 **Dice** (each player's own dice are thrown on everyone's screen):
 
@@ -442,13 +442,19 @@ Local games pick the level on the start screen (saved per browser); online rooms
 | Legend card at level 10 | 27.3% | |
 | Genesis | 26.7% | |
 | Dynasty Star (game master) | 30.7% | |
-| Hana | 24.5% | |
-| Captain Kai / Sari / Raka | 23.4% / 24.1% / 25.1% | |
-| Captain Kai / Raka at level 10 | 23.4% / 25.2% | |
-| Hana + Genesis | 25.2% | 51.6% |
 | Legend + Genesis | 29.1% | 54.1% |
 
-The heroes are no stronger than a plain explorer here, Captain Kai least of all, so they are the first candidates for a buff.
+**Heroes, after their buff.** The heroes used to be left out of the luck in this report (`gear=hana` brought no grade), which made them look weaker than they were; `sim.ts` now gives them their Mythic card. Measured afresh with the explorers rotated through the seats as well, 5,000 to 28,000 games per number (±0.3 to ±0.7 points). The goal: a little above a Legend card, and never close to the game master's die.
+
+| Card | Wins, 4 players | At level 10 | Wins, 2 players (fair 50%) | Wins, 2 vs 2 |
+|---|---|---|---|---|
+| Legend | 26.8% | 27.6% | 51.7% | 50.6% |
+| Hana | 28.0% | 29.4% | 51.1% | 52.3% |
+| Captain Kai | 28.0% | 30.1% | 55.1% | 50.9% |
+| Sari | 27.9% | 28.4% | 52.6% | 51.9% |
+| Raka | 28.6% | 29.9% | 51.8% | 52.3% |
+
+Captain Kai's cash counts most with two players, so any further buff to that card should leave Treasure Tide alone.
 
 ### Balance snapshot (M8, normal bots)
 

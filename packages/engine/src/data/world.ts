@@ -49,10 +49,10 @@ export const SKILLS = {
   icebreakerTurns: 1,
   icebreakerBail: 0,
   thickShellRent: 0.9,
-  swiftBladeTakeover: 0.85,
-  seaTradeWonder: 0.6,
-  grandStageBuild: 0.88,
-  dragonTollRent: 1.06,
+  swiftBladeTakeover: 0.8,
+  seaTradeWonder: 0.5,
+  grandStageBuild: 0.8,
+  dragonTollRent: 1.1,
 } as const;
 
 export const SKILL_TEXT: Readonly<Record<SkillId, { title: string; text: string }>> = {

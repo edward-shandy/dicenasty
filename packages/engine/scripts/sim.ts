@@ -30,6 +30,8 @@ for (const part of gearWord?.split('+') ?? []) {
   else if (HERO_IDS.includes(part as HeroId)) gear.hero = part as HeroId;
   else gear.grade = part as Grade;
 }
+// A hero always comes with a card, and with it the luck.
+if (gear.hero) gear.grade ??= 'mythic';
 let gearWins = 0;
 const levelWins = new Map<BotLevel, number>();
 const levelSeats = new Map<BotLevel, number>();
